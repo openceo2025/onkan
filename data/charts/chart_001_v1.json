@@ -1,0 +1,31 @@
+{
+  "chart_id": "chart_001_v1",
+  "song_id": "song_001",
+  "offset_ms": 1200,
+  "lane_count": 1,
+  "judge_windows_ms": {
+    "perfect": 70,
+    "great": 120,
+    "good": 180
+  },
+  "notes": [
+    { "note_id": "n0001", "time_ms": 1600, "duration_ms": 0, "pitch": "G4", "allow_deviation_cents": 35 },
+    { "note_id": "n0002", "time_ms": 2100, "duration_ms": 0, "pitch": "A4", "allow_deviation_cents": 35 },
+    { "note_id": "n0003", "time_ms": 2600, "duration_ms": 0, "pitch": "B4", "allow_deviation_cents": 35 },
+    { "note_id": "n0004", "time_ms": 3100, "duration_ms": 0, "pitch": "C5", "allow_deviation_cents": 35 },
+    { "note_id": "n0005", "time_ms": 3600, "duration_ms": 0, "pitch": "B4", "allow_deviation_cents": 35 },
+    { "note_id": "n0006", "time_ms": 4100, "duration_ms": 0, "pitch": "A4", "allow_deviation_cents": 35 },
+    { "note_id": "n0007", "time_ms": 4600, "duration_ms": 0, "pitch": "G4", "allow_deviation_cents": 35 },
+    { "note_id": "n0008", "time_ms": 5100, "duration_ms": 0, "pitch": "D5", "allow_deviation_cents": 35 },
+    { "note_id": "n0009", "time_ms": 5600, "duration_ms": 0, "pitch": "C5", "allow_deviation_cents": 35 },
+    { "note_id": "n0010", "time_ms": 6100, "duration_ms": 0, "pitch": "B4", "allow_deviation_cents": 35 },
+    { "note_id": "n0011", "time_ms": 6600, "duration_ms": 0, "pitch": "A4", "allow_deviation_cents": 35 },
+    { "note_id": "n0012", "time_ms": 7100, "duration_ms": 0, "pitch": "G4", "allow_deviation_cents": 35 },
+    { "note_id": "n0013", "time_ms": 7600, "duration_ms": 0, "pitch": "A4", "allow_deviation_cents": 35 },
+    { "note_id": "n0014", "time_ms": 8100, "duration_ms": 0, "pitch": "B4", "allow_deviation_cents": 35 },
+    { "note_id": "n0015", "time_ms": 8600, "duration_ms": 0, "pitch": "C5", "allow_deviation_cents": 35 },
+    { "note_id": "n0016", "time_ms": 9100, "duration_ms": 0, "pitch": "B4", "allow_deviation_cents": 35 },
+    { "note_id": "n0017", "time_ms": 9600, "duration_ms": 0, "pitch": "A4", "allow_deviation_cents": 35 },
+    { "note_id": "n0018", "time_ms": 10100, "duration_ms": 0, "pitch": "G4", "allow_deviation_cents": 35 }
+  ]
+}

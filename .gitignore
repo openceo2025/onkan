@@ -40,3 +40,5 @@ storybook-static/
 *.tmp
 *.bak
 *.orig
+data/runtime/state.test.json
+data/runtime/*.local.json

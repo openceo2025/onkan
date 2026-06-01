@@ -1,0 +1,23 @@
+{
+  "chart_id": "chart_101_v1",
+  "song_id": "song_101",
+  "offset_ms": 1000,
+  "lane_count": 1,
+  "judge_windows_ms": {
+    "perfect": 60,
+    "great": 110,
+    "good": 170
+  },
+  "notes": [
+    { "note_id": "n0001", "time_ms": 1300, "duration_ms": 0, "pitch": "E5", "allow_deviation_cents": 30 },
+    { "note_id": "n0002", "time_ms": 1620, "duration_ms": 0, "pitch": "D#5", "allow_deviation_cents": 30 },
+    { "note_id": "n0003", "time_ms": 1940, "duration_ms": 0, "pitch": "E5", "allow_deviation_cents": 30 },
+    { "note_id": "n0004", "time_ms": 2260, "duration_ms": 0, "pitch": "D#5", "allow_deviation_cents": 30 },
+    { "note_id": "n0005", "time_ms": 2580, "duration_ms": 0, "pitch": "E5", "allow_deviation_cents": 30 },
+    { "note_id": "n0006", "time_ms": 2900, "duration_ms": 0, "pitch": "B4", "allow_deviation_cents": 30 },
+    { "note_id": "n0007", "time_ms": 3220, "duration_ms": 0, "pitch": "D5", "allow_deviation_cents": 30 },
+    { "note_id": "n0008", "time_ms": 3540, "duration_ms": 0, "pitch": "C5", "allow_deviation_cents": 30 },
+    { "note_id": "n0009", "time_ms": 3860, "duration_ms": 0, "pitch": "A4", "allow_deviation_cents": 30 },
+    { "note_id": "n0010", "time_ms": 4180, "duration_ms": 0, "pitch": "C4", "allow_deviation_cents": 30 }
+  ]
+}

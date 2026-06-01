@@ -1,0 +1,16 @@
+{
+  "name": "onkan-web-service",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Onkan web service MVP",
+  "main": "server/server.js",
+  "scripts": {
+    "start": "node server/server.js",
+    "dev": "node server/server.js",
+    "test": "node --test",
+    "report:pitch": "node scripts/generate_pitch_eval_report.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

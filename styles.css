@@ -1,202 +1,417 @@
-html  {
-  background: #000;
-  font-family: 'Noto Serif', serif;
-  -webkit-font-smoothing: antialiased;
-  text-align: center;
+﻿:root {
+  --bg-a: #061a2f;
+  --bg-b: #0f2f24;
+  --bg-c: #231708;
+  --surface: rgba(8, 15, 26, 0.74);
+  --surface-strong: rgba(9, 18, 31, 0.94);
+  --line: rgba(141, 176, 214, 0.35);
+  --text: #f6fbff;
+  --text-muted: #c9d8e8;
+  --primary: #42d19a;
+  --primary-strong: #25b381;
+  --danger: #f75f5f;
+  --perfect: #3ea8ff;
+  --great: #55d88f;
+  --good: #ffc547;
+  --miss: #ff6666;
+  --radius: 16px;
+  --shadow: 0 18px 48px rgba(0, 0, 0, 0.36);
 }
 
-#note-display {
-  position: fixed;
-  top: 10px;
-  right: -10px;
-  background-color: rgba(0, 0, 0, 0.7);
-  color: #fff;
-  padding: 8px 12px;
-  border-radius: 4px;
-  font-size: 24px;
-  z-index: 1000; /* 他の要素より前面に表示 */
+* {
+  box-sizing: border-box;
 }
 
-video#bgvid { 
-  position: fixed;
-  top: 50%;
-  left: 50%;
-  min-width: 100%;
-  min-height: 100%;
-  width: auto;
-  height: auto;
-  z-index: -100;
-  transform: translateX(-50%) translateY(-50%);
-  background-size: cover; 
-}
-
-header {
-  position: relative;
-  margin: 30px 0;
-}
-
-header:after {
-  content: '';
-  width: 460px;
-  height: 15px;
-  display: inline-block;
-  text-align: center;
-  background-size: 70%;
-}
-
-h1 {
-  color: #fff;
-  font-size: 50px;
-  font-weight: 400;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
+html,
+body {
   margin: 0;
+  min-height: 100%;
+  font-family: "Segoe UI", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
+  color: var(--text);
+  background: #03101d;
+}
+
+body {
+  position: relative;
+  overflow-x: hidden;
+}
+
+.backdrop {
+  position: fixed;
+  inset: 0;
+  background:
+    radial-gradient(circle at 10% 15%, rgba(66, 209, 154, 0.26), transparent 42%),
+    radial-gradient(circle at 90% 12%, rgba(58, 136, 219, 0.32), transparent 45%),
+    radial-gradient(circle at 50% 88%, rgba(255, 167, 69, 0.16), transparent 40%),
+    linear-gradient(140deg, var(--bg-a), var(--bg-b) 48%, var(--bg-c));
+  filter: saturate(115%);
+  z-index: -1;
+}
+
+.app-shell {
+  width: min(100%, 820px);
+  margin: 0 auto;
+  padding: max(14px, env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom));
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.brand {
+  margin: 0;
+  letter-spacing: 0.08em;
+  font-size: clamp(1.2rem, 3.5vw, 1.8rem);
+}
+
+.top-links {
+  display: flex;
+  gap: 10px;
+}
+
+.top-links a {
+  color: var(--text-muted);
+  text-decoration: none;
+  font-size: 0.78rem;
+}
+
+.top-links a:hover {
+  color: var(--text);
+}
+
+.screen {
+  display: none;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 16px;
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(6px);
+}
+
+.screen.active {
+  display: block;
+  animation: fade-slide 220ms ease;
+}
+
+@keyframes fade-slide {
+  from {
+    transform: translateY(6px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.eyebrow {
+  margin: 0;
+  color: var(--primary);
+  font-weight: 700;
+  font-size: 0.84rem;
+  letter-spacing: 0.08em;
 }
 
 h2 {
-  color: #fff;
-  font-size: 24px;
-  font-style: italic;
-  font-weight: 400;
-  margin: 0 0 30px;
+  margin-top: 6px;
+  margin-bottom: 10px;
+  font-size: clamp(1.1rem, 4vw, 1.5rem);
 }
 
-.nowplaying {
-  font-size: 120px;
-  line-height: 1;
-  color: #eee;
-  text-shadow: 0 0 5rem #028ae9;
-  transition: all .07s ease;
-  min-height: 120px;
+.lead {
+  margin-top: 0;
+  color: var(--text-muted);
+  line-height: 1.6;
 }
 
-.keys {
-  display: block;
+.tiny {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.btn {
+  border: 0;
+  border-radius: 999px;
+  height: 42px;
+  padding: 0 20px;
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: transform 120ms ease, filter 120ms ease;
+}
+
+.btn:active {
+  transform: translateY(1px) scale(0.99);
+}
+
+.btn-primary {
+  color: #041016;
+  background: linear-gradient(120deg, var(--primary), #7fffd6);
+}
+
+.btn-primary:hover {
+  filter: brightness(1.06);
+}
+
+.btn-ghost {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+.actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 14px;
+}
+
+.status-text {
+  min-height: 22px;
+  color: var(--text-muted);
+  margin: 10px 0;
+}
+
+.section-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+select {
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  color: var(--text);
+  background: rgba(5, 12, 22, 0.8);
+  padding: 0 10px;
+}
+
+.song-list {
+  margin: 12px 0;
+  display: grid;
+  gap: 10px;
+}
+
+.song-card {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+  background: rgba(7, 16, 28, 0.72);
+  display: grid;
+  gap: 6px;
+}
+
+.song-card h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.song-meta {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.song-chip-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.chip {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.song-select-btn {
+  justify-self: start;
+  margin-top: 2px;
+}
+
+.song-card.locked {
+  opacity: 0.65;
+}
+
+.song-card.locked .song-select-btn {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--text-muted);
+}
+
+.calibration-panel {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+  background: rgba(5, 13, 23, 0.72);
+}
+
+.calibration-panel input[type="range"] {
   width: 100%;
-  height: 350px;
-  max-width: 880px;
+  margin: 10px 0;
+}
+
+.hint {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.83rem;
+}
+
+.hud {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.song-title {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.metrics {
+  display: grid;
+  gap: 4px;
+  text-align: right;
+}
+
+.metrics p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.metrics strong {
+  color: var(--text);
+}
+
+.game-board {
   position: relative;
-  margin: 40px auto 0;
-  cursor: none;
-}
-/* モバイル時（画面幅768px以下）のスタイル */
-@media screen and (max-width: 768px) {
-  .keys {
-    /* 鍵盤の高さを半分に */
-    height: 175px;
-    /* 画面下部に固定 */
-    position: fixed;
-    bottom: -150%;
-    left: 50%;
-    transform: translateX(-50%);
-    /* 必要なら横幅も調整（例：全体表示に合わせる場合） */
-    width: 100%;
-    max-width: 880px;
-    margin: 0;
-  }
-}
-.key {
-  position: relative;
-  border: 4px solid black;
-  border-radius: .5rem;
-  transition: all .07s ease;
-  display: block;
-  box-sizing: border-box;
-  z-index: 2;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid rgba(154, 191, 228, 0.25);
+  background: linear-gradient(180deg, rgba(11, 27, 45, 0.95), rgba(9, 14, 23, 0.95));
 }
 
-.key:not(.sharp) {
-  float: left;
-  width: 10%;
-  height: 100%;
-  background: rgba(255, 255, 255, .8);    
-}
-
-.key.sharp {
-  position: absolute;
-  width: 6%;
-  height: 60%;
-  background: #000;
-  color: #eee;
-  top: 0;
-  z-index: 3;
-}
-
-.key[data-key="87"] {
-  left: 7%;
-}
-
-.key[data-key="69"] {
-  left: 17%;
-}
-
-.key[data-key="84"]  {
-  left: 37%;
-}
-
-.key[data-key="89"] {
-  left: 47%;
-}
-
-.key[data-key="85"] {
-  left: 57%;    
-}
-
-.key[data-key="79"] {
-  left: 77%;    
-}
-
-.key[data-key="80"] {
-  left: 87%;    
-}
-
-.playing {
-  transform: scale(.95);
-  border-color: #028ae9;
-  box-shadow: 0 0 1rem #028ae9;
-}
-
-.hints {
-  display: block;
+#game-canvas {
   width: 100%;
-  opacity: 0;
+  height: auto;
+  display: block;
+  aspect-ratio: 390 / 560;
+}
+
+#judge-line-label {
   position: absolute;
-  bottom: 7px;
-  transition: opacity .3s ease-out;
-  font-size: 20px;
+  left: 8px;
+  bottom: 84px;
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  color: rgba(255, 255, 255, 0.64);
 }
 
-.keys:hover .hints {
-  opacity: 1;
+#judgement-badge {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  min-width: 92px;
+  text-align: center;
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-weight: 800;
+  font-size: 0.8rem;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.2);
 }
 
-#main {
-  position: fixed;
-  top: 45vh;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 100%;
-  max-width: 880px; /* 必要に応じて調整 */
-  /* 背景や余白など、必要なスタイルがあれば追加してください */
+.detector-panel {
+  margin-top: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  padding: 10px;
+  background: var(--surface-strong);
 }
 
-#score {
-  position: fixed;
-  top:20%;
-  left: 50%;
-  transform-origin: center center;
-  transform: translate(-50%, -20%);
+.detector-panel p {
+  margin: 0 0 8px;
 }
-/* 画面幅768px以下の場合 */
-@media screen and (max-width: 768px) {
-  #score {
-    top: 25%;           /* 例：上からの位置を変更 */
-    transform: translate(-50%, -25%);  /* 例：位置と拡大率を変更 */
-  }
-}
+
 #eq {
-  position: fixed;
-  top:45%;
-  left: 50%;
-  transform: translate(-50%, -45%);
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.22);
+}
+
+.note-display {
+  min-height: 22px;
+  color: var(--text-muted);
+  margin: 8px 0 0;
+}
+
+.score-big {
+  font-size: clamp(1.8rem, 8vw, 2.8rem);
+  margin: 0 0 8px;
+  letter-spacing: 0.05em;
+}
+
+.result-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 12px;
+}
+
+.result-grid p {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.result-grid strong {
+  color: var(--text);
+}
+
+.leaderboard-wrap {
+  margin-top: 14px;
+}
+
+.leaderboard-wrap h3 {
+  margin: 0 0 6px;
+  font-size: 1rem;
+}
+
+#leaderboard-list {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-muted);
+  min-height: 24px;
+}
+
+#leaderboard-list li {
+  margin-bottom: 4px;
+}
+
+@media (min-width: 820px) {
+  .screen {
+    padding: 20px;
+  }
+
+  .top-links a {
+    font-size: 0.85rem;
+  }
 }

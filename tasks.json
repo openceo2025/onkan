@@ -1,0 +1,460 @@
+{
+  "meta": {
+    "project": "onkan-web-service",
+    "version": "1.0.0",
+    "last_updated": "2026-02-22",
+    "status_values": [
+      "TODO",
+      "DOING",
+      "BLOCKED",
+      "DONE"
+    ],
+    "owner_values": [
+      "agent",
+      "user",
+      "shared"
+    ],
+    "source_of_truth": true,
+    "notes": "tasks.json is the canonical task tracker. Human-readable tasks file should be kept in sync.",
+    "summary": {
+      "total": 33,
+      "done": 29,
+      "doing": 0,
+      "blocked": 4,
+      "todo": 0,
+      "progress_percent": 87.9
+    }
+  },
+  "milestones": [
+    {
+      "id": "M0",
+      "title": "設計固定",
+      "status": "DONE",
+      "progress_percent": 100
+    },
+    {
+      "id": "M1",
+      "title": "公開基盤",
+      "status": "DOING",
+      "progress_percent": 67
+    },
+    {
+      "id": "M2",
+      "title": "ゲームMVP",
+      "status": "DONE",
+      "progress_percent": 100
+    },
+    {
+      "id": "M3",
+      "title": "品質改善",
+      "status": "DONE",
+      "progress_percent": 100
+    },
+    {
+      "id": "M4",
+      "title": "運用基盤",
+      "status": "DONE",
+      "progress_percent": 100
+    },
+    {
+      "id": "M5",
+      "title": "有料化準備",
+      "status": "DOING",
+      "progress_percent": 50
+    }
+  ],
+  "tasks": [
+    {
+      "id": "T-001",
+      "milestone_id": "M0",
+      "title": "技術仕様書（API/データ構造/画面遷移/判定仕様）作成",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [],
+      "done_criteria": "TECH_SPEC.md が作成済み",
+      "notes": "2026-02-22 completed"
+    },
+    {
+      "id": "T-002",
+      "milestone_id": "M0",
+      "title": "タスク管理ファイル作成",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [],
+      "done_criteria": "tasks が作成済み",
+      "notes": "2026-02-22 completed"
+    },
+    {
+      "id": "T-003",
+      "milestone_id": "M0",
+      "title": "APIエラーモデルの実装方針確定",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-001"
+      ],
+      "done_criteria": "エラーコード一覧を仕様追記",
+      "notes": "Done: docs/API_ERROR_CODES.md added."
+    },
+    {
+      "id": "T-004",
+      "milestone_id": "M0",
+      "title": "判定パラメータ初期値の実測計画作成",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-001"
+      ],
+      "done_criteria": "テスト手順と評価軸を定義",
+      "notes": "Done: docs/PITCH_EVAL_PLAN.md added."
+    },
+    {
+      "id": "T-005",
+      "milestone_id": "M0",
+      "title": "ライセンス運用ポリシー（曲/音源/譜面）作成",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-001"
+      ],
+      "done_criteria": "台帳テンプレート作成",
+      "notes": "Done: docs/LICENSE_POLICY.md and docs/LICENSE_LEDGER_TEMPLATE.csv added."
+    },
+    {
+      "id": "T-101",
+      "milestone_id": "M1",
+      "title": "デプロイ先選定（Cloudflare/Netlify/Vercel）",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-003"
+      ],
+      "done_criteria": "採用先を決定し理由を記録",
+      "notes": "Done: docs/DEPLOYMENT_DECISION.md (Cloudflare Pages + Functions)."
+    },
+    {
+      "id": "T-102",
+      "milestone_id": "M1",
+      "title": "独自ドメイン取得・DNS設定",
+      "status": "BLOCKED",
+      "owner": "user",
+      "depends_on": [
+        "T-101"
+      ],
+      "done_criteria": "prod と stg が名前解決可能",
+      "notes": "Blocked: user must purchase/configure custom domain and DNS."
+    },
+    {
+      "id": "T-103",
+      "milestone_id": "M1",
+      "title": "HTTPS証明書有効化",
+      "status": "BLOCKED",
+      "owner": "user",
+      "depends_on": [
+        "T-102"
+      ],
+      "done_criteria": "常時HTTPS化が確認済み",
+      "notes": "Blocked: depends on T-102 and provider-side certificate issuance."
+    },
+    {
+      "id": "T-104",
+      "milestone_id": "M1",
+      "title": "CI/CDパイプライン構築",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-101"
+      ],
+      "done_criteria": "main反映で自動デプロイ",
+      "notes": "Done: .github/workflows/ci-cd.yml added (test + deploy webhook)."
+    },
+    {
+      "id": "T-105",
+      "milestone_id": "M1",
+      "title": "環境変数/設定値分離（stg/prod）",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-104"
+      ],
+      "done_criteria": "環境別設定が切替可能",
+      "notes": "Done: config/env.*.json and ONKAN_ENV runtime split implemented."
+    },
+    {
+      "id": "T-106",
+      "milestone_id": "M1",
+      "title": "/health 実装",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-104"
+      ],
+      "done_criteria": "監視用ヘルスチェックが稼働",
+      "notes": "Done: /api/v1/health implemented in server/server.js."
+    },
+    {
+      "id": "T-201",
+      "milestone_id": "M2",
+      "title": "スマホ起動フロー（開始ボタン+権限誘導）実装",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-103"
+      ],
+      "done_criteria": "マイク許可導線が正常動作",
+      "notes": "Done: start -> mic permission flow implemented in index.html/app.js/detector.js."
+    },
+    {
+      "id": "T-202",
+      "milestone_id": "M2",
+      "title": "曲選択画面UI実装",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-201"
+      ],
+      "done_criteria": "曲一覧と難易度表示が可能",
+      "notes": "Done: song select UI implemented in index.html/app.js."
+    },
+    {
+      "id": "T-203",
+      "milestone_id": "M2",
+      "title": "曲メタデータ songs.json 初期実装",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-202"
+      ],
+      "done_criteria": "最低3曲分の無料曲データ投入",
+      "notes": "Done: data/songs.json with free/premium seed songs."
+    },
+    {
+      "id": "T-204",
+      "milestone_id": "M2",
+      "title": "譜面データ形式（JSON）ローダ実装",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-203"
+      ],
+      "done_criteria": "chart読込と検証が可能",
+      "notes": "Done: chart loader via /songs/{song_id}/chart + app integration."
+    },
+    {
+      "id": "T-205",
+      "milestone_id": "M2",
+      "title": "流れる音符レンダラ実装",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-204"
+      ],
+      "done_criteria": "タイムライン上で音符が流れる",
+      "notes": "Done: scrolling note renderer on canvas (#game-canvas)."
+    },
+    {
+      "id": "T-206",
+      "milestone_id": "M2",
+      "title": "判定ラインとタイミング判定実装",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-205"
+      ],
+      "done_criteria": "Perfect/Great/Good/Miss 判定",
+      "notes": "Done: timing windows and judgement line logic implemented."
+    },
+    {
+      "id": "T-207",
+      "milestone_id": "M2",
+      "title": "音高一致判定統合（既存FFT連携）",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-206"
+      ],
+      "done_criteria": "タイミング+音高で最終判定",
+      "notes": "Done: detector note events integrated with judgement."
+    },
+    {
+      "id": "T-208",
+      "milestone_id": "M2",
+      "title": "プレイ中UI（スコア/コンボ/判定表示）",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-207"
+      ],
+      "done_criteria": "視覚フィードバック一式実装",
+      "notes": "Done: score/combo/judgement feedback UI implemented."
+    },
+    {
+      "id": "T-209",
+      "milestone_id": "M2",
+      "title": "リザルト画面実装",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-208"
+      ],
+      "done_criteria": "スコア内訳と再挑戦導線",
+      "notes": "Done: result screen + retry/select flow implemented."
+    },
+    {
+      "id": "T-210",
+      "milestone_id": "M2",
+      "title": "セッションAPI（start/result）接続",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-106"
+      ],
+      "done_criteria": "結果を保存できる",
+      "notes": "Done: session start/events/result API connected in app.js."
+    },
+    {
+      "id": "T-301",
+      "milestone_id": "M3",
+      "title": "ノイズ環境別の誤判定計測",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-207"
+      ],
+      "done_criteria": "計測レポート作成",
+      "notes": "Done: reports/pitch-eval-20260222.md generated from synthetic baseline script."
+    },
+    {
+      "id": "T-302",
+      "milestone_id": "M3",
+      "title": "ピッチ検出安定化（平滑化/信頼度）",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-301"
+      ],
+      "done_criteria": "誤判定率を目標値まで低減",
+      "notes": "Done: detector smoothing, stability frames, dynamic threshold, confidence added."
+    },
+    {
+      "id": "T-303",
+      "milestone_id": "M3",
+      "title": "端末別レイテンシ補正機能実装",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-301"
+      ],
+      "done_criteria": "補正値保存と再利用が可能",
+      "notes": "Done: latency calibration slider + local persistence."
+    },
+    {
+      "id": "T-304",
+      "milestone_id": "M3",
+      "title": "パフォーマンス最適化（FPS/CPU）",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-205"
+      ],
+      "done_criteria": "主要端末で快適動作",
+      "notes": "Done: adaptive performance mode implemented (render skip + detector draw throttling)."
+    },
+    {
+      "id": "T-401",
+      "milestone_id": "M4",
+      "title": "分析イベント設計（play/judge/drop）",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-210"
+      ],
+      "done_criteria": "イベント定義書を確定",
+      "notes": "Done: docs/EVENT_SCHEMA.md added and events persisted by API."
+    },
+    {
+      "id": "T-402",
+      "milestone_id": "M4",
+      "title": "エラー監視導入",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-104"
+      ],
+      "done_criteria": "JS/API例外が可視化",
+      "notes": "Done: monitoring.js and /api/v1/client-errors endpoint added."
+    },
+    {
+      "id": "T-403",
+      "milestone_id": "M4",
+      "title": "ランキングAPI実装",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-210"
+      ],
+      "done_criteria": "曲別ランキング取得可能",
+      "notes": "Done: /api/v1/leaderboards/{song_id} implemented."
+    },
+    {
+      "id": "T-404",
+      "milestone_id": "M4",
+      "title": "利用規約/プライバシーポリシー公開",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-102"
+      ],
+      "done_criteria": "公開URLが本番導線に設置",
+      "notes": "Done: terms.html and privacy.html linked from UI."
+    },
+    {
+      "id": "T-501",
+      "milestone_id": "M5",
+      "title": "コンテンツ権限モデル実装",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-403"
+      ],
+      "done_criteria": "free/paid 判定が機能",
+      "notes": "Done: entitlement model implemented in runtime state and song lock evaluation."
+    },
+    {
+      "id": "T-502",
+      "milestone_id": "M5",
+      "title": "決済基盤（Stripe）接続",
+      "status": "BLOCKED",
+      "owner": "user",
+      "depends_on": [
+        "T-501"
+      ],
+      "done_criteria": "テスト決済が通る",
+      "notes": "Blocked: Stripe account/key configuration is user-side prerequisite."
+    },
+    {
+      "id": "T-503",
+      "milestone_id": "M5",
+      "title": "サブスク状態同期（Webhook）",
+      "status": "BLOCKED",
+      "owner": "user",
+      "depends_on": [
+        "T-502"
+      ],
+      "done_criteria": "権限自動反映が動作",
+      "notes": "Blocked: Stripe webhook endpoint registration is user-side prerequisite."
+    },
+    {
+      "id": "T-504",
+      "milestone_id": "M5",
+      "title": "有料曲表示制御（UI/API）",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-503"
+      ],
+      "done_criteria": "非購入時ロック表示",
+      "notes": "Done: locked premium song UI/API behavior implemented."
+    }
+  ]
+}

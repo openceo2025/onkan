@@ -1,0 +1,2 @@
+content_id,title,composer,source_url,license_type,license_proof,attribution_text,commercial_use_allowed,derivative_allowed,reviewer,status
+song_001,Menuet in G Major,J.S. Bach,https://example.com/source,PUBLIC_DOMAIN,https://example.com/proof,,true,true,,draft

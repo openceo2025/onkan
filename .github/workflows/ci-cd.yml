@@ -1,0 +1,31 @@
+name: ci-cd
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Run tests
+        run: npm test
+
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main' && secrets.DEPLOY_WEBHOOK_URL != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger deploy webhook
+        run: curl -fsSL -X POST "${{ secrets.DEPLOY_WEBHOOK_URL }}"

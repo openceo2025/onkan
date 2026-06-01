@@ -1,103 +1,127 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="ja">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>初見トレーニング</title>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Onkan | Piano Flow Trainer</title>
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
-    <section id="wrap">
-      <header>
-        <h2>読譜トレーニング</h2>
-      </header>
-      <!-- 譜面描画用キャンバス（VexFlow） -->
-      <div id="score"></div>
-      <!-- リアルタイムイコライザー用キャンバス -->
-      <canvas id="eq" width="800" height="200"></canvas>
-      <!-- ピアノ（VexFlow） -->
-      <section id="main">
-        <div class="nowplaying"></div>
-        <div class="keys">
-          <div data-key="65" class="key" data-note="C">
-              <span class="hints">A</span>
-          </div>
-          <div data-key="87" class="key sharp" data-note="C#">
-              <span class="hints">W</span>
-          </div>
-          <div data-key="83" class="key" data-note="D">
-              <span class="hints">S</span>
-          </div>
-          <div data-key="69" class="key sharp" data-note="D#">
-              <span class="hints">E</span>
-          </div>
-          <div data-key="68" class="key" data-note="E">
-              <span class="hints">D</span>
-          </div>
-          <div data-key="70" class="key" data-note="F">
-              <span class="hints">F</span>
-          </div>
-          <div data-key="84" class="key sharp" data-note="F#">
-              <span class="hints">T</span>
-          </div>
-          <div data-key="71" class="key" data-note="G">
-              <span class="hints">G</span>
-          </div>
-          <div data-key="89" class="key sharp" data-note="G#">
-              <span class="hints">Y</span>
-          </div>
-          <div data-key="72" class="key" data-note="A">
-              <span class="hints">H</span>
-          </div>
-          <div data-key="85" class="key sharp" data-note="A#">
-              <span class="hints">U</span>
-          </div>
-          <div data-key="74" class="key" data-note="B">
-              <span class="hints">J</span>
-          </div>
-          <div data-key="75" class="key" data-note="C">
-              <span class="hints">K</span>
-          </div>
-          <div data-key="79" class="key sharp" data-note="C#">
-              <span class="hints">O</span>
-          </div>
-          <div data-key="76" class="key" data-note="D">
-              <span class="hints">L</span>
-          </div>
-          <div data-key="80" class="key sharp" data-note="D#">
-              <span class="hints">P</span>
-          </div>
-          <div data-key="186" class="key" data-note="E">
-              <span class="hints">;</span>
-          </div>
-        </div>
-        <audio data-key="65" src="./wav/040.wav"></audio>
-        <audio data-key="87" src="./wav/041.wav"></audio>
-        <audio data-key="83" src="./wav/042.wav"></audio>
-        <audio data-key="69" src="./wav/043.wav"></audio>
-        <audio data-key="68" src="./wav/044.wav"></audio>
-        <audio data-key="70" src="./wav/045.wav"></audio>
-        <audio data-key="84" src="./wav/046.wav"></audio>
-        <audio data-key="71" src="./wav/047.wav"></audio>
-        <audio data-key="89" src="./wav/048.wav"></audio>
-        <audio data-key="72" src="./wav/049.wav"></audio>
-        <audio data-key="85" src="./wav/050.wav"></audio>
-        <audio data-key="74" src="./wav/051.wav"></audio>
-        <audio data-key="75" src="./wav/052.wav"></audio>
-        <audio data-key="79" src="./wav/053.wav"></audio>
-        <audio data-key="76" src="./wav/054.wav"></audio>
-        <audio data-key="80" src="./wav/055.wav"></audio>
-        <audio data-key="186" src="./wav/056.wav"></audio>
-        <div id="note-display"></div>
-        </section>
+  <div class="backdrop"></div>
+  <main class="app-shell">
+    <header class="topbar">
+      <h1 class="brand">Onkan</h1>
+      <nav class="top-links">
+        <a href="./legacy/original/" target="_blank" rel="noopener">旧版</a>
+        <a href="./terms.html" target="_blank" rel="noopener">利用規約</a>
+        <a href="./privacy.html" target="_blank" rel="noopener">プライバシー</a>
+      </nav>
+    </header>
+
+    <section id="screen-landing" class="screen active">
+      <p class="eyebrow">スマホでピアノ練習</p>
+      <h2>流れてくる音符を、実際のピアノで弾く。</h2>
+      <p class="lead">
+        マイクで音程をリアルタイム判定。譜面に合わせて弾くと
+        音楽ゲームのようにスコアが伸びます。
+      </p>
+      <button id="btn-start" class="btn btn-primary">はじめる</button>
     </section>
-    <video playsinline autoplay muted loop id="bgvid" poster="http://carolinegabriel.com/demo/js-keyboard/video/bg.jpg">
-        <source src="http://carolinegabriel.com/demo/js-keyboard/video/bg.mp4" type="video/mp4">
-    </video>
-    <script src="https://cdn.jsdelivr.net/npm/vexflow@4.2.5/build/cjs/vexflow.min.js"></script>
-    <script src="./score.js"></script>
-    <script src="./eq.js"></script>
-    <script src="./piano.js"></script>
-    <script src="./training.js"></script>
+
+    <section id="screen-mic" class="screen">
+      <h2>マイク許可が必要です</h2>
+      <p class="lead">
+        音程判定のため、先にマイクを有効化します。
+      </p>
+      <button id="btn-request-mic" class="btn btn-primary">マイクを許可する</button>
+      <p id="mic-status" class="status-text"></p>
+      <button id="btn-mic-back" class="btn btn-ghost">戻る</button>
+    </section>
+
+    <section id="screen-song-select" class="screen">
+      <div class="section-head">
+        <h2>曲を選択</h2>
+        <div class="filters">
+          <label for="difficulty-filter">難易度</label>
+          <select id="difficulty-filter">
+            <option value="">すべて</option>
+            <option value="easy">Easy</option>
+            <option value="normal">Normal</option>
+            <option value="hard">Hard</option>
+          </select>
+        </div>
+      </div>
+      <div id="song-list" class="song-list"></div>
+      <button id="btn-song-back" class="btn btn-ghost">戻る</button>
+    </section>
+
+    <section id="screen-calibration" class="screen">
+      <h2>タイミング補正</h2>
+      <p id="selected-song-name" class="lead"></p>
+      <div class="calibration-panel">
+        <label for="latency-slider">端末遅延補正: <span id="latency-value">80ms</span></label>
+        <input id="latency-slider" type="range" min="0" max="250" step="5" value="80">
+        <p class="hint">遅れて判定される場合は値を上げてください。</p>
+      </div>
+      <div class="actions">
+        <button id="btn-calibration-back" class="btn btn-ghost">曲選択へ戻る</button>
+        <button id="btn-play-start" class="btn btn-primary">この設定で開始</button>
+      </div>
+    </section>
+
+    <section id="screen-play" class="screen">
+      <div class="hud">
+        <div>
+          <p id="play-song-title" class="song-title">-</p>
+          <p class="tiny"><span id="play-timer">0.0</span>s</p>
+        </div>
+        <div class="metrics">
+          <p>Score <strong id="play-score">0</strong></p>
+          <p>Combo <strong id="play-combo">0</strong></p>
+        </div>
+      </div>
+
+      <div class="game-board">
+        <canvas id="game-canvas" width="390" height="560"></canvas>
+        <div id="judge-line-label">JUDGE</div>
+        <div id="judgement-badge">READY</div>
+      </div>
+
+      <div class="detector-panel">
+        <p>検出音: <strong id="detected-note">-</strong></p>
+        <canvas id="eq" width="390" height="96"></canvas>
+        <p id="note-display" class="note-display"></p>
+      </div>
+
+      <div class="actions">
+        <button id="btn-play-stop" class="btn btn-ghost">終了</button>
+      </div>
+    </section>
+
+    <section id="screen-result" class="screen">
+      <h2>RESULT</h2>
+      <p class="score-big" id="result-score">0</p>
+      <div class="result-grid">
+        <p>Rank <strong id="result-rank">-</strong></p>
+        <p>Accuracy <strong id="result-accuracy">0%</strong></p>
+        <p>Perfect <strong id="result-perfect">0</strong></p>
+        <p>Great <strong id="result-great">0</strong></p>
+        <p>Good <strong id="result-good">0</strong></p>
+        <p>Miss <strong id="result-miss">0</strong></p>
+      </div>
+      <div class="leaderboard-wrap">
+        <h3>Leaderboard</h3>
+        <ul id="leaderboard-list"></ul>
+      </div>
+      <div class="actions">
+        <button id="btn-result-retry" class="btn btn-primary">もう一度</button>
+        <button id="btn-result-select" class="btn btn-ghost">曲選択へ</button>
+      </div>
+    </section>
+  </main>
+
+  <script src="./detector.js"></script>
+  <script src="./monitoring.js"></script>
+  <script src="./app.js"></script>
 </body>
 </html>
