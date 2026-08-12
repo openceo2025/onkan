@@ -7,6 +7,8 @@
   "scripts": {
     "start": "node server/server.js",
     "dev": "node server/server.js",
+    "dev:https": "node scripts/dev_https.js",
+    "cert:dev": "node scripts/ensure_dev_cert.js",
     "test": "node --test",
     "report:pitch": "node scripts/generate_pitch_eval_report.js"
   },

@@ -1,4 +1,5 @@
 const http = require("node:http");
+const https = require("node:https");
 const path = require("node:path");
 const fs = require("node:fs/promises");
 const { randomUUID } = require("node:crypto");
@@ -12,6 +13,14 @@ const ONKAN_ENV = process.env.ONKAN_ENV || "development";
 const RUNTIME_FILE = process.env.RUNTIME_FILE_PATH || path.join(RUNTIME_DIR, `state.${ONKAN_ENV}.local.json`);
 const SONGS_FILE = path.join(DATA_DIR, "songs.json");
 const PORT = Number(process.env.PORT || 8080);
+
+function parseBoolean(value) {
+  return ["1", "true", "yes", "on"].includes(String(value ?? "").toLowerCase());
+}
+
+const HTTPS_ENABLED = parseBoolean(process.env.ONKAN_HTTPS);
+const HTTPS_CERT_FILE = process.env.ONKAN_CERT_FILE || path.join(ROOT_DIR, ".certs", "onkan-dev-cert.pem");
+const HTTPS_KEY_FILE = process.env.ONKAN_KEY_FILE || path.join(ROOT_DIR, ".certs", "onkan-dev-key.pem");
 
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -27,13 +36,54 @@ const MIME_TYPES = {
   ".txt": "text/plain; charset=utf-8"
 };
 
+const ROOT_PUBLIC_FILES = new Set([
+  "/index.html",
+  "/styles.css",
+  "/app.js",
+  "/pitch-engine.js",
+  "/detector.js",
+  "/monitoring.js",
+  // T-605 の二段階検出資産。通常画面でも使うので lab フラグの内側へは置かない。
+  "/audio/onset-worklet.js",
+  "/audio/pitch-worker.js",
+  "/terms.html",
+  "/privacy.html"
+]);
+
+const LEGACY_PUBLIC_FILES = new Set([
+  "/legacy/original/index.html",
+  "/legacy/original/styles.css",
+  "/legacy/original/score.js",
+  "/legacy/original/pitch-engine.js",
+  "/legacy/original/eq.js",
+  "/legacy/original/piano.js",
+  "/legacy/original/training.js"
+]);
+
+// 検出専用 lab（T-603）。開発環境で明示的に有効化したときだけ配信する。
+// production ではフラグ値にかかわらず /pitch-lab 系をすべて 404 にする。
+const PITCH_LAB_ENABLED = ONKAN_ENV !== "production" && parseBoolean(process.env.ONKAN_ENABLE_PITCH_LAB);
+
+const PITCH_LAB_FILES = new Set([
+  "/pitch-lab/index.html",
+  "/pitch-lab/styles.css",
+  "/pitch-lab/core.js",
+  "/pitch-lab/app.js"
+]);
+
+const PUBLIC_WAV_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]*\.wav$/i;
+
 let runtimeState = {
   sessions: {},
   events: [],
   results: [],
   client_errors: [],
   webhook_events: [],
-  entitlements: {}
+  entitlements: {},
+  accounts: [],
+  students: [],
+  assignments: [],
+  training_results: []
 };
 
 let appConfig = {
@@ -166,10 +216,127 @@ async function ensureRuntimeLoaded() {
       results: [],
       client_errors: [],
       webhook_events: [],
-      entitlements: {}
+      entitlements: {},
+      accounts: [],
+      students: [],
+      assignments: [],
+      training_results: []
     };
     await writeJson(RUNTIME_FILE, runtimeState);
   }
+  ensureRuntimeShape();
+}
+
+function ensureRuntimeShape() {
+  runtimeState.sessions ||= {};
+  runtimeState.events ||= [];
+  runtimeState.results ||= [];
+  runtimeState.client_errors ||= [];
+  runtimeState.webhook_events ||= [];
+  runtimeState.entitlements ||= {};
+  runtimeState.accounts ||= [];
+  runtimeState.students ||= [];
+  runtimeState.assignments ||= [];
+  runtimeState.training_results ||= [];
+
+  if (runtimeState.accounts.length === 0) {
+    runtimeState.accounts.push(
+      {
+        account_id: "teacher_demo",
+        role: "teacher",
+        name: "デモ先生",
+        email: "teacher@example.com",
+        created_at: new Date().toISOString()
+      },
+      {
+        account_id: "student_demo",
+        role: "student",
+        name: "デモ生徒",
+        email: "student@example.com",
+        teacher_id: "teacher_demo",
+        created_at: new Date().toISOString()
+      }
+    );
+  }
+
+  if (runtimeState.students.length === 0) {
+    runtimeState.students.push({
+      student_id: "student_demo",
+      teacher_id: "teacher_demo",
+      name: "デモ生徒",
+      email: "student@example.com",
+      level: "初級",
+      created_at: new Date().toISOString()
+    });
+  }
+}
+
+function getAccountId(req) {
+  const value = req.headers["x-account-id"];
+  if (typeof value === "string" && value.trim()) return value.trim();
+  return "";
+}
+
+function getCurrentAccount(req) {
+  const accountId = getAccountId(req);
+  return runtimeState.accounts.find((account) => account.account_id === accountId) || null;
+}
+
+function requireAccount(req, res) {
+  const account = getCurrentAccount(req);
+  if (!account) {
+    sendError(res, 401, "UNAUTHORIZED", "account is required");
+    return null;
+  }
+  return account;
+}
+
+function teacherOwnsStudent(account, studentId) {
+  return account.role === "teacher"
+    && runtimeState.students.some((student) => student.teacher_id === account.account_id && student.student_id === studentId);
+}
+
+function canAccessStudent(account, studentId) {
+  if (account.role === "student") return account.account_id === studentId;
+  return teacherOwnsStudent(account, studentId);
+}
+
+function computeProgress(results) {
+  const total = results.length;
+  if (total === 0) {
+    return {
+      sessions: 0,
+      average_accuracy: 0,
+      average_reaction_ms: 0,
+      streak_days: 0,
+      weak_notes: []
+    };
+  }
+  const accuracy = results.reduce((sum, item) => sum + Number(item.accuracy || 0), 0) / total;
+  const reaction = results.reduce((sum, item) => sum + Number(item.average_reaction_ms || 0), 0) / total;
+  const misses = new Map();
+  for (const result of results) {
+    for (const note of result.missed_notes || []) {
+      misses.set(note, (misses.get(note) || 0) + 1);
+    }
+  }
+  const days = [...new Set(results.map((item) => String(item.created_at).slice(0, 10)))].sort().reverse();
+  let streak = 0;
+  let cursor = new Date();
+  cursor.setUTCHours(0, 0, 0, 0);
+  for (const day of days) {
+    const expected = cursor.toISOString().slice(0, 10);
+    if (day !== expected) break;
+    streak += 1;
+    cursor.setUTCDate(cursor.getUTCDate() - 1);
+  }
+  return {
+    sessions: total,
+    average_accuracy: Number(accuracy.toFixed(3)),
+    average_reaction_ms: Math.round(reaction),
+    streak_days: streak,
+    weak_notes: [...misses.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([note, count]) => ({ note, count }))
+  };
 }
 
 async function saveRuntime() {
@@ -228,6 +395,191 @@ async function handleApi(req, res, url) {
       env: ONKAN_ENV,
       features: appConfig.features
     });
+    return;
+  }
+
+  if (method === "POST" && route === "/api/v1/auth/demo-login") {
+    const body = await parseBody(req);
+    if (body.role !== "teacher" && body.role !== "student") {
+      sendError(res, 400, "INVALID_REQUEST", "role must be teacher or student");
+      return;
+    }
+    const role = body.role;
+    const account = runtimeState.accounts.find((item) => item.role === role);
+    sendJson(res, 200, { account });
+    return;
+  }
+
+  if (method === "GET" && route === "/api/v1/me") {
+    const account = requireAccount(req, res);
+    if (!account) return;
+    sendJson(res, 200, { account });
+    return;
+  }
+
+  if (method === "GET" && route === "/api/v1/students") {
+    const account = requireAccount(req, res);
+    if (!account) return;
+    if (account.role !== "teacher") {
+      sendError(res, 403, "FORBIDDEN", "teacher account is required");
+      return;
+    }
+    const students = runtimeState.students.filter((student) => student.teacher_id === account.account_id);
+    sendJson(res, 200, { students });
+    return;
+  }
+
+  if (method === "POST" && route === "/api/v1/students") {
+    const account = requireAccount(req, res);
+    if (!account) return;
+    if (account.role !== "teacher") {
+      sendError(res, 403, "FORBIDDEN", "teacher account is required");
+      return;
+    }
+    const body = await parseBody(req);
+    if (!body.name) {
+      sendError(res, 400, "INVALID_REQUEST", "student name is required");
+      return;
+    }
+    const studentId = `stu_${randomUUID().replace(/-/g, "").slice(0, 10)}`;
+    const student = {
+      student_id: studentId,
+      teacher_id: account.account_id,
+      name: String(body.name),
+      email: String(body.email || ""),
+      level: String(body.level || "初級"),
+      created_at: new Date().toISOString()
+    };
+    runtimeState.students.push(student);
+    runtimeState.accounts.push({
+      account_id: studentId,
+      role: "student",
+      name: student.name,
+      email: student.email,
+      teacher_id: account.account_id,
+      created_at: student.created_at
+    });
+    await saveRuntime();
+    sendJson(res, 201, { student });
+    return;
+  }
+
+  if (method === "GET" && route === "/api/v1/assignments") {
+    const account = requireAccount(req, res);
+    if (!account) return;
+    let assignments = runtimeState.assignments;
+    if (account.role === "teacher") {
+      assignments = assignments.filter((item) => item.teacher_id === account.account_id);
+    } else {
+      assignments = assignments.filter((item) => item.student_id === account.account_id);
+    }
+    sendJson(res, 200, { assignments });
+    return;
+  }
+
+  if (method === "POST" && route === "/api/v1/assignments") {
+    const account = requireAccount(req, res);
+    if (!account) return;
+    if (account.role !== "teacher") {
+      sendError(res, 403, "FORBIDDEN", "teacher account is required");
+      return;
+    }
+    const body = await parseBody(req);
+    if (!body.student_id || !body.title) {
+      sendError(res, 400, "INVALID_REQUEST", "student_id and title are required");
+      return;
+    }
+    if (!teacherOwnsStudent(account, String(body.student_id))) {
+      sendError(res, 403, "FORBIDDEN", "student does not belong to this teacher");
+      return;
+    }
+    const assignment = {
+      assignment_id: `asn_${randomUUID().replace(/-/g, "").slice(0, 10)}`,
+      teacher_id: account.account_id,
+      student_id: String(body.student_id),
+      title: String(body.title),
+      mode: String(body.mode || "random_notes"),
+      note_range: String(body.note_range || "C4-E5"),
+      target_sessions: Number(body.target_sessions || 3),
+      due_date: String(body.due_date || ""),
+      status: "active",
+      created_at: new Date().toISOString()
+    };
+    runtimeState.assignments.push(assignment);
+    await saveRuntime();
+    sendJson(res, 201, { assignment });
+    return;
+  }
+
+  if (method === "GET" && route === "/api/v1/training-results") {
+    const account = requireAccount(req, res);
+    if (!account) return;
+    const studentId = url.searchParams.get("student_id");
+    let results = runtimeState.training_results;
+    if (account.role === "teacher") {
+      const teacherStudentIds = new Set(runtimeState.students.filter((item) => item.teacher_id === account.account_id).map((item) => item.student_id));
+      results = results.filter((item) => teacherStudentIds.has(item.student_id));
+      if (studentId) results = results.filter((item) => item.student_id === studentId);
+    } else {
+      results = results.filter((item) => item.student_id === account.account_id);
+    }
+    sendJson(res, 200, { results: results.slice().sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))) });
+    return;
+  }
+
+  if (method === "POST" && route === "/api/v1/training-results") {
+    const account = requireAccount(req, res);
+    if (!account) return;
+    const body = await parseBody(req);
+    const studentId = account.role === "student" ? account.account_id : String(body.student_id || "");
+    if (!studentId || typeof body.accuracy !== "number" || !Number.isFinite(body.accuracy) || body.accuracy < 0 || body.accuracy > 1) {
+      sendError(res, 400, "INVALID_REQUEST", "student_id and accuracy are required");
+      return;
+    }
+    if (!canAccessStudent(account, studentId)) {
+      sendError(res, 403, "FORBIDDEN", "student is not accessible");
+      return;
+    }
+    if (body.assignment_id) {
+      const assignment = runtimeState.assignments.find((item) => item.assignment_id === String(body.assignment_id));
+      if (!assignment || assignment.student_id !== studentId) {
+        sendError(res, 403, "FORBIDDEN", "assignment does not belong to this student");
+        return;
+      }
+    }
+    const result = {
+      training_result_id: `trn_${randomUUID().replace(/-/g, "").slice(0, 10)}`,
+      student_id: studentId,
+      assignment_id: String(body.assignment_id || ""),
+      mode: String(body.mode || "random_notes"),
+      total_questions: Number(body.total_questions || 0),
+      correct_count: Number(body.correct_count || 0),
+      accuracy: Number(body.accuracy),
+      average_reaction_ms: Number(body.average_reaction_ms || 0),
+      weak_notes: Array.isArray(body.weak_notes) ? body.weak_notes : [],
+      missed_notes: Array.isArray(body.missed_notes) ? body.missed_notes : [],
+      created_at: new Date().toISOString()
+    };
+    runtimeState.training_results.push(result);
+    await saveRuntime();
+    sendJson(res, 201, { result });
+    return;
+  }
+
+  if (method === "GET" && route === "/api/v1/progress") {
+    const account = requireAccount(req, res);
+    if (!account) return;
+    const studentId = account.role === "student" ? account.account_id : url.searchParams.get("student_id");
+    if (!studentId) {
+      sendError(res, 400, "INVALID_REQUEST", "student_id is required");
+      return;
+    }
+    if (!canAccessStudent(account, studentId)) {
+      sendError(res, 403, "FORBIDDEN", "student is not accessible");
+      return;
+    }
+    const results = runtimeState.training_results.filter((item) => item.student_id === studentId);
+    sendJson(res, 200, { student_id: studentId, progress: computeProgress(results) });
     return;
   }
 
@@ -486,27 +838,56 @@ async function handleApi(req, res, url) {
   sendError(res, 404, "NOT_FOUND", "route not found", { route });
 }
 
-function safeFilePathFromUrl(urlPath) {
+function publicFilePathFromUrl(urlPath) {
   const normalizedPath = normalizePathname(urlPath);
-  const candidate = normalizedPath === "/" ? "/index.html" : normalizedPath;
-  const filePath = path.normalize(path.join(ROOT_DIR, candidate));
-  if (!filePath.startsWith(ROOT_DIR)) {
+  let publicPath = normalizedPath;
+
+  if (publicPath === "/") {
+    publicPath = "/index.html";
+  } else if (publicPath === "/legacy/original" || publicPath === "/legacy/original/") {
+    publicPath = "/legacy/original/index.html";
+  }
+
+  // lab が無効なら、正規化前の生パスも含めて /pitch-lab 系を一律で拒否する。
+  const looksLikeLab = publicPath === "/pitch-lab" || publicPath.startsWith("/pitch-lab/");
+  if (looksLikeLab && !PITCH_LAB_ENABLED) {
+    return null;
+  }
+  if (publicPath === "/pitch-lab" || publicPath === "/pitch-lab/") {
+    publicPath = "/pitch-lab/index.html";
+  }
+
+  const rootWavName = publicPath.startsWith("/wav/") ? publicPath.slice("/wav/".length) : "";
+  const legacyWavName = publicPath.startsWith("/legacy/original/wav/")
+    ? publicPath.slice("/legacy/original/wav/".length)
+    : "";
+  const isAllowed = ROOT_PUBLIC_FILES.has(publicPath)
+    || LEGACY_PUBLIC_FILES.has(publicPath)
+    || (PITCH_LAB_ENABLED && PITCH_LAB_FILES.has(publicPath))
+    || PUBLIC_WAV_NAME_PATTERN.test(rootWavName)
+    || PUBLIC_WAV_NAME_PATTERN.test(legacyWavName);
+
+  if (!isAllowed) {
+    return null;
+  }
+
+  const filePath = path.resolve(ROOT_DIR, publicPath.slice(1));
+  const relative = path.relative(ROOT_DIR, filePath);
+  if (relative.startsWith("..") || path.isAbsolute(relative)) {
     return null;
   }
   return filePath;
 }
 
 async function handleStatic(req, res, url) {
-  const filePath = safeFilePathFromUrl(url.pathname);
+  const filePath = publicFilePathFromUrl(url.pathname);
   if (!filePath) {
-    sendError(res, 403, "FORBIDDEN", "invalid path");
+    sendError(res, 404, "FILE_NOT_FOUND", "static file not found");
     return;
   }
   try {
-    const stat = await fs.stat(filePath);
-    const finalPath = stat.isDirectory() ? path.join(filePath, "index.html") : filePath;
-    const data = await fs.readFile(finalPath);
-    const ext = path.extname(finalPath).toLowerCase();
+    const data = await fs.readFile(filePath);
+    const ext = path.extname(filePath).toLowerCase();
     const contentType = MIME_TYPES[ext] || "application/octet-stream";
     res.writeHead(200, {
       "Content-Type": contentType,
@@ -520,7 +901,8 @@ async function handleStatic(req, res, url) {
 
 async function requestHandler(req, res) {
   const host = req.headers.host || `localhost:${PORT}`;
-  const url = new URL(req.url || "/", `http://${host}`);
+  const protocol = HTTPS_ENABLED ? "https" : "http";
+  const url = new URL(req.url || "/", `${protocol}://${host}`);
 
   try {
     if (url.pathname.startsWith("/api/")) {
@@ -537,9 +919,18 @@ async function requestHandler(req, res) {
 
 async function start() {
   await ensureRuntimeLoaded();
-  const server = http.createServer(requestHandler);
-  server.listen(PORT, () => {
-    console.log(`Onkan server listening on http://localhost:${PORT} (${ONKAN_ENV})`);
+  const server = HTTPS_ENABLED
+    ? https.createServer({
+      cert: await fs.readFile(HTTPS_CERT_FILE),
+      key: await fs.readFile(HTTPS_KEY_FILE)
+    }, requestHandler)
+    : http.createServer(requestHandler);
+  const protocol = HTTPS_ENABLED ? "https" : "http";
+  server.listen(PORT, "0.0.0.0", () => {
+    console.log(`Onkan server listening on ${protocol}://0.0.0.0:${PORT} (${ONKAN_ENV})`);
+    if (HTTPS_ENABLED) {
+      console.log(`Using certificate: ${HTTPS_CERT_FILE}`);
+    }
   });
 }
 

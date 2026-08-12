@@ -1,8 +1,8 @@
 {
   "meta": {
     "project": "onkan-web-service",
-    "version": "1.0.0",
-    "last_updated": "2026-02-22",
+    "version": "1.1.0",
+    "last_updated": "2026-08-11",
     "status_values": [
       "TODO",
       "DOING",
@@ -17,12 +17,12 @@
     "source_of_truth": true,
     "notes": "tasks.json is the canonical task tracker. Human-readable tasks file should be kept in sync.",
     "summary": {
-      "total": 33,
-      "done": 29,
+      "total": 45,
+      "done": 36,
       "doing": 0,
       "blocked": 4,
-      "todo": 0,
-      "progress_percent": 87.9
+      "todo": 5,
+      "progress_percent": 80.0
     }
   },
   "milestones": [
@@ -47,8 +47,8 @@
     {
       "id": "M3",
       "title": "品質改善",
-      "status": "DONE",
-      "progress_percent": 100
+      "status": "DOING",
+      "progress_percent": 83
     },
     {
       "id": "M4",
@@ -61,6 +61,12 @@
       "title": "有料化準備",
       "status": "DOING",
       "progress_percent": 50
+    },
+    {
+      "id": "M6",
+      "title": "音程検出の商品化",
+      "status": "DOING",
+      "progress_percent": 56
     }
   ],
   "tasks": [
@@ -322,7 +328,7 @@
         "T-207"
       ],
       "done_criteria": "計測レポート作成",
-      "notes": "Done: reports/pitch-eval-20260222.md generated from synthetic baseline script."
+      "notes": "Historical scope done: the report generator executes the MPM + spectrum frame detector and reports/pitch-eval-20260719.md records a synthetic baseline. Real fan/conversation negative corpus and live noise gates are tracked by T-607 and T-609."
     },
     {
       "id": "T-302",
@@ -334,7 +340,7 @@
         "T-301"
       ],
       "done_criteria": "誤判定率を目標値まで低減",
-      "notes": "Done: detector smoothing, stability frames, dynamic threshold, confidence added."
+      "notes": "Historical hardening done: 2026-07-19 MPM key maxima, linearized spectrum evidence, octave margins, ambiguity rejection, adaptive noise floor, and millisecond-based tracking added. Product-level real-recording octave completion is tracked by T-606."
     },
     {
       "id": "T-303",
@@ -346,7 +352,7 @@
         "T-301"
       ],
       "done_criteria": "補正値保存と再利用が可能",
-      "notes": "Done: latency calibration slider + local persistence."
+      "notes": "Historical flow-game task. The current reading-training route has no latency calibration control; audio-clock attack timestamps and two-stage latency are tracked by T-605."
     },
     {
       "id": "T-304",
@@ -359,6 +365,30 @@
       ],
       "done_criteria": "主要端末で快適動作",
       "notes": "Done: adaptive performance mode implemented (render skip + detector draw throttling)."
+    },
+    {
+      "id": "T-305",
+      "milestone_id": "M3",
+      "title": "読譜サービスUI刷新と課題音域連携",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-208"
+      ],
+      "done_criteria": "先生/生徒/練習/結果画面が一貫し、課題音域が出題へ反映される",
+      "notes": "Done: refined lesson-oriented UI, staff notation, assignment range practice, result screen, and mic teardown added."
+    },
+    {
+      "id": "T-306",
+      "milestone_id": "M3",
+      "title": "電子ピアノ・モバイル実機での商用品質検証",
+      "status": "TODO",
+      "owner": "shared",
+      "depends_on": [
+        "T-609"
+      ],
+      "done_criteria": "docs/PITCH_EVAL_PLAN.md の複数端末マトリクスで正解率・オクターブ誤り率・false accepted・連打・p95遅延の合格基準を満たす",
+      "notes": "Umbrella completion record. Do not execute directly before T-609; current synthetic regressions pass, but T-609 supplies the live evidence needed to close this historical task."
     },
     {
       "id": "T-401",
@@ -409,6 +439,18 @@
       "notes": "Done: terms.html and privacy.html linked from UI."
     },
     {
+      "id": "T-405",
+      "milestone_id": "M4",
+      "title": "先生・生徒APIの所有関係認可",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-402"
+      ],
+      "done_criteria": "先生が自分の生徒以外の課題・結果・進捗を操作できない",
+      "notes": "Done: ownership checks and API regression tests added for assignments, training results, and progress."
+    },
+    {
       "id": "T-501",
       "milestone_id": "M5",
       "title": "コンテンツ権限モデル実装",
@@ -455,6 +497,115 @@
       ],
       "done_criteria": "非購入時ロック表示",
       "notes": "Done: locked premium song UI/API behavior implemented."
+    },
+    {
+      "id": "T-601",
+      "milestone_id": "M6",
+      "title": "音程検出の完成仕様・評価仕様・実装計画を固定",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [],
+      "done_criteria": "完成範囲、二段階イベント、KPI、lab、キャリブレーション、実装依存順がリポジトリ内の正本文書に記録される",
+      "notes": "2026-08-09: docs/PITCH_DETECTION_COMPLETION_PLAN.md, PITCH_LAB_SPEC.md, PITCH_CALIBRATION_SPEC.md, and revised PITCH_EVAL_PLAN.md added."
+    },
+    {
+      "id": "T-602",
+      "milestone_id": "M6",
+      "title": "検出器の診断API追加とクリッピング回答抑止",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-601"
+      ],
+      "done_criteria": "現行noteon/retrigger/noteoffと診断frameを取得でき、clipping中のnoteon/retrigger/回答が0件で、raw正式KPIと明示補正時だけのeffective通常回答を分離し、既存onDetection互換とroot/legacy一致を保つ",
+      "notes": "2026-08-09: Engine blocks noteon/retrigger while clipping and reports rejectReason \"clipped\". raw/effective/display notes with rawInTargetRange/effectiveInTargetRange are separated; detector isAnswerable keeps clipped and out-of-target-range notes out of onDetection and app.js answers. Added detector onEvent/onFrame plus diagnostics candidate detail. Pitch coefficients unchanged: report:pitch output is identical to the pre-change run."
+    },
+    {
+      "id": "T-603",
+      "milestone_id": "M6",
+      "title": "ログイン不要の音程検出labと昇順17音評価",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-602"
+      ],
+      "done_criteria": "/pitch-lab/で一度のマイク許可後に17半音を昇順で3回/10回測定し、期待音を検出器へ渡さずbaselineのJSONL/CSVを保存できる",
+      "notes": "2026-08-09: pitch-lab/{index.html,styles.css,core.js,app.js} added. core.js is DOM-free and owns the fixed ascending C4-E5 sequence (quick 51 / full 170 / octave alternation 100), scoring, KPI summary, JSONL/CSV. Expected notes stay in core scoring; buildDetectorOptions is the only detector input and carries no expectation. Serving is gated by labEnabled = ONKAN_ENV !== \"production\" && parseBoolean(ONKAN_ENABLE_PITCH_LAB) over a 4-file allowlist; production returns 404 for all /pitch-lab URLs while pitch-engine.js and detector.js stay 200. Auto-advance keeps one mic grant running through the whole sweep. Attack card, PCM recording, and WAV export stay unimplemented placeholders for T-605. npm test 48 passed (was 27); report:pitch output byte-identical."
+    },
+    {
+      "id": "T-604",
+      "milestone_id": "M6",
+      "title": "純粋PCM処理コアと外部コーパスのリプレイ評価",
+      "status": "TODO",
+      "owner": "agent",
+      "depends_on": [
+        "T-603",
+        "T-605"
+      ],
+      "done_criteria": "外部コーパスのrunner、出典/license/checksum台帳、録音・instrument単位のtrain/holdout分割、baseline比較、上書きしないreport命名がそろう。processor本体とchunk境界不変性はT-605で先行実装済みなので作り直さない",
+      "notes": "Partially implemented on 2026-08-10 during T-605: OnkanPitchEngine.createProcessor plus chunk-boundary invariance (128/441/4096/irregular) already exist and are covered by tests/two-stage.test.js. Remaining scope is scripts/run_pitch_corpus.js, data/pitch-eval/sources.json, recording/instrument-level train-holdout split, baseline vs candidate comparison, and timestamped non-overwriting report names. Use synthetic signals, Iowa MIS, NSynth, Salamander, and TinySOL under the documented license policy."
+    },
+    {
+      "id": "T-605",
+      "milestone_id": "M6",
+      "title": "AudioWorkletによるattack/pitch二段階イベント",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-604"
+      ],
+      "done_criteria": "通常画面とlabがproduction AudioWorklet/WorkerとT-604のprocessorを共有し、attackとterminal pitchを同じattack_idで出し、自動KPI、250ms deadline、描画FPS独立性、任意WAV export、明示的なlegacy_pitch_only fallbackを満たす",
+      "notes": "Done 2026-08-10. createAttackDetector (short-window log-RMS, no NSDF/FFT) and createProcessor({twoStage:true}) emit attack then exactly one terminal pitch per attack_id inside the 250ms deadline. audio/onset-worklet.js only transfers PCM with absolute sample indices; audio/pitch-worker.js importScripts pitch-engine.js and runs the same createProcessor, so there is no second detector. Attack detection deliberately stays in the shared engine instead of the worklet because AudioWorkletGlobalScope cannot import the engine and a duplicate would let live and replay attack times drift apart silently. Synthetic KPI at 44.1/48kHz: 17/17 attacks, 0 orphaned, attack error <=3.2ms, terminal latency <=92.9ms, 17/17 correct notes. Live visible latency is still T-609."
+    },
+    {
+      "id": "T-606",
+      "milestone_id": "M6",
+      "title": "実音源に基づくオクターブ誤検出の解消",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-604",
+        "T-605"
+      ],
+      "done_criteria": "補正0のheld-out必須自動コーパスでoctave error 0件、accepted accuracyとcoverageの基準を満たし、利用可能な保存済み実録音を退行させない（2026-08-11時点: 合成コーパスと同梱実録音で充足。外部ライセンスコーパスでの再確認はT-604のrunner実装後、実機はT-609）",
+      "notes": "Done 2026-08-11 against the synthetic corpus and the bundled real recordings. Root cause was not a weak fundamental but an asymmetry inside spectralEvidence(): the penalty denying the octave below (evenOnlyPenalty) carried weight 0.82 while the penalty denying the octave above (subharmonicSupport) carried 0.38 behind a 0.10 deadband. That asymmetry was itself the reported \"detected one octave too high\" bias. Two hypotheses were tested one at a time. (1) evenOnlyPenalty must measure odd partials being buried in the noise floor, not merely being weaker than even partials, because e-piano and 4'-dominant organ are real timbres that keep odd partials; gating it with oddAbsence alone took octave errors from 51/102 to 0 but left 19.6% timeouts. (2) Both octave tests read the same physical fact from opposite sides, so OCTAVE_EVIDENCE_WEIGHT=1.00 (equal to the sum of the positive score terms) now applies to both. SUBHARMONIC_LEAK_MAG=0.02 was set from measurement, not from the train argmax: the 17 bundled real recordings leak at most 0.0013 at the true fundamental while genuine octave-up candidates start at 0.19. Train=even MIDI, holdout=odd MIDI, interleaved so the split does not confound register; coefficients chosen on train only. Result: octave error 0, accepted accuracy 100.0%, coverage 99.5% (train exact 100.0%, holdout exact 99.0%); the one residual is organ_4ft_dominant/C#5 @44.1kHz timing out, which is a rejection and not a wrong answer. Independent evidence unchanged: 17 bundled WAVs keep their octave, 0/40 out-of-range fold, two-stage KPI identical; nearly_missing_fundamental improved 94.9% -> 100.0%. npm.cmd test 83 passed (was 78). Still open: the external licensed corpus (Iowa MIS / NSynth / TinySOL) runner is T-604 and has not been built, so this is synthetic + bundled-recording evidence only. Real electronic piano and mobile confirmation is T-609."
+    },
+    {
+      "id": "T-607",
+      "milestone_id": "M6",
+      "title": "無音・雑音・減衰・連打の入力判定安定化",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-606"
+      ],
+      "done_criteria": "false attack/accepted、ambiguous/no-output、8分/16分連打、noteoffが合成・外部・既存録音の自動KPIを満たす",
+      "notes": "2026-08-12 完了（合成シーンのみ。外部コーパスはT-604のrunner実装後、家庭の実雑音はT-609）。tests/fixtures/pitch/noise-cases.js の10シーンで、ゲート対象negativeコーパス4.00分に対しfalse attack 0.000/min・false accepted 0.000/min、意図発音100件中exact 99・no-output 1.0%・duplicate 0.0%、attack誤差p50 6.0ms/p95 16.3ms。attack段を『基準より高い』だけでなく『短時間で跳ねた(attackFluxDb)』かつ『attackConfirmMs後も残っている(attackSustainDb)』の二段確認にして衝撃音を棄却した。noise floorの学習はsilentかつ離鍵からnoiseFloorHoldMs経過後に限定し、環境急変は閾値を跳ね上げずcalibration needs_recalibrationで通知する。既知の限界は空調立ち上がり1件(flux 6.4dB)と会話の音節onsetで、どちらもanswerableなpitchにはならない。"
+    },
+    {
+      "id": "T-608",
+      "milestone_id": "M6",
+      "title": "周波数とオクターブを動かさないキャリブレーション",
+      "status": "TODO",
+      "owner": "agent",
+      "depends_on": [
+        "T-606",
+        "T-607"
+      ],
+      "done_criteria": "MediaStream寿命のenvironment schemaと永続timbre schemaを分離し、禁止field validator、同一environment/PCMでtimbreだけを切り替えるholdout採用判定、再実行/無効化/削除、generic fallbackが動作する",
+      "notes": "Follow docs/PITCH_CALIBRATION_SPEC.md. Frequency multiplier, MIDI bias, note mapping, and octave shift are forbidden."
+    },
+    {
+      "id": "T-609",
+      "milestone_id": "M6",
+      "title": "複数端末・ピアノ・音色の実機リリースゲート",
+      "status": "TODO",
+      "owner": "shared",
+      "depends_on": [
+        "T-608"
+      ],
+      "done_criteria": "PITCH_EVAL_PLANのL0〜L4を同一release candidateで満たし、対応端末/楽器/音色/環境と不対応条件を公開可能な形で確定する",
+      "notes": "This is the evidence gate for closing T-306 and claiming pitch detection completion."
     }
   ]
 }

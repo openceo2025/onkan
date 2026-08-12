@@ -1,79 +1,100 @@
-﻿# Onkan Web Service
+# Onkan Web Service
 
-スマホでアクセスし、実際のピアノ演奏をマイク判定する音楽ゲーム型トレーニングアプリです。
+Onkan は、ピアノ学習者が楽譜を読めるようになるための読譜トレーニング Web サービスです。
+先生は生徒と課題を管理し、生徒は表示された音符を画面キーボードまたは実ピアノで答えます。
 
-## 現在の実装範囲
-- スマホ向け画面遷移
-  - 開始
-  - マイク許可
-  - 曲選択
-  - 遅延キャリブレーション
-  - プレイ
-  - リザルト
-- リアルタイム音高検出（FFTベース）
-- 流れる音符レンダラ
-- 判定（Perfect / Great / Good / Miss）
-- スコア・コンボ計算
-- ローカルAPI
-  - `/api/v1/health`
-  - `/api/v1/songs`
-  - `/api/v1/songs/{song_id}`
-  - `/api/v1/songs/{song_id}/chart`
-  - `/api/v1/sessions`
-  - `/api/v1/sessions/{session_id}/events`
-  - `/api/v1/sessions/{session_id}/result`
-  - `/api/v1/leaderboards/{song_id}`
+## 現行実装
 
-## 必要環境
-- Node.js 18+
-- Chrome / Safari / Edge の最新版
+- `/` は読譜トレーニング型のログイン、先生/生徒ダッシュボード、練習画面、結果画面で構成しています。
+- 練習画面は音名ではなく、ト音記号、五線、符頭、符幹、必要な加線で問題を表示します。
+- 画面キーボードは旧版の白鍵/黒鍵を重ねる 17 鍵 UI と WAV 再生を流用しています。
+- マイク判定は共有 `pitch-engine.js` で行い、MPM の周期候補と、同一窓の線形化 FFT（基音・奇数/偶数倍音・サブハーモニック）を組み合わせます。候補差が小さい音は推測せず「判定保留」にし、受理範囲外の上下オクターブは折り返しません。開始時の静音校正、時間基準の安定化、音割れ表示も行います。
+- マイク検出、画面キーボードのクリック/タッチ、物理キー入力は同じ正誤判定へ入ります。
+- `/legacy/original/` には初回コミット由来の旧版読譜トレーニングを参照用として残しています。
 
-## 起動方法
+## 最優先の開発目標
+
+最初のゴールは、C4〜E5の単音検出を商品としてリリースできる状態へ完成させることです。現行の合成回帰は通っていますが、実機の1オクターブ誤検出、独立した高速attack検出、雑音判定、録音リプレイ、音色別キャリブレーションは未完了です。
+
+- 完成仕様と実装順: [`docs/PITCH_DETECTION_COMPLETION_PLAN.md`](./docs/PITCH_DETECTION_COMPLETION_PLAN.md)
+- 専用評価画面の仕様: [`docs/PITCH_LAB_SPEC.md`](./docs/PITCH_LAB_SPEC.md)
+- キャリブレーション仕様: [`docs/PITCH_CALIBRATION_SPEC.md`](./docs/PITCH_CALIBRATION_SPEC.md)
+- KPIと実機リリースゲート: [`docs/PITCH_EVAL_PLAN.md`](./docs/PITCH_EVAL_PLAN.md)
+
+オクターブ補正は最終表示の補助であり、検出精度の合格手段には使いません。評価時は必ず補正0とし、同じ録音を変更前後の検出器へ再生して比較します。
+
+## 起動
+
+通常のローカル起動:
+
 ```bash
-npm start
+npm run dev
 ```
 
-デフォルトで `http://localhost:8080` を起動します。
+既定では `http://localhost:8080/` で起動します。`localhost` で開く場合はブラウザが安全なコンテキストとして扱うため、マイクを使えます。
 
-現行アプリは `http://localhost:8080/`、旧版の読譜トレーニングアプリは
-`http://localhost:8080/legacy/original/` で並列に開けます。
+LAN 内の別端末からマイクを使う場合:
+
+```bash
+npm run dev:https
+```
+
+このコマンドは `.certs/` に開発用 CA とサーバー証明書を生成し、`https://localhost:8443/` と `https://<このPCのLAN IP>:8443/` で起動します。LAN の `http://192.168...:8080/` ではブラウザがマイク API を無効にするため、実ピアノ判定は HTTPS 側を使ってください。
+
+端末側では `.certs/onkan-dev-ca.crt` をインストールして信頼してください。警告画面を通過するだけでは安全なコンテキストと認められず、マイクが無効になる場合があります。`.certs/` はローカル生成物なのでコミットしません。
 
 ## テスト
+
 ```bash
 npm test
+npm run report:pitch
 ```
 
-## 環境切替
+`npm test` は17鍵WAV、オクターブ範囲外、表示FPS差、短いオクターブ揺れを含む回帰です。`report:pitch` は実際の検知器を合成条件で実行します。どちらも現状は実録音の状態遷移を再生する評価ではありません。商用品質の最終判断には [`docs/PITCH_EVAL_PLAN.md`](./docs/PITCH_EVAL_PLAN.md) の自動コーパスとモバイル・電子ピアノ実機評価が必要です。
+
+## 環境
+
 ```bash
 ONKAN_ENV=development npm start
 ONKAN_ENV=staging npm start
 ONKAN_ENV=production npm start
 ```
 
-- 環境設定ファイル: `config/env.*.json`
-- ランタイム状態ファイル: `data/runtime/state.<env>.local.json`（実行時に自動生成）
+- 設定ファイル: `config/env.*.json`
+- ランタイム状態: `data/runtime/state.<env>.local.json`
+- `.local.json` はコミット対象外です。
 
-## プロジェクト構成（主要）
-- `index.html` / `styles.css`: UI
-- `app.js`: 画面遷移・ゲーム進行・API接続
-- `detector.js`: マイク初期化と音高検出
-- `monitoring.js`: クライアントエラー送信
-- `server/server.js`: API + 静的配信サーバー
-- `legacy/original`: 初回コミット `8a8d570` から復元した旧版アプリ
-- `data/songs.json`: 曲メタデータ
-- `data/charts/*.json`: 譜面データ
-- `TECH_SPEC.md`: 技術仕様書
-- `tasks.json`: タスク管理の正本
-- `tasks`: 人間向けサマリ
+## 主な API
 
-## ドキュメント
-- APIエラーモデル: `docs/API_ERROR_CODES.md`
-- 判定実測計画: `docs/PITCH_EVAL_PLAN.md`
-- ライセンス運用: `docs/LICENSE_POLICY.md`
-- イベント定義: `docs/EVENT_SCHEMA.md`
-- デプロイ方針: `docs/DEPLOYMENT_DECISION.md`
-- 環境設定: `docs/ENVIRONMENT.md`
+- `POST /api/v1/auth/demo-login`
+- `GET /api/v1/me`
+- `GET /api/v1/students`
+- `POST /api/v1/students`
+- `GET /api/v1/assignments`
+- `POST /api/v1/assignments`
+- `GET /api/v1/training-results`
+- `POST /api/v1/training-results`
+- `GET /api/v1/progress`
+- `GET /api/v1/health`
+- `GET /api/v1/songs`
+- `GET /api/v1/songs/{song_id}`
+- `GET /api/v1/songs/{song_id}/chart`
+- `POST /api/v1/sessions`
+- `POST /api/v1/sessions/{session_id}/events`
+- `POST /api/v1/sessions/{session_id}/result`
+- `GET /api/v1/leaderboards/{song_id}`
+- `GET /api/v1/me/entitlements`
+- `GET /api/v1/me/subscription`
+- `POST /api/v1/billing/checkout-session`
+- `POST /api/v1/billing/webhook`
+- `POST /api/v1/client-errors`
 
-## 注意
-- マイク許可は初回アクセス時に必要です。
-- HTTPS配信時は混在コンテンツを避けるため、外部HTTP素材は使用しないでください。
+## 実運用前の残作業
+
+- デモログインを本番認証に置き換える。
+- パスワード保存、セッション管理、CSRF 対策を実装する。
+- 先生向け課金導線と Stripe 本接続を行う。
+- 生徒、課題、履歴データを本番 DB へ移行する。
+- 利用可能な曲、教材曲、譜面データの権利確認と登録フローを整える。
+- `docs/PITCH_EVAL_PLAN.md` の複数モバイル・電子ピアノ実機マトリクスを完了する。
+- 独自ドメイン、DNS、公開サーバー、公開用証明書はユーザー側で準備する。

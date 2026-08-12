@@ -1,125 +1,346 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>Onkan | Piano Flow Trainer</title>
+  <title>Onkan | 読譜トレーニング</title>
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
-  <div class="backdrop"></div>
+  <div class="ambient ambient-one" aria-hidden="true"></div>
+  <div class="ambient ambient-two" aria-hidden="true"></div>
+
   <main class="app-shell">
     <header class="topbar">
-      <h1 class="brand">Onkan</h1>
-      <nav class="top-links">
+      <a class="brand" href="./" aria-label="Onkan ホーム">
+        <span class="brand-mark" aria-hidden="true">O</span>
+        <span>
+          <span class="brand-name">Onkan</span>
+          <span class="brand-subtitle">Piano Reading Studio</span>
+        </span>
+      </a>
+      <nav class="top-links" aria-label="補助ナビゲーション">
         <a href="./legacy/original/" target="_blank" rel="noopener">旧版</a>
         <a href="./terms.html" target="_blank" rel="noopener">利用規約</a>
         <a href="./privacy.html" target="_blank" rel="noopener">プライバシー</a>
       </nav>
     </header>
 
-    <section id="screen-landing" class="screen active">
-      <p class="eyebrow">スマホでピアノ練習</p>
-      <h2>流れてくる音符を、実際のピアノで弾く。</h2>
-      <p class="lead">
-        マイクで音程をリアルタイム判定。譜面に合わせて弾くと
-        音楽ゲームのようにスコアが伸びます。
-      </p>
-      <button id="btn-start" class="btn btn-primary">はじめる</button>
-    </section>
+    <div id="app-notice" class="app-notice" role="status" aria-live="polite"></div>
 
-    <section id="screen-mic" class="screen">
-      <h2>マイク許可が必要です</h2>
-      <p class="lead">
-        音程判定のため、先にマイクを有効化します。
-      </p>
-      <button id="btn-request-mic" class="btn btn-primary">マイクを許可する</button>
-      <p id="mic-status" class="status-text"></p>
-      <button id="btn-mic-back" class="btn btn-ghost">戻る</button>
-    </section>
+    <section id="login-screen" class="screen active">
+      <div class="login-panel">
+        <div class="hero-copy">
+          <p class="eyebrow">楽譜を読む力を、毎日の習慣に</p>
+          <h1><span class="hero-line">見て、探して、</span><br><em>自分の音にする。</em></h1>
+          <p class="lead">Onkan は、先生と生徒が読譜の成長を一緒に確かめられるピアノ学習サービスです。画面の鍵盤でも、実際のピアノでも練習できます。</p>
+          <div class="hero-points" aria-label="Onkan の特徴">
+            <span>譜読みの基礎練習</span>
+            <span>先生からの課題</span>
+            <span>苦手音の見える化</span>
+          </div>
+        </div>
 
-    <section id="screen-song-select" class="screen">
-      <div class="section-head">
-        <h2>曲を選択</h2>
-        <div class="filters">
-          <label for="difficulty-filter">難易度</label>
-          <select id="difficulty-filter">
-            <option value="">すべて</option>
-            <option value="easy">Easy</option>
-            <option value="normal">Normal</option>
-            <option value="hard">Hard</option>
-          </select>
+        <div class="login-role-list">
+          <article class="role-card teacher-card">
+            <div>
+              <span class="role-chip">先生用デモ</span>
+              <h2>レッスンの間も、成長を見守る。</h2>
+              <p>生徒ごとの課題、正答率、反応時間、苦手音を確認できます。</p>
+            </div>
+            <button id="login-teacher" class="btn primary">先生として入る</button>
+          </article>
+
+          <article class="role-card student-card">
+            <div>
+              <span class="role-chip">生徒用デモ</span>
+              <h2>楽譜から音を見つける練習。</h2>
+              <p>課題や自由練習に取り組み、前回までの記録を振り返れます。</p>
+            </div>
+            <button id="login-student" class="btn secondary">生徒として入る</button>
+          </article>
         </div>
       </div>
-      <div id="song-list" class="song-list"></div>
-      <button id="btn-song-back" class="btn btn-ghost">戻る</button>
     </section>
 
-    <section id="screen-calibration" class="screen">
-      <h2>タイミング補正</h2>
-      <p id="selected-song-name" class="lead"></p>
-      <div class="calibration-panel">
-        <label for="latency-slider">端末遅延補正: <span id="latency-value">80ms</span></label>
-        <input id="latency-slider" type="range" min="0" max="250" step="5" value="80">
-        <p class="hint">遅れて判定される場合は値を上げてください。</p>
-      </div>
-      <div class="actions">
-        <button id="btn-calibration-back" class="btn btn-ghost">曲選択へ戻る</button>
-        <button id="btn-play-start" class="btn btn-primary">この設定で開始</button>
-      </div>
-    </section>
-
-    <section id="screen-play" class="screen">
-      <div class="hud">
+    <section id="dashboard-screen" class="screen">
+      <div class="dashboard-head">
         <div>
-          <p id="play-song-title" class="song-title">-</p>
-          <p class="tiny"><span id="play-timer">0.0</span>s</p>
+          <p id="role-label" class="eyebrow"></p>
+          <h1 id="account-name">-</h1>
+          <p id="dashboard-message" class="dashboard-message"></p>
         </div>
-        <div class="metrics">
-          <p>Score <strong id="play-score">0</strong></p>
-          <p>Combo <strong id="play-combo">0</strong></p>
+        <button id="logout" class="btn quiet">ログアウト</button>
+      </div>
+
+      <div id="teacher-panel" class="role-panel">
+        <div class="grid two">
+          <section class="panel">
+            <div class="panel-head">
+              <div>
+                <p class="section-kicker">Students</p>
+                <h2>生徒管理</h2>
+              </div>
+              <span class="panel-note">デモ運用</span>
+            </div>
+            <form id="student-form" class="form compact-form">
+              <label>
+                <span>生徒名</span>
+                <input id="student-name" type="text" placeholder="例: 山田 はな" maxlength="80" required>
+              </label>
+              <label>
+                <span>メールアドレス</span>
+                <input id="student-email" type="email" placeholder="任意">
+              </label>
+              <label>
+                <span>レベル</span>
+                <select id="student-level">
+                  <option value="初級">初級</option>
+                  <option value="中級">中級</option>
+                  <option value="上級">上級</option>
+                </select>
+              </label>
+              <button class="btn secondary" type="submit">生徒を追加</button>
+            </form>
+            <div id="student-list" class="list student-list"></div>
+          </section>
+
+          <section class="panel">
+            <div class="panel-head">
+              <div>
+                <p class="section-kicker">Assignment</p>
+                <h2>課題を作成</h2>
+              </div>
+              <span class="panel-note">音域別</span>
+            </div>
+            <form id="assignment-form" class="form">
+              <label>
+                <span>生徒</span>
+                <select id="assignment-student"></select>
+              </label>
+              <label>
+                <span>課題名</span>
+                <input id="assignment-title" type="text" placeholder="課題名" value="中央ドから順に読む" maxlength="120" required>
+              </label>
+              <div class="form-row">
+                <label>
+                  <span>練習する音域</span>
+                  <select id="assignment-range">
+                    <option value="C4-G4">C4-G4</option>
+                    <option value="C4-C5">C4-C5</option>
+                    <option value="C4-E5">C4-E5</option>
+                  </select>
+                </label>
+                <label>
+                  <span>目標回数</span>
+                  <input id="assignment-target" type="number" min="1" max="30" value="3">
+                </label>
+              </div>
+              <button class="btn primary" type="submit">課題を保存</button>
+            </form>
+          </section>
         </div>
+
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <p class="section-kicker">Progress</p>
+              <h2>学習の進捗</h2>
+            </div>
+            <label class="inline-select">
+              <span>表示する生徒</span>
+              <select id="progress-student"></select>
+            </label>
+          </div>
+          <div id="teacher-progress" class="metrics"></div>
+          <div class="history-section">
+            <h3>最近の練習</h3>
+            <div id="teacher-history" class="history"></div>
+          </div>
+        </section>
       </div>
 
-      <div class="game-board">
-        <canvas id="game-canvas" width="390" height="560"></canvas>
-        <div id="judge-line-label">JUDGE</div>
-        <div id="judgement-badge">READY</div>
-      </div>
+      <div id="student-panel" class="role-panel">
+        <section class="panel practice-intro">
+          <div>
+            <p class="section-kicker">Today&apos;s Practice</p>
+            <h2>今日も、譜表から音を見つけよう。</h2>
+            <p>正解数だけでなく、迷わず鍵盤を見つけられたかも記録されます。</p>
+          </div>
+          <button id="start-training" class="btn primary large">自由練習を始める</button>
+        </section>
 
-      <div class="detector-panel">
-        <p>検出音: <strong id="detected-note">-</strong></p>
-        <canvas id="eq" width="390" height="96"></canvas>
-        <p id="note-display" class="note-display"></p>
-      </div>
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <p class="section-kicker">Assignments</p>
+              <h2>先生からの課題</h2>
+            </div>
+          </div>
+          <div id="student-assignments" class="list assignment-list"></div>
+        </section>
 
-      <div class="actions">
-        <button id="btn-play-stop" class="btn btn-ghost">終了</button>
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <p class="section-kicker">Progress</p>
+              <h2>これまでの記録</h2>
+            </div>
+          </div>
+          <div id="student-progress" class="metrics"></div>
+          <div class="history-section">
+            <h3>最近の練習</h3>
+            <div id="student-history" class="history"></div>
+          </div>
+        </section>
       </div>
     </section>
 
-    <section id="screen-result" class="screen">
-      <h2>RESULT</h2>
-      <p class="score-big" id="result-score">0</p>
-      <div class="result-grid">
-        <p>Rank <strong id="result-rank">-</strong></p>
-        <p>Accuracy <strong id="result-accuracy">0%</strong></p>
-        <p>Perfect <strong id="result-perfect">0</strong></p>
-        <p>Great <strong id="result-great">0</strong></p>
-        <p>Good <strong id="result-good">0</strong></p>
-        <p>Miss <strong id="result-miss">0</strong></p>
+    <section id="training-screen" class="screen">
+      <div class="training-head">
+        <div>
+          <p id="training-context" class="eyebrow">自由練習</p>
+          <h1>譜表の音を弾いてください</h1>
+        </div>
+        <div class="training-score" aria-label="練習の進捗">
+          <span><strong id="correct-count">0</strong> 正解</span>
+          <span><strong id="question-count">0</strong> / 12</span>
+        </div>
       </div>
-      <div class="leaderboard-wrap">
-        <h3>Leaderboard</h3>
-        <ul id="leaderboard-list"></ul>
+
+      <div class="progress-track" aria-hidden="true">
+        <span id="training-progress-bar"></span>
       </div>
-      <div class="actions">
-        <button id="btn-result-retry" class="btn btn-primary">もう一度</button>
-        <button id="btn-result-select" class="btn btn-ghost">曲選択へ</button>
+
+      <div class="practice-layout">
+        <section class="notation-card">
+          <div class="notation-head">
+            <span>問題</span>
+            <strong id="question-number">第 1 問</strong>
+          </div>
+          <div class="staff-shell">
+            <div class="staff" aria-hidden="true">
+              <span class="treble-clef">𝄞</span>
+              <i class="staff-line line-one"></i>
+              <i class="staff-line line-two"></i>
+              <i class="staff-line line-three"></i>
+              <i class="staff-line line-four"></i>
+              <i class="staff-line line-five"></i>
+              <span id="note-dot" class="note-marker">
+                <i class="ledger-line"></i>
+                <i class="note-head"></i>
+                <i class="note-stem"></i>
+              </span>
+            </div>
+            <span id="question-note" class="sr-only">-</span>
+          </div>
+          <p id="training-feedback" class="feedback">表示された音を鍵盤で押してください。</p>
+        </section>
+
+        <aside class="piano-stage" aria-label="画面ピアノ">
+          <div class="piano-stage-head">
+            <div>
+              <p class="section-kicker">Screen Piano</p>
+              <h2>画面鍵盤</h2>
+            </div>
+            <div class="last-played">
+              <span>弾いた音</span>
+              <strong id="nowplaying">-</strong>
+            </div>
+          </div>
+          <div id="keyboard" class="keyboard"></div>
+        </aside>
+      </div>
+
+      <aside class="input-monitor" id="input-monitor">
+        <div class="monitor-head">
+          <div>
+            <p class="section-kicker">Input Monitor</p>
+            <h2>入力の確認</h2>
+          </div>
+          <div class="detected-note" aria-live="polite">
+            <span>検出音</span>
+            <strong id="note-display">-</strong>
+          </div>
+        </div>
+        <!-- T-605: 第1段 (タイミング) と第2段 (音程) を別々に見せる。 -->
+        <div class="two-stage-feedback" id="two-stage-feedback" hidden>
+          <div class="stage-card" id="stage-attack" data-state="idle">
+            <span class="stage-label">タイミング</span>
+            <strong class="stage-value" id="stage-attack-value">-</strong>
+          </div>
+          <div class="stage-card" id="stage-pitch" data-state="idle">
+            <span class="stage-label">音程</span>
+            <strong class="stage-value" id="stage-pitch-value">-</strong>
+          </div>
+        </div>
+        <p id="capability-notice" class="hint capability-notice" hidden></p>
+        <button class="monitor-toggle btn quiet" type="button" id="monitor-toggle" aria-label="モニター表示切替" aria-expanded="true">
+          <span class="toggle-icon">▲</span>
+        </button>
+        <div class="monitor-body">
+          <canvas id="eq" width="800" height="220"></canvas>
+          <button id="enable-mic" class="btn monitor-button" type="button">実ピアノのマイク判定を有効化</button>
+          <p id="mic-status" class="hint">画面鍵盤とパソコンのキー入力は、すぐに使えます。</p>
+          <div class="detector-tuning">
+            <p class="tuning-title">マイク判定の調整</p>
+            <div class="tuning-field">
+              <label for="tune-octave">オクターブ補正</label>
+              <select id="tune-octave">
+                <option value="2">+2（2オクターブ高く判定する）</option>
+                <option value="1">+1（1オクターブ高く判定する）</option>
+                <option value="0" selected>標準（補正なし）</option>
+                <option value="-1">-1（1オクターブ低く判定する）</option>
+                <option value="-2">-2（2オクターブ低く判定する）</option>
+              </select>
+              <p class="hint">自動判定後も同じ方向へ継続してずれる端末だけ、最後の補正として使います。</p>
+            </div>
+            <div class="tuning-field">
+              <label for="tune-sensitivity">感度 <span class="tuning-value" id="tune-sensitivity-value">50</span></label>
+              <input type="range" id="tune-sensitivity" min="0" max="100" step="5" value="50">
+              <p class="hint">小さい音を拾う強さだけを調整します。音名・オクターブの判定基準は変わりません。</p>
+            </div>
+            <div class="tuning-field">
+              <label for="tune-note-length">音の長さ <span class="tuning-value" id="tune-note-length-value">標準（16分音符）</span></label>
+              <input type="range" id="tune-note-length" min="0" max="100" step="5" value="25">
+              <p class="hint">左: 速い連打向け（16分音符より短い音）／ 右: 長い音向け（判定は落ち着くが反応は遅くなる）。</p>
+            </div>
+            <p class="hint">「判定保留」は候補が曖昧で誤答にしなかった状態、「入力大」は音割れです。端末をピアノから少し離してください。</p>
+          </div>
+        </div>
+      </aside>
+
+      <div class="training-actions">
+        <p>物理キー: A / W / S / E ... でも演奏できます。</p>
+        <button id="finish-training" class="btn quiet inverse" type="button">終了して記録を保存</button>
+      </div>
+    </section>
+
+    <section id="training-result-screen" class="screen">
+      <div class="result-panel">
+        <div class="result-copy">
+          <p class="eyebrow">Practice Complete</p>
+          <h1>練習おつかれさまでした。</h1>
+          <p id="result-message" class="lead"></p>
+        </div>
+        <div class="result-score-card">
+          <span>正答率</span>
+          <strong id="result-accuracy">0%</strong>
+        </div>
+        <div class="result-metrics">
+          <div><span>正解数</span><strong id="result-correct">0 / 0</strong></div>
+          <div><span>平均反応</span><strong id="result-reaction">0ms</strong></div>
+          <div><span>見直す音</span><strong id="result-weak-notes">なし</strong></div>
+        </div>
+        <div class="result-actions">
+          <button id="retry-training" class="btn secondary" type="button">同じ内容でもう一度</button>
+          <button id="result-dashboard" class="btn primary" type="button">ダッシュボードへ戻る</button>
+        </div>
       </div>
     </section>
   </main>
 
+  <script src="./pitch-engine.js"></script>
   <script src="./detector.js"></script>
   <script src="./monitoring.js"></script>
   <script src="./app.js"></script>
