@@ -267,4 +267,9 @@ Get-NetTCPConnection -LocalPort 8443 | ForEach-Object { Stop-Process -Id $_.Owni
 - lab の配信条件を変えたら `tests/api.test.js` の3プロセス（lab有効／lab無効／production）をすべて更新する。lab を有効にしても allowlist を広げないこと、production で `/pitch-lab` 系が404かつ `pitch-engine.js` / `detector.js` が200であることを必ず確認する。
 - キャリブレーションは周波数倍率、MIDIバイアス、オクターブ変換、期待音への寄せをしてはならない。
 - 外部評価音源は出典、license、checksum、再配布可否を記録し、NC限定データを許諾なしで商品開発の評価へ使わない。
+- 外部コーパスの台帳は `data/pitch-eval/sources.json` が正本で、`scripts/run_pitch_corpus.js` は台帳に無い音源を1バイトも読まない。sha256 が合わない書庫も読まない。生の書庫と規約キャプチャは `.gitignore` で Git の外に置くので、このrunnerの実行はローカル評価でありCIのゲートではない。CIが守るのは `tests/corpus.test.js`（台帳の必須項目、NC限定データの用途制限、checksumゲート、分割の漏れ、レポート命名、WAV復号、baseline比較）である。
+- コーパスのWAVは打鍵の瞬間から始まるが、実機のマイクは打鍵より前から開いている。よってrunnerは各ファイルの前に決定的な助走区間（1200ms、振幅0.0004、seed固定）を必ず入れる。助走なしで流すと起動直後750msの静音校正が音そのものをノイズフロアとして学習し、ゲートが自分で自分を埋めて全件no-outputになる。これは検出器の欠陥ではなくリプレイ手順の欠落なので、エンジン側の係数では直さない。助走が校正時間より短くなっていないことは `tests/corpus.test.js` が固定している。
+- 採点語彙は `pitch-lab/core.js` の `classifyDetection` を共有する。runnerに二つ目の判定器や二つ目の採点定義を作らない。engineのterminal pitchはcamelCase、labはsnake_caseなので、runnerの `toLabPitchEvent` がその写像を担う。ここが壊れると検出が当たっていても no_output に化けるため、写像はテストで固定してある。
+- train / holdout は録音・楽器の単位でだけ切る。フレーム単位で切ると同じ録音の別フレームが両側に出て holdout が holdout でなくなる。分割はhash任せにせず台帳の `split_policy` に名前で書き、綴り間違いでholdoutが空になる事故は `checkSplitPolicy` が落とす。
+- レポート名は timestamp + engine ID（`pitch-engine.js` の sha256 先頭12桁）+ dirty marker にする。同日に2回走らせても上書きされない。dirty のレポートはコミット済みの状態を指さないのでリリース証拠にしない。
 - LAN 常駐前は、health だけでなく `/.certs/`、`/.git/`、`/server/`、`/data/runtime/` が非200であることを確認する。

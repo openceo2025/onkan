@@ -2,6 +2,9 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const { OnkanPitchEngine } = require("../pitch-engine.js");
+// T-604: engine ID と dirty marker の求め方を2箇所に書かない。
+// 合成レポートと外部コーパスレポートで同じ ID が出ることに意味がある。
+const { computeEngineId, jstTimestamp, isWorktreeDirty } = require("./run_pitch_corpus.js");
 
 const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 const NOTES = Array.from({ length: 17 }, (_, index) => OnkanPitchEngine.midiToName(60 + index));
@@ -393,10 +396,15 @@ function main() {
   const octaveCorpus = evaluateOctaveCorpus();
   const noise = evaluateNoiseScenes();
   const date = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Tokyo" }).format(new Date()).replaceAll("-", "");
+  const timestamp = jstTimestamp();
+  const engineId = computeEngineId();
+  const dirty = isWorktreeDirty();
   const report = [
     "# Pitch Detection Regression Report",
     "",
     `- Date: ${date}`,
+    `- Run: ${timestamp} JST`,
+    `- Engine: \`pitch-engine.js\` sha256 ${engineId}${dirty ? " (**worktree dirty**)" : ""}`,
     "- Detector under test: `OnkanPitchEngine.__test.analyzePitchFrame` (actual MPM + spectral candidate code)",
     "- Sample rates: 44.1 kHz and 48 kHz",
     "- Coverage: C4-E5, 4 takes per note/rate/condition",
@@ -501,7 +509,9 @@ function main() {
   ].join("\n");
   const reportDir = path.join(process.cwd(), "reports");
   fs.mkdirSync(reportDir, { recursive: true });
-  const reportPath = path.join(reportDir, `pitch-eval-${date}.md`);
+  // T-604: 同日に2回走らせても上書きしない。係数を動かした前後を並べて見るため、
+  // 名前に engine ID と dirty marker を入れて「どのコードの結果か」を残す。
+  const reportPath = path.join(reportDir, `pitch-eval-${timestamp}-${engineId}${dirty ? "-dirty" : ""}.md`);
   fs.writeFileSync(reportPath, report, "utf8");
   console.log(report);
   console.log(`Report written: ${reportPath}`);

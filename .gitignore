@@ -43,3 +43,12 @@ storybook-static/
 *.orig
 data/runtime/state.test.json
 data/runtime/*.local.json
+
+# Pitch evaluation corpora (T-604)
+# 第三者の生コーパスとダウンロード時の規約キャプチャはGitへ入れない。
+# docs/LICENSE_POLICY.md の「Keep third-party raw corpora outside the public
+# static tree and outside Git by default」に従う。
+# 台帳 data/pitch-eval/sources.json と要約証拠 LICENSE_EVIDENCE.md は追跡する。
+data/pitch-eval/raw/
+data/pitch-eval/proof/
+data/pitch-eval/work/

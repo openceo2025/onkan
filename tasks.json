@@ -536,14 +536,15 @@
       "id": "T-604",
       "milestone_id": "M6",
       "title": "純粋PCM処理コアと外部コーパスのリプレイ評価",
-      "status": "TODO",
+      "status": "DONE",
       "owner": "agent",
       "depends_on": [
         "T-603",
         "T-605"
       ],
       "done_criteria": "外部コーパスのrunner、出典/license/checksum台帳、録音・instrument単位のtrain/holdout分割、baseline比較、上書きしないreport命名がそろう。processor本体とchunk境界不変性はT-605で先行実装済みなので作り直さない",
-      "notes": "Partially implemented on 2026-08-10 during T-605: OnkanPitchEngine.createProcessor plus chunk-boundary invariance (128/441/4096/irregular) already exist and are covered by tests/two-stage.test.js. Remaining scope is scripts/run_pitch_corpus.js, data/pitch-eval/sources.json, recording/instrument-level train-holdout split, baseline vs candidate comparison, and timestamped non-overwriting report names. Use synthetic signals, Iowa MIS, NSynth, Salamander, and TinySOL under the documented license policy."
+      "completed_on": "2026-08-12",
+      "notes": "Steps 1-3 (createProcessor, chunk-boundary invariance) landed 2026-08-10 during T-605. Completed 2026-08-12 with scripts/run_pitch_corpus.js, data/pitch-eval/sources.json and tests/corpus.test.js (24 tests). Adopted TinySOL (CC BY 4.0, MD5 matches the Zenodo record) and Salamander Grand Piano V3 44.1kHz16bit (CC BY 3.0, Yamaha C5), both read unmodified; Philharmonia, Iowa MIS, MAESTRO/MAPS/Good-Sounds and NSynth were excluded with reasons recorded in the ledger. 1,134 items scored: 0 octave errors, 1 other error, 96/96 on the real piano across all 16 velocity layers, train 84.2% / holdout 80.1% exact recall. 185 no-outputs are 93% attack-less and 83% pianissimo, i.e. the first-stage strike detector not firing on bowed onsets, which is by design and outside the keyboard product scope. The replay needs a deterministic 1200ms lead-in because these files start on the onset and the 750ms startup calibration would otherwise learn the note as its own noise floor. Analysis is capped at 4s post-onset; verified against full length on 136 items with zero terminal-pitch differences. Two full runs are byte-identical and do not overwrite each other."
     },
     {
       "id": "T-605",

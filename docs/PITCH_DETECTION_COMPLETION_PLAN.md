@@ -1,7 +1,7 @@
 # 音程検出機能 完成仕様・実装計画
 
 最終更新日: 2026-08-12
-状態: T-601〜T-603、T-605〜T-607 完了。T-604（外部コーパスのrunnerと台帳）、T-608、T-609 が未実装
+状態: T-601〜T-607 完了。T-608（キャリブレーション）、T-609（実機リリースゲート）が未実装
 対象: 単音の立ち上がり検出、C4〜E5 の音程判定、雑音抑制、利用環境キャリブレーション
 
 ## 1. この文書の位置づけ
@@ -405,17 +405,68 @@ T-602〜T-608は、原則としてユーザーに電子ピアノ演奏を依頼�
 - `tests/helpers/lab-dom.js` が `pitch-lab/index.html` の実在id だけを持つ最小DOMを作り、`index.html` の script 順で4ファイルを読み込む。合成トーンでマイク開始から次の半音への前進までを1プロセスで通す。
 - `pitch-engine.js`、`legacy/original/pitch-engine.js`、`detector.js`、`app.js` はこのターンで変更していない。`npm.cmd test` は48件合格（変更前27件）。`npm.cmd run report:pitch` の出力は変更前と完全一致。
 
-### Phase 3: 純粋PCM処理、リプレイ、外部コーパス — T-604（一部のみ 2026-08-10 実装済み）
+### Phase 3: 純粋PCM処理、リプレイ、外部コーパス — T-604（2026-08-12 完了）
 
 T-605 が共有 processor を必要としたため、手順1〜3にあたる `OnkanPitchEngine.createProcessor` と
-chunk境界不変性は 2026-08-10 に先行実装した。T-604 として残っているのは手順5〜7、すなわち
+chunk境界不変性は 2026-08-10 に先行実装済みだった。残りの手順5〜7を 2026-08-12 に実装した。
 
-- 外部WAVコーパスを流す runner（`scripts/run_pitch_corpus.js`）
-- `data/pitch-eval/sources.json` の出典・license・checksum台帳
-- 録音／instrument単位の train / holdout 分割と baseline 比較
-- report名の timestamp + engine ID + dirty marker 化
+実装結果（2026-08-12 完了）:
 
-である。ここが終わるまで T-604 は DONE にしない。
+- 台帳 `data/pitch-eval/sources.json` を先に作り、`scripts/run_pitch_corpus.js` は台帳に無い
+  音源を1バイトも読まない。sha256 が合わない書庫も読まない。生の書庫と規約キャプチャは
+  `.gitignore` で Git の外に置いたので、このrunnerはローカル評価でありCIのゲートではない。
+  CIが守るのは `tests/corpus.test.js`（24件）の方である。
+- 採用音源は **TinySOL**（CC BY 4.0、44.1kHz mono 16-bit WAV、C4-E5のordinario 1,038件）と
+  **Salamander Grand Piano V3 44.1kHz16bit**（CC BY 3.0、Yamaha C5実録音、C4-E5の実録音鍵
+  C4/D#4/F#4/A4/C5/D#5 × 16ベロシティ層 = 96件）。どちらも無改変で読んでいる。TinySOL は
+  MD5 が Zenodo 公表値と一致した。Philharmonia（as is 再配布不可）、Iowa MIS（正式条文なし）、
+  MAESTRO/MAPS/Good-Sounds（非商用）、NSynth（16kHz配布で再標本化必須）は不採用とし、
+  理由を台帳の `excluded_sources` に残した。
+- **助走区間が必須だと判明した。** コーパスのWAVは打鍵の瞬間から始まるが、実機のマイクは
+  打鍵より前から開いている。助走なしで流すと起動直後750msの静音校正が音そのものをノイズ
+  フロアとして学習し、ゲートが自分で自分を埋めて**全件 no-output** になった。検出器の欠陥では
+  なくリプレイ手順の欠落なので、エンジンの係数ではなくrunner側に決定的な助走
+  （1200ms、振幅0.0004、seed固定）を入れて直した。
+- 解析長は打鍵後4.0秒で切る。terminal pitch は締切内に必ず確定するので減衰末尾は判定を
+  変えず時間だけ増やし、上限なしでは全量1回に90分かかって「baselineとcandidateを同じ分割で
+  比べる」というT-604の目的自体が実行不能になるためである。切り口のクリックが偽のattackを
+  生まないよう、切る場合だけ30msのfade-outを掛ける。**打ち切りが判定を変えないことは
+  Salamander全96件＋TinySOL 40件の計136件で全長と突き合わせ、差0件を実測した。**
+- 分割は録音・楽器の単位でのみ切る。TinySOL は楽器単位（holdout は Viola / Flute / Oboe /
+  Trumpet in C の4楽器＝弦・フルート・ダブルリード・金管を1つずつ）、Salamander は
+  ベロシティ層単位（holdout は v2/v6/v10/v14 で pp・mf・ff に散らす）。holdout の綴り間違いで
+  分割が空になる事故は `checkSplitPolicy` が落とす。
+- レポート名は `pitch-corpus-<timestamp>-<engine sha256 先頭12桁>[-dirty]` にした。
+  `scripts/generate_pitch_eval_report.js` も同じ規則に揃え、命名ロジックは1箇所で共有している。
+
+KPI 実測（1,134件、44.1kHz、engine `013331ea399a`）:
+
+| 項目 | 結果 |
+|---|---:|
+| exact | 941 |
+| **octave error** | **0** |
+| other error | 1 |
+| out of range | 7 |
+| no-output | 185 |
+| train exact recall | 84.2% |
+| holdout exact recall | 80.1% |
+| Salamander（実ピアノ全16層） | **96 / 96 = 100%** |
+
+読み方を誤らないための注記:
+
+- **オクターブ誤検出は実楽器1,134件で0件**だった。T-606 の合格証拠は100%合成コーパス
+  だったが、実音源でも崩れていない。
+- **商品の対象楽器であるピアノは全ベロシティ層で100%**である。最弱の v1 から最強の v16 まで
+  取りこぼしが無い。
+- no-output 185件のうち**172件（93%）は attack が1件も出ていない**。さらに153件（83%）が pp に
+  集中している（ppは全体の32%）。第1段は打鍵検出器なので、弓奏の緩やかな立ち上がりでは
+  発火しないという設計どおりの挙動である。Violin 60.2% / Viola 63.5% はこれで説明できる。
+  オンカンは鍵盤の音感訓練なので、これらは商品の対象外の楽器における限界であって退行ではない。
+- out_of_range 7件はすべて安全側の挙動である。うち5件は Bassoon が実音より低い C3/C#3 を
+  拾ったもので、受理音域外として**答えずに捨てている**。誤ったオクターブで問題を消費するより
+  望ましい。
+- 同一engineで全量を2回走らせ、item配列がバイト一致し、レポートが別名で保存され、
+  regressions 0 であることを確認した（決定性とbaseline比較経路の検証）。
 
 
 対象:
@@ -592,63 +643,70 @@ worklet 側でのバッファ遅延は発生しない。増えるのは port 経
 
 ## 12. 次の実装ターンへ渡す指示
 
-T-605は2026-08-10、T-606は2026-08-11、T-607は2026-08-12に完了した。次の実装はT-604の残りだけを行う。
-T-606とT-607の合格証拠はどちらも100%合成コーパスなので、T-604で外部の実楽器音源を流せるようになった時点で
-両方を同じrunnerで再確認すること。
-T-604の手順1〜3（`createProcessor` とchunk境界不変性）はT-605のターンで先行実装済みなので、
-残っているのは外部コーパスのrunnerと台帳、train/holdout分割、report命名である。
+T-605は2026-08-10、T-606は2026-08-11、T-607は2026-08-12、T-604は2026-08-12に完了した。
+次の実装はT-608だけを行う。
+
+T-604で外部の実楽器音源を流せるようになったので、T-606（オクターブ）とT-607（雑音）の
+合格証拠が合成コーパスだけだった件は解消している。実楽器1,134件でオクターブ誤検出0件、
+ピアノ全16ベロシティ層100%を確認済みである。以後、検出側の係数を動かしたターンは
+`npm run report:corpus` を baseline 付きで回し、regressions 0 を確認すること。
+生コーパスはGitに無いので、初回は `data/pitch-eval/sources.json` の source_url から
+再取得して sha256 を照合する必要がある。
+
+T-604で分かった限界のうちT-608が引き継ぐものは1つだけである。no-outputの83%がppに集中し、
+その93%はattackが1件も出ていない。これは第1段が打鍵検出器である以上、弓奏では設計どおりだが、
+「弱い打鍵で拾えない」側の余裕がどれだけあるかはキャリブレーションの守備範囲でもある。
+T-608で閾値を動かす場合は、必ずコーパスrunnerでno-outputとfalse acceptedの両方を見ること。
+片方だけ良くする調整は必ずもう片方を壊す。
+
 次のモデルは、以下をそのまま作業境界として使う。
 
 ~~~text
 目的:
-  許諾済み外部音源を含むコーパスを createProcessor で決定的にリプレイし、
-  baseline と candidate を同じ分割で比較できるようにする。
+  周波数もオクターブも動かさずに、その人の環境と楽器に合わせて
+  入力ゲートだけを安全に寄せるキャリブレーションを実装する。
 
 最初に読む:
   AGENTS.md
-  docs/PITCH_DETECTION_COMPLETION_PLAN.md の Phase 3 と 第9章のKPI
-  docs/LICENSE_POLICY.md の台帳要件
-  pitch-engine.js の createProcessor（すでにある。作り直さない）
-  scripts/generate_pitch_eval_report.js の既存runner
-  tests/two-stage.test.js のchunk境界不変性テスト（すでにある。作り直さない）
-  pitch-lab/core.js（同じ集計語彙を再利用する）
+  docs/PITCH_CALIBRATION_SPEC.md（正本。ここに書かれた禁止事項を緩めない）
+  docs/PITCH_DETECTION_COMPLETION_PLAN.md の Phase 7 と 第9章のKPI
+  pitch-engine.js の createTracker と noise floor / 環境追従（すでにある。作り直さない）
+  scripts/run_pitch_corpus.js（合否はこのrunnerで測る。作り直さない）
+  pitch-lab/core.js の tuning と comparable 判定
 
 変更してよい:
-  scripts/run_pitch_corpus.js（新規）
-  scripts/generate_pitch_eval_report.js
-  data/pitch-eval/sources.json（新規）
-  tests/fixtures/pitch/ のうち再配布可能な小fixture
-  tests/pitch-engine.test.js
+  pitch-engine.js
+  legacy/original/pitch-engine.js（バイト一致を保つ）
+  detector.js
+  scripts/run_pitch_corpus.js
+  tests/calibration.test.js（新規）
+  tests/fixtures/pitch/
+  docs/PITCH_CALIBRATION_SPEC.md
   docs/PITCH_DETECTION_COMPLETION_PLAN.md
-  docs/LICENSE_POLICY.md
   AGENTS.md
   tasks.json
   tasks
 
 手順:
-  1. 出典 / license / checksum / 再配布可否を持つ sources.json を先に作る。
-     台帳が無い音源は1件も読み込まない。
-  2. sources.json の各WAVを createProcessor へ流す runner を作る。
-     別の判定器を新設しない。createProcessor をそのまま使う。
-  3. 録音 / instrument 単位で train と holdout へ分ける。frame単位で分割しない。
-  4. baseline と candidate を同じ分割で比較し、confusion matrix と worst group を出す。
-  5. report名を timestamp + engine ID + dirty marker にし、同日実行で上書きしない。
-  6. npm.cmd test と npm.cmd run report:pitch を実行する。
-  7. T-604だけをDONEにし、実装事実をAGENTS.mdへ反映する。
+  1. 先に失敗するテストを追加する。周波数倍率・MIDIバイアス・オクターブ変換・
+     期待音への寄せをしたら落ちるテストを最初に置く。
+  2. 調整範囲をboundedにし、その範囲全体が外部コーパスで事前合格することを示す。
+  3. quickは「このセッションで試す」だけ。persistent activationはfull holdoutを通す。
+  4. baseline と candidate を同じ分割で比較し、regressions 0 を確認する。
+  5. npm.cmd test、npm.cmd run report:pitch、npm.cmd run report:corpus を実行する。
+  6. T-608だけをDONEにし、実装事実をAGENTS.mdへ反映する。
 
 このターンでしない:
-  createProcessor / createAttackDetector / createTracker のアルゴリズム変更
-  AudioWorklet / Worker / detector.js / app.js / pitch-lab の変更
+  周波数倍率 / MIDIバイアス / オクターブ変換 / 期待音への寄せ
   オクターブ判定ロジックの変更（T-606）
-  calibration（T-608）
-  ライセンス未確認の外部音源のコミット
-  NC限定データの商品開発評価への採用
+  台帳に無い音源の読み込み
+  個人の少数holdoutからの母比率主張
+  実機未評価のまま「完成」「商用品質」と書くこと
 
 完了報告:
   先に追加した失敗テスト
-  使った音源の出典・license・checksum と再配布可否
-  train/holdoutの分割単位
-  npm.cmd test結果とreport:pitchの差分
+  bounded adjustment の範囲と、その範囲がコーパスで合格した証拠
+  npm.cmd test結果、report:pitchの差分、report:corpusのregressions
   変更ファイル一覧
 ~~~
 

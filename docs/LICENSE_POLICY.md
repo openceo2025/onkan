@@ -77,3 +77,29 @@ Each corpus entry planned for `data/pitch-eval/sources.json` must include:
 - `additional_restrictions_added` (must be `false`)
 
 Current planning decisions are recorded in `docs/PITCH_DETECTION_COMPLETION_PLAN.md`. Recheck the official source and license at download time; the planning document is not license proof.
+
+### Adopted corpora (2026-08-12, T-604)
+
+台帳の正本は `data/pitch-eval/sources.json`。以下はその帰属表示であり、
+`attribution_display_location` が指す先である。
+
+- **TinySOL** by Carmine Emanuele Cella, Daniele Ghisi, Vincent Lostanlen, Fabien Lévy,
+  Joshua Fineberg and Yan Maresz — [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) —
+  <https://doi.org/10.5281/zenodo.3685367>
+- **Salamander Grand Piano** by Alexander Holm —
+  [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) —
+  <https://freepats.zenvoid.org/Piano/acoustic-grand-piano.html>
+
+どちらも無改変で読み込んでいる（`modification_notice: none`）。TinySOL は配布物が
+44.1 kHz mono 16-bit WAV、Salamander の 44.1 kHz 16-bit 版も WAV なので、復号も
+再標本化も移調も挟んでいない。
+
+生の書庫と取得時の規約キャプチャは `.gitignore` により Git の外に置く。台帳が
+所在と sha256 を固定しているので、再取得して照合すれば同じ入力を再現できる。
+
+### Excluded and why
+
+- **Philharmonia**: サンプルを as is で提供・販売できないため再配布不可。合格証拠に採らない。
+- **University of Iowa MIS**: 正式なライセンス条文が無く再配布可否を書面確認できていない。
+- **MAESTRO / MAPS / Good-Sounds**: 非商用条項。上記「Do not use NC-only data ...」に該当。
+- **NSynth**: CC BY 4.0 だが 16 kHz 配布で再標本化が必須になり、高次倍音が落ちる。

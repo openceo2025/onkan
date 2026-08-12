@@ -10,7 +10,8 @@
     "dev:https": "node scripts/dev_https.js",
     "cert:dev": "node scripts/ensure_dev_cert.js",
     "test": "node --test",
-    "report:pitch": "node scripts/generate_pitch_eval_report.js"
+    "report:pitch": "node scripts/generate_pitch_eval_report.js",
+    "report:corpus": "node scripts/run_pitch_corpus.js"
   },
   "engines": {
     "node": ">=18.0.0"
