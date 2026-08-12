@@ -17,6 +17,8 @@ const crypto = require("node:crypto");
 const corpus = require("../scripts/run_pitch_corpus.js");
 const core = require("../pitch-lab/core.js");
 
+const REPO_ROOT_FOR_TEST = path.join(__dirname, "..");
+
 // ---- fixture ヘルパー ----
 
 function tempDir() {
@@ -218,6 +220,22 @@ test("engine id changes when the engine changes", () => {
   assert.equal(idA.length, 12);
   assert.notEqual(idA, idB);
   assert.equal(corpus.computeEngineId(a), idA, "engine id must be deterministic");
+});
+
+test("writing a report does not by itself mark the next report dirty", () => {
+  // dirty marker が答えるのは「このコードはコミット済みか」であって
+  // 「出力ファイルがあるか」ではない。reports/ を数えると1回書いた時点で
+  // 以後すべてのレポートが dirty になり、marker が意味を失う。
+  const before = corpus.isWorktreeDirty();
+  const dir = path.join(REPO_ROOT_FOR_TEST, "reports", "corpus");
+  fs.mkdirSync(dir, { recursive: true });
+  const probe = path.join(dir, ".dirty-marker-probe.tmp");
+  fs.writeFileSync(probe, "probe");
+  try {
+    assert.equal(corpus.isWorktreeDirty(), before, "an untracked report must not change the marker");
+  } finally {
+    fs.unlinkSync(probe);
+  }
 });
 
 // ---- WAV 読み込み ----

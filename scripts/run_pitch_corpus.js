@@ -202,13 +202,23 @@ function computeEngineId(enginePath) {
   return crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex").slice(0, 12);
 }
 
+/**
+ * dirty marker が答えるのは「このレポートを作ったコードはコミット済みか」である。
+ * レポート自体は出力であって入力ではないので `reports/` は判定から外す。
+ * これを外さないと、1回レポートを書いた時点で次のレポートが必ず dirty になる。
+ */
 function isWorktreeDirty() {
   try {
     const out = execFileSync("git", ["status", "--porcelain"], {
       cwd: REPO_ROOT,
       encoding: "utf8"
     });
-    return out.trim().length > 0;
+    return out.split(/\r?\n/).some((line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return false;
+      const filePath = trimmed.slice(trimmed.indexOf(" ") + 1).replace(/^"|"$/g, "");
+      return !filePath.startsWith("reports/");
+    });
   } catch (error) {
     // git が無い環境では「汚れているかもしれない」側へ倒す。
     return true;
