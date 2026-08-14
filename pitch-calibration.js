@@ -676,7 +676,17 @@
     }
     if (!spectra) throw new Error("not enough audio to measure the environment");
 
+    // 仕様 4.2 の「false attack 候補を表示する」。
+    // 実際の attack 段をこの静音へ流し、何件出るかをそのまま数える。
+    // 別の近似式で数えると、画面の数字と本番の挙動がずれる。
+    var attackDetector = engine.__test.createAttackDetector(opts, sampleRate);
+    var falseAttacks = 0;
+    for (var a = 0; a < filtered.length; a += 1) {
+      if (attackDetector.pushSample(filtered[a])) falseAttacks += 1;
+    }
+
     var features = {
+      false_attack_candidates: falseAttacks,
       broadband_noise_db_p25: quantileOf(levels, 0.25),
       broadband_noise_db_p50: quantileOf(levels, 0.50),
       broadband_noise_db_p90: quantileOf(levels, 0.90),
@@ -1243,6 +1253,181 @@
   }
 
   // ===========================================================================
+  // 実装順 4: environment calibration の進行
+  // ===========================================================================
+  //
+  // 仕様 4.2 の手順をそのまま状態機械にする。DOM も MediaStream も知らないので、
+  // 画面側は「PCM を渡す」「状態を読む」「評価する」しかしない。
+  //
+  //   1. 3 秒間、何も鳴らさない
+  //   2. 2 秒間、普段どおりの室内音を保つ
+  //   3. 突発音や会話が入ったら自動で再試行する
+  //   4. noise floor、帯域別 noise、false attack 候補を表示する
+  //
+  // 750ms では終わらせない。最低 5 秒のうち有効な静音区間を 3 秒以上取る。
+
+  var ENVIRONMENT_PHASES = [
+    { id: "quiet", label: "何も鳴らさないでください", ms: 3000 },
+    { id: "room", label: "普段どおりの室内音のままにしてください", ms: 2000 }
+  ];
+  var MIN_VALID_SILENCE_MS = 3000;
+  // 静音中のレベルの暴れ幅がこれを超えたら、会話や物音が入ったとみなす。
+  // 実測 (48kHz 8秒) は 無音 1.2 / 扇風機 2.0 / 空調ハム 2.6 / 打音 2.1 / 会話 18.7 dB。
+  // 定常な環境はすべて 3dB 以内なので、8dB は両者のあいだに十分な余裕を持って置ける。
+  // 周期性で判定してはいけない。扇風機のハムは periodicity_p95 が 0.88 まで上がるので、
+  // 正常な室内音を会話として弾いてしまう。
+  var QUIET_SPREAD_LIMIT_DB = 8;
+
+  function createEnvironmentCalibrationRun(options) {
+    options = options || {};
+    var engine = requireEngine(options.engine);
+    var sampleRate = options.sampleRate;
+    if (!sampleRateFamily(sampleRate)) throw new Error("sampleRate must be a positive integer");
+
+    var totalMs = 0;
+    for (var p = 0; p < ENVIRONMENT_PHASES.length; p += 1) totalMs += ENVIRONMENT_PHASES[p].ms;
+    var totalSamples = Math.round((totalMs / 1000) * sampleRate);
+    var buffer = new Float32Array(totalSamples);
+    var written = 0;
+    var attempts = 0;
+
+    function elapsedMs() {
+      return (written / sampleRate) * 1000;
+    }
+
+    function currentPhase() {
+      var ms = elapsedMs();
+      var start = 0;
+      for (var i = 0; i < ENVIRONMENT_PHASES.length; i += 1) {
+        var phase = ENVIRONMENT_PHASES[i];
+        if (ms < start + phase.ms) {
+          return {
+            index: i,
+            id: phase.id,
+            label: phase.label,
+            elapsedInPhaseMs: ms - start,
+            remainingInPhaseMs: start + phase.ms - ms
+          };
+        }
+        start += phase.ms;
+      }
+      return null;
+    }
+
+    function pushSamples(samples) {
+      var count = Math.min(samples.length, buffer.length - written);
+      for (var i = 0; i < count; i += 1) buffer[written + i] = samples[i];
+      written += count;
+      return written;
+    }
+
+    function getState() {
+      var phase = currentPhase();
+      return {
+        attempts: attempts,
+        elapsedMs: elapsedMs(),
+        totalMs: totalMs,
+        complete: written >= totalSamples,
+        phase: phase,
+        phases: ENVIRONMENT_PHASES.slice()
+      };
+    }
+
+    function reset() {
+      written = 0;
+      buffer = new Float32Array(totalSamples);
+    }
+
+    /**
+     * 収録を評価する。合格しなければ retry 理由を返し、profile を作らない。
+     * 静音を測るのは quiet 区間だけで、室内音区間は「普段の環境」を確認するために使う。
+     */
+    function evaluate() {
+      attempts += 1;
+      if (written < totalSamples) {
+        return { ok: false, retry: true, reason: "recording_incomplete", features: null };
+      }
+      var quietSamples = Math.round((ENVIRONMENT_PHASES[0].ms / 1000) * sampleRate);
+      var quiet = analyseEnvironment({
+        pcm: buffer.subarray(0, quietSamples), sampleRate: sampleRate, engine: engine
+      });
+      var whole = analyseEnvironment({ pcm: buffer, sampleRate: sampleRate, engine: engine });
+
+      var spread = quiet.features.broadband_noise_db_p90 - quiet.features.broadband_noise_db_p25;
+      var reasons = [];
+      if (quiet.features.impulse_count > 0) reasons.push("impulse_during_quiet");
+      if (spread > QUIET_SPREAD_LIMIT_DB) reasons.push("voice_or_movement_during_quiet");
+      // 有効な静音は収録全体 (5秒) から数える。仕様 4.2 の「最低5秒のうち3秒以上」。
+      // quiet 区間 (3秒) だけで数えると、hop の切り捨てで上限が 2997ms になり、
+      // 3000ms の条件に構造的に到達できない。
+      if (whole.features.valid_silence_ms < MIN_VALID_SILENCE_MS) reasons.push("not_enough_valid_silence");
+
+      if (reasons.length) {
+        return {
+          ok: false,
+          retry: true,
+          reason: reasons[0],
+          reasons: reasons,
+          features: whole.features,
+          quiet_spread_db: spread
+        };
+      }
+
+      // 表示用と適用用を分ける。適用値は静音区間から、表示は全体から出す。
+      var adjustments = deriveEnvironmentAdjustments(quiet.features, { durationMs: ENVIRONMENT_PHASES[0].ms });
+      return {
+        ok: true,
+        retry: false,
+        reason: null,
+        reasons: [],
+        features: whole.features,
+        quiet_features: quiet.features,
+        quiet_spread_db: spread,
+        adjustments: adjustments,
+        sample_rate_family: whole.sample_rate_family
+      };
+    }
+
+    /**
+     * 評価結果から environment profile を組み立てる。
+     * lifetime は media_stream 固定で、永続化も import もできない。
+     */
+    function buildProfile(evaluation, context) {
+      if (!evaluation || !evaluation.ok) throw new Error("cannot build a profile from a failed run");
+      context = context || {};
+      if (!isNonEmptyString(context.session_id)) throw new Error("session_id is required");
+      if (!isValidFingerprint(context.input_device_fingerprint)) {
+        throw new Error("a valid input_device_fingerprint is required");
+      }
+      return {
+        schema_version: SCHEMA_VERSION,
+        profile_id: context.profile_id || ("env-" + context.session_id),
+        engine_version: context.engine_version || "unknown",
+        created_at: context.created_at || new Date(0).toISOString(),
+        kind: "environment",
+        session_id: context.session_id,
+        lifetime: "media_stream",
+        input_device_fingerprint: context.input_device_fingerprint,
+        sample_rate_family: evaluation.sample_rate_family,
+        input_settings: context.input_settings,
+        features: evaluation.quiet_features,
+        environment_adjustments: evaluation.adjustments,
+        expires_on: ENVIRONMENT_EXPIRY.slice()
+      };
+    }
+
+    return {
+      totalMs: totalMs,
+      phases: ENVIRONMENT_PHASES.slice(),
+      pushSamples: pushSamples,
+      getState: getState,
+      evaluate: evaluate,
+      buildProfile: buildProfile,
+      reset: reset
+    };
+  }
+
+  // ===========================================================================
   // 実装順 7: 保存、選択、削除、version 失効
   // ===========================================================================
   //
@@ -1599,6 +1784,9 @@
     deriveTimbreAdjustments: deriveTimbreAdjustments,
     // 実装順 3: offline 比較
     comparePairedTakes: comparePairedTakes,
+    // 実装順 4: environment calibration の進行
+    ENVIRONMENT_PHASES: ENVIRONMENT_PHASES,
+    createEnvironmentCalibrationRun: createEnvironmentCalibrationRun,
     // 実装順 6: holdout 採用判定
     evaluateAdoption: evaluateAdoption,
     // 実装順 7: 保存、選択、削除、version 失効

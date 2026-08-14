@@ -1,7 +1,7 @@
 # 音程検出キャリブレーション仕様
 
 最終更新日: 2026-08-12
-状態: 設計確定。14章の実装順 1・2・3・6・7 実装済み。残るはUI（4・5・8）と実機（9）
+状態: 設計確定。14章の実装順 1・2・3・4・6・7 実装済み。残るは 5（quick flow）・8（full/音色切替）・9（実機）
 依存: 録音リプレイ、二段階attack/pitch、実録音baseline
 
 実装状況（14章の番号に対応）:
@@ -11,7 +11,7 @@
 | 1 | schema、validator、単体テスト | 2026-08-12 実装。`pitch-calibration.js`、`tests/calibration.test.js` |
 | 2 | DOM非依存の特徴集計 | 2026-08-12 実装。`analyseEnvironment` / `analyseTake` / `summariseTakes` / `derive*Adjustments` |
 | 3 | generic/baselineとcandidateのoffline比較 | 2026-08-12 実装。`comparePairedTakes` |
-| 4 | environment calibration UI | 未実装 |
+| 4 | environment calibration UI | 2026-08-14 実装。`createEnvironmentCalibrationRun` と `/pitch-lab/` の環境キャリブレーション画面 |
 | 5 | quick instrument flow | 未実装 |
 | 6 | holdout採用判定 | 2026-08-12 実装。`evaluateAdoption` |
 | 7 | IndexedDB保存、選択、削除、version失効 | 2026-08-12 実装。`createProfileStore` / `profileKey` / `createIndexedDbAdapter` / `detectProfileDrift` |
@@ -45,6 +45,16 @@
 - `detectProfileDrift` は profile 自身が持つ MAD を尺度にする。固定の dB 幅で判定すると、ばらつきの大きい音色ほど誤って失効し、小さい音色ほど失効しなくなる。MAD が 0 の profile で無限大にならないよう床（0.05）を置く。
 - `remove()` は profile と activation の両方を消し、`deactivate()` は profile を残したまま適用を止める（再実行できるようにするため）。`clearAll()` が全リセットである。
 - IndexedDB 経路は structuredClone で値を複製するので、メモリ adapter のような参照共有が無い。同じ store 契約を偽 IndexedDB でも実行して配線を固定してある。
+
+実装順 4 の範囲で確定したこと:
+
+- 進行は `createEnvironmentCalibrationRun` が持つ。3秒の静音 + 2秒の室内音 = 5秒で、750ms では終わらせない。画面側は PCM を渡し、状態を読み、評価するだけである。
+- **会話の検出に周期性を使ってはならない。** 扇風機のハムは `periodicity_p95` が 0.88 まで上がるので、周期性で判定すると正常な室内音を会話として弾き、普通の部屋で永久に再試行になる。判定は静音区間のレベルの暴れ幅（p90−p25）で行い、閾値 8dB は定常環境（1.2〜2.6dB）と会話（18.7dB）のあいだに置く。
+- 有効な静音は収録全体（5秒）から数える。quiet 区間（3秒）だけで数えると hop の切り捨てで上限が 2997ms になり、「3秒以上」の条件に構造的に到達できない。
+- 「false attack 候補を表示する」は、実際の attack 段をその静音へ流して件数をそのまま数える。別の近似式で数えると、画面の数字と本番の挙動がずれる。
+- 適用は `detector.applyCalibration(options)` で行う。tuning（感度・音の長さ）と calibration はどちらも `noiseFactorStart` と `retriggerMinMs` を書くので、detector 側で合成順を `generic → environment` に固定し、tuning を動かしても calibration が消えないようにした。`stop()` で MediaStream が終わるときに calibration も破棄する（`track_ended` で失効する契約）。
+- 画面は開発専用 lab（`/pitch-lab/`）に置く。通常画面へ入れるのは、採用判定まで通した profile を実機で確認できる T-609 以降にする。`pitch-calibration.js` は lab の allowlist に入れてあるので production では 404 のままである。
+- 録音は full 二段階のときしか取れないので、`legacy_pitch_only` の端末では実行を断る。取れないまま数字を出すと嘘になる。
 
 ## 1. 目的
 

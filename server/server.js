@@ -68,7 +68,10 @@ const PITCH_LAB_FILES = new Set([
   "/pitch-lab/index.html",
   "/pitch-lab/styles.css",
   "/pitch-lab/core.js",
-  "/pitch-lab/app.js"
+  "/pitch-lab/app.js",
+  // T-608 の環境キャリブレーション。いま読み込むのは lab だけなので lab 側の allowlist に置く。
+  // 通常画面が使い始めたら ROOT_PUBLIC_FILES へ移す。
+  "/pitch-calibration.js"
 ]);
 
 const PUBLIC_WAV_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]*\.wav$/i;

@@ -41,7 +41,10 @@
 - `npm run dev:https` は `ONKAN_ENABLE_PITCH_LAB` を既定で有効にし、lab URLを表示する。`npm start` では明示的にフラグを立てない限りlabは404になる。
 - クリッピング中は新規 `noteon`、音変更、`retrigger`、回答イベントを発火しない。エンジンは `strongNote` と retrigger をクリッピングで遮断し、frameの `rejectReason` を `clipped` にする。`detector.js` の `isAnswerable` がクリッピングと受理音域外を `onDetection` 経路から外し、`app.js` の回答入口でも再確認する。画面表示は従来どおり「入力大」を出す。
 - 現行の起動時750ms校正はノイズフロアだけを対象とし、楽器音色、倍音構造、attack/decay、非調和性、ビブラートを学習する本来のキャリブレーションではない。本来のキャリブレーションは固定アルゴリズムと録音リプレイの改善後にT-608で実装する。
-- `pitch-calibration.js`（`OnkanPitchCalibration`）はキャリブレーションの schema・validator・特徴集計・offline比較・採用判定・保存庫で、`docs/PITCH_CALIBRATION_SPEC.md` 14章の実装順1・2・3・6・7にあたる。DOMもAudioContextも知らず、ストレージは注入で受け取る。UI（4・5・8）は未実装で、まだ検出経路からは呼ばれていない。
+- `pitch-calibration.js`（`OnkanPitchCalibration`）はキャリブレーションの schema・validator・特徴集計・offline比較・採用判定・保存庫・環境測定の進行で、`docs/PITCH_CALIBRATION_SPEC.md` 14章の実装順1・2・3・4・6・7にあたる。DOMもAudioContextも知らず、ストレージは注入で受け取る。残るのは実装順5（quick flow）と8（full/音色切替）。
+- 環境キャリブレーションの画面は開発専用 lab（`/pitch-lab/`）にだけある。3秒の静音 + 2秒の室内音 = 5秒で測り、noise floor・帯域別noise・false attack候補・有効な静音を表示する。`pitch-calibration.js` は lab の allowlist に入れてあるので production では404のままで、通常画面はまだ読み込まない。通常画面へ入れるのは実機で確認できるT-609以降にする。
+- **環境測定で会話を検出するのに周期性を使ってはならない。** 扇風機のハムは `periodicity_p95` が0.88まで上がるので、周期性で判定すると正常な室内音を会話として弾き、普通の部屋で永久に再試行になる。判定は静音区間のレベルの暴れ幅（p90−p25）で行う。有効な静音は収録全体（5秒）から数える。3秒区間だけで数えるとhopの切り捨てで上限が2997msになり「3秒以上」に構造的に到達できない。
+- `detector.applyCalibration(options)` / `clearCalibration()` が environment profile 由来の engine option を適用する。tuning（感度・音の長さ）と calibration はどちらも `noiseFactorStart` と `retriggerMinMs` を書くので、合成順を `generic → environment` に固定してある。逆にすると感度つまみを動かした瞬間に環境補正が黙って消える。`stop()` では calibration を破棄する（`track_ended` で失効する契約）。
 - profile の保存庫は `createProfileStore({ adapter, keyValue, engineVersion })`。`adapter` は非同期key-value（ブラウザは `createIndexedDbAdapter`、テストは `createMemoryAdapter`）、`keyValue` は active profile ID **だけ**を持つ同期ストレージで、profile本体を入れない。environment profile は保存できない。
 - **保存は有効化ではない。** `activate` は `evaluateAdoption` が `persistent_active` を返したときだけ通り、`session_provisional` と `rejected` は例外になる。activation state は保存JSONの自己申告ではなくregistryが持つ。
 - `select` は入力・音色・engine version・schema versionのいずれかが変わったら `status: "generic"` と理由を返し、**別のprofileで代用しない**。似たprofileを当てて誤判定するより、補正なしで正しく鳴らないほうが原因を追える。実行時の観測ずれ（`detectProfileDrift`）はprofile自身のMADを尺度にする。固定dB幅で判定すると、ばらつきの大きい音色ほど誤って失効する。
@@ -200,6 +203,7 @@ Get-NetTCPConnection -LocalPort 8443 | ForEach-Object { Stop-Process -Id $_.Owni
   - `pitch-lab/styles.css`
   - `pitch-lab/core.js`
   - `pitch-lab/app.js`
+  - `pitch-calibration.js`（lab の環境キャリブレーションだけが読み込む。production では404）
 - バックエンド
   - `server/server.js`
   - 静的配信はルート画面、`audio/`、`wav/`、`legacy/original/` の必要なフロント資産だけを明示許可する。`.certs/`、`.git/`、`server/`、`data/runtime/`、設定・テスト・文書は配信しない。

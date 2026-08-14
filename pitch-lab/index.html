@@ -94,6 +94,7 @@
       <button id="lab-invalid" class="btn" type="button">無効 <kbd>X</kbd></button>
       <button id="lab-undo" class="btn" type="button">戻す <kbd>U</kbd></button>
       <button id="lab-save" class="btn" type="button">保存</button>
+      <button id="lab-calib-open" class="btn btn-ghost" type="button">環境キャリブレーション</button>
       <button id="lab-record-audio" class="btn btn-ghost" type="button" disabled>録音開始</button>
       <button id="lab-export-wav" class="btn btn-ghost" type="button" disabled>WAV保存</button>
     </footer>
@@ -133,9 +134,40 @@
       </div>
     </aside>
 
+    <aside id="lab-calibration" class="lab-calibration" hidden>
+      <h2>環境キャリブレーション</h2>
+      <p class="lab-calib-intro">
+        所要時間は約5秒です。周囲を静かにし、マイクとの距離は途中で変えないでください。
+        音声はこの端末の中だけで処理し、サーバーへ自動送信しません。
+      </p>
+      <p class="lab-calib-intro">
+        測るのは環境音だけです。この結果は現在のマイク接続にだけ結び付き、保存されません。
+      </p>
+      <div class="lab-calib-phase">
+        <strong id="lab-calib-phase-label">開始を押してください</strong>
+        <span id="lab-calib-remaining">-</span>
+      </div>
+      <div class="lab-calib-progress"><div id="lab-calib-bar" class="lab-calib-bar"></div></div>
+      <p id="lab-calib-status" class="lab-calib-status" role="status">未実行</p>
+      <dl class="lab-calib-results">
+        <div><dt>noise floor</dt><dd id="lab-calib-floor">-</dd></div>
+        <div><dt>帯域別 noise（低/中/高）</dt><dd id="lab-calib-bands">-</dd></div>
+        <div><dt>false attack 候補</dt><dd id="lab-calib-false-attacks">-</dd></div>
+        <div><dt>有効な静音</dt><dd id="lab-calib-silence">-</dd></div>
+        <div><dt>onset SNR / flux</dt><dd id="lab-calib-gates">-</dd></div>
+      </dl>
+      <div class="lab-settings-actions">
+        <button id="lab-calib-start" class="btn btn-primary" type="button">開始</button>
+        <button id="lab-calib-apply" class="btn" type="button" disabled>この環境で検出する</button>
+        <button id="lab-calib-clear" class="btn btn-ghost" type="button" disabled>環境補正を外す</button>
+        <button id="lab-calib-close" class="btn btn-ghost" type="button">閉じる</button>
+      </div>
+    </aside>
+
   </div>
 
   <script src="../pitch-engine.js"></script>
+  <script src="../pitch-calibration.js"></script>
   <script src="../detector.js"></script>
   <script src="./core.js"></script>
   <script src="./app.js"></script>

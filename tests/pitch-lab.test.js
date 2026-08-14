@@ -564,7 +564,7 @@ test("the lab page boots, resolves every element it needs, and starts at C4", ()
   // index.html の script 順が壊れていないこと。
   assert.deepEqual(
     lab.loadOrder.map((file) => path.basename(file)),
-    ["pitch-engine.js", "detector.js", "core.js", "app.js"]
+    ["pitch-engine.js", "pitch-calibration.js", "detector.js", "core.js", "app.js"]
   );
   assert.deepEqual(lab.errors, []);
 

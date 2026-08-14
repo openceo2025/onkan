@@ -297,3 +297,35 @@ test("isAnswerable rejects clipping and out-of-range effective notes", () => {
   assert.equal(isAnswerable({ ...base, type: "noteoff" }), false);
   assert.equal(isAnswerable(null), false);
 });
+
+test("moving a tuning slider does not silently drop the environment calibration", async () => {
+  // tuning と calibration はどちらも noiseFactorStart と retriggerMinMs を書く。
+  // 合成順は generic -> environment なので、感度を動かしても calibration が残る。
+  const harness = createBrowser();
+  const detector = harness.detector;
+  const ready = detector.init({});
+  await startDetector(harness, ready);
+
+  const applied = { noiseFloorInitial: 0.00042, noiseFactorStart: 2.9, retriggerMinMs: 128 };
+  detector.applyCalibration(applied);
+  assert.deepEqual(detector.getCalibrationOptions(), applied);
+
+  const before = detector.getStatus();
+  detector.setTuning({ sensitivity: 90, noteLength: 90 });
+  assert.deepEqual(
+    detector.getCalibrationOptions(), applied,
+    "the calibration must survive a tuning change"
+  );
+  assert.equal(detector.getStatus().startGate > 0, true);
+  assert.equal(typeof before, "object");
+
+  // 明示的に外すとgenericへ戻る。
+  detector.clearCalibration();
+  assert.equal(detector.getCalibrationOptions(), null);
+
+  // マイクを止めれば environment profile は失効する。track_ended で expires する契約。
+  detector.applyCalibration(applied);
+  await detector.stop();
+  assert.equal(detector.getCalibrationOptions(), null,
+    "stopping the stream must expire the environment calibration");
+});

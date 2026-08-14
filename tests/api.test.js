@@ -21,7 +21,9 @@ const LAB_URLS = [
   "/pitch-lab/index.html",
   "/pitch-lab/styles.css",
   "/pitch-lab/core.js",
-  "/pitch-lab/app.js"
+  "/pitch-lab/app.js",
+  // T-608: lab の環境キャリブレーションだけが読み込む。通常画面はまだ使わない。
+  "/pitch-calibration.js"
 ];
 
 let serverProcess;
@@ -277,7 +279,8 @@ test("the pitch lab is served only when development explicitly enables it", asyn
     "/pitch-lab/index.html": "text/html; charset=utf-8",
     "/pitch-lab/styles.css": "text/css; charset=utf-8",
     "/pitch-lab/core.js": "text/javascript; charset=utf-8",
-    "/pitch-lab/app.js": "text/javascript; charset=utf-8"
+    "/pitch-lab/app.js": "text/javascript; charset=utf-8",
+    "/pitch-calibration.js": "text/javascript; charset=utf-8"
   };
 
   for (const labPath of LAB_URLS) {

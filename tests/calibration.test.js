@@ -1061,3 +1061,133 @@ test("two timbres of the same instrument are stored side by side", async () => {
   // piano の音色を選んでいるあいだは strings profile を当てない。
   assert.strictEqual((await store.select(liveContext({ timbre: "piano_1" }))).status, "generic");
 });
+
+// ===========================================================================
+// 実装順 4: environment calibration の進行
+// ===========================================================================
+
+function runEnvironment(sceneId, seconds) {
+  const scene = renderScene(sceneId, RATE);
+  const run = OnkanPitchCalibration.createEnvironmentCalibrationRun({
+    sampleRate: RATE, engine: OnkanPitchEngine
+  });
+  run.pushSamples(scene.pcm.subarray(0, RATE * (seconds || 5)));
+  return { run, evaluation: run.evaluate() };
+}
+
+test("the environment run follows the three-then-two second script", () => {
+  const run = OnkanPitchCalibration.createEnvironmentCalibrationRun({
+    sampleRate: RATE, engine: OnkanPitchEngine
+  });
+  // 750ms で終わらせない。仕様 4.2。
+  assert.strictEqual(run.totalMs, 5000);
+  assert.deepStrictEqual(run.phases.map((phase) => [phase.id, phase.ms]), [["quiet", 3000], ["room", 2000]]);
+
+  assert.strictEqual(run.getState().phase.id, "quiet");
+  run.pushSamples(new Float32Array(RATE * 1));
+  let state = run.getState();
+  assert.strictEqual(state.phase.id, "quiet");
+  assert.strictEqual(Math.round(state.phase.remainingInPhaseMs), 2000);
+  assert.strictEqual(state.complete, false);
+
+  run.pushSamples(new Float32Array(RATE * 3));
+  assert.strictEqual(run.getState().phase.id, "room", "after three seconds the room-tone phase starts");
+
+  run.pushSamples(new Float32Array(RATE * 1));
+  assert.strictEqual(run.getState().complete, true);
+});
+
+test("an incomplete recording asks for a retry instead of producing a profile", () => {
+  const { evaluation } = runEnvironment("silence", 2);
+  assert.strictEqual(evaluation.ok, false);
+  assert.strictEqual(evaluation.reason, "recording_incomplete");
+  assert.strictEqual(evaluation.features, null);
+});
+
+test("a quiet room passes and reports what the user needs to see", () => {
+  const { evaluation } = runEnvironment("silence");
+  assert.strictEqual(evaluation.ok, true, evaluation.reason);
+  // 仕様 4.2 の表示項目: noise floor / 帯域別 noise / false attack 候補。
+  assert.ok(evaluation.adjustments.noise_floor_db < -10);
+  assert.strictEqual(evaluation.adjustments.noise_band_weight.length, 3);
+  assert.strictEqual(evaluation.features.false_attack_candidates, 0);
+  assert.ok(evaluation.features.valid_silence_ms >= 3000,
+    "at least three seconds of the five must be valid silence");
+});
+
+test("a running fan is a normal room, not a voice", () => {
+  // 周期性で会話を判定すると、扇風機のハム (periodicity_p95 = 0.88) を弾いてしまう。
+  // 判定はレベルの暴れ幅で行う。ここが崩れると、普通の部屋で永久に再試行になる。
+  for (const scene of ["fan_steady", "room_tone_hum"]) {
+    const { evaluation } = runEnvironment(scene);
+    assert.strictEqual(evaluation.ok, true, `${scene}: ${evaluation.reason}`);
+    assert.ok(evaluation.quiet_spread_db < 8, `${scene} spread ${evaluation.quiet_spread_db}`);
+  }
+});
+
+test("a knock or a conversation during the quiet phase triggers an automatic retry", () => {
+  const knocks = runEnvironment("impulse_knocks").evaluation;
+  assert.strictEqual(knocks.ok, false);
+  assert.strictEqual(knocks.retry, true);
+  assert.strictEqual(knocks.reason, "impulse_during_quiet");
+
+  const speech = runEnvironment("speech_nearby").evaluation;
+  assert.strictEqual(speech.ok, false);
+  assert.strictEqual(speech.retry, true);
+  assert.strictEqual(speech.reason, "voice_or_movement_during_quiet");
+  // 会話は false attack 候補としても見えていること。数字を出せないと原因を説明できない。
+  assert.ok(speech.features.false_attack_candidates > 0);
+});
+
+test("a failed run cannot be turned into a profile", () => {
+  const { run, evaluation } = runEnvironment("speech_nearby");
+  assert.strictEqual(evaluation.ok, false);
+  assert.throws(() => run.buildProfile(evaluation, {
+    session_id: SESSION_ID, input_device_fingerprint: FINGERPRINT
+  }), /failed run/);
+});
+
+test("a passing run builds a profile that the validator accepts", () => {
+  const { run, evaluation } = runEnvironment("fan_steady");
+  const profile = run.buildProfile(evaluation, {
+    session_id: SESSION_ID,
+    input_device_fingerprint: FINGERPRINT,
+    engine_version: ENGINE_VERSION,
+    created_at: "2026-08-14T00:00:00.000Z",
+    input_settings: {
+      sample_rate: RATE,
+      channel_count: 1,
+      echo_cancellation: false,
+      noise_suppression: false,
+      auto_gain_control: false
+    }
+  });
+  const result = OnkanPitchCalibration.validateEnvironmentProfile(profile);
+  assert.strictEqual(result.valid, true, errorsOf(result));
+  assert.strictEqual(profile.lifetime, "media_stream");
+
+  // 作った直後でも永続化はできない。live MediaStream にしか属さないため。
+  const store = newStore();
+  return assert.rejects(() => store.save(profile), /never persisted/);
+});
+
+test("a built environment profile drives the engine gates it owns", () => {
+  const { run, evaluation } = runEnvironment("fan_steady");
+  const profile = run.buildProfile(evaluation, {
+    session_id: SESSION_ID,
+    input_device_fingerprint: FINGERPRINT,
+    engine_version: ENGINE_VERSION,
+    input_settings: {
+      sample_rate: RATE, channel_count: 1,
+      echo_cancellation: false, noise_suppression: false, auto_gain_control: false
+    }
+  });
+  const applied = OnkanPitchCalibration.toEngineOptions(
+    OnkanPitchEngine.getDefaults(), profile, null
+  );
+  assert.ok(applied.applied.includes("noise_floor_db"));
+  assert.ok(applied.applied.includes("onset_snr_delta_db"));
+  for (const key of Object.keys(applied.options)) {
+    assert.ok(key in OnkanPitchEngine.getDefaults(), `${key} is not an engine option`);
+  }
+});

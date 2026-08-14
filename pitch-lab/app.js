@@ -34,6 +34,8 @@
     unsubscribePitch: null,
     recording: false,
     recordedAudio: null,
+    // T-608: 直近の環境キャリブレーション結果。現在の MediaStream にしか属さない。
+    calibrationResult: null,
     eventLog: []
   };
 
@@ -468,6 +470,150 @@
     return detector.stop();
   }
 
+  // ---- 環境キャリブレーション（T-608 実装順4）----
+  //
+  // 測るのは環境音だけで、期待音も演奏も要求しない。
+  // 結果は現在の MediaStream にしか結び付かないので、保存も送信もしない。
+
+  var CALIB_RETRY_MESSAGES = {
+    recording_incomplete: "録音が5秒に届きませんでした。もう一度お試しください。",
+    impulse_during_quiet: "静かにする区間に物音が入りました。もう一度お試しください。",
+    voice_or_movement_during_quiet: "静かにする区間に会話か動きが入りました。もう一度お試しください。",
+    not_enough_valid_silence: "有効な静音が3秒に届きませんでした。もう一度お試しください。"
+  };
+
+  function setCalibStatus(message, kind) {
+    if (!els.calibStatus) return;
+    els.calibStatus.textContent = message;
+    els.calibStatus.className = "lab-calib-status" + (kind ? " " + kind : "");
+  }
+
+  function renderCalibProgress(state_) {
+    if (!els.calibBar) return;
+    var ratio = state_ ? Math.min(1, state_.elapsedMs / state_.totalMs) : 0;
+    els.calibBar.style.width = (ratio * 100).toFixed(1) + "%";
+    if (state_ && state_.phase) {
+      setText(els.calibPhaseLabel, state_.phase.label);
+      setText(els.calibRemaining, "残り " + Math.ceil(state_.phase.remainingInPhaseMs / 1000) + " 秒");
+    }
+  }
+
+  function renderCalibResult(evaluation) {
+    if (!evaluation || !evaluation.features) return;
+    var features = evaluation.features;
+    setText(els.calibFalseAttacks, features.false_attack_candidates + " 件 / 5秒");
+    setText(els.calibSilence, Math.round(features.valid_silence_ms) + " ms");
+    if (features.noise_band_power) {
+      setText(els.calibBands, features.noise_band_power.map(function (value) {
+        return (value * 100).toFixed(0) + "%";
+      }).join(" / "));
+    }
+    if (evaluation.adjustments) {
+      setText(els.calibFloor, fixed(evaluation.adjustments.noise_floor_db, 1) + " dBFS");
+      setText(els.calibGates, "SNR " + fixed(evaluation.adjustments.onset_snr_delta_db, 2) +
+        " dB / flux x" + fixed(evaluation.adjustments.onset_flux_multiplier, 2));
+    } else {
+      setText(els.calibFloor, null);
+      setText(els.calibGates, null);
+    }
+  }
+
+  function runEnvironmentCalibration() {
+    var calibration = window.OnkanPitchCalibration;
+    if (!calibration) {
+      setCalibStatus("pitch-calibration.js が読み込まれていません。", "error");
+      return;
+    }
+    if (!state.running) {
+      setCalibStatus("先にマイクを開始してください。", "error");
+      return;
+    }
+    var capability = detector.getCapability();
+    if (!capability || !capability.twoStage) {
+      // 録音は full 二段階でしか取れない。取れないまま数字を出すと嘘になる。
+      setCalibStatus("この端末は legacy_pitch_only なので環境キャリブレーションを実行できません。", "error");
+      return;
+    }
+
+    var status = detector.getStatus();
+    var sampleRate = status && status.sampleRate ? status.sampleRate : 48000;
+    var run;
+    try {
+      run = calibration.createEnvironmentCalibrationRun({
+        sampleRate: sampleRate,
+        engine: window.OnkanPitchEngine
+      });
+    } catch (error) {
+      setCalibStatus("開始できません: " + error.message, "error");
+      return;
+    }
+
+    els.calibStart.disabled = true;
+    els.calibApply.disabled = true;
+    state.calibrationResult = null;
+    setCalibStatus("計測中です。");
+
+    // 表示用のカウントアップ。判定そのものは録音した PCM だけで行う。
+    var startedAt = Date.now();
+    var ticker = window.setInterval(function () {
+      var elapsed = Date.now() - startedAt;
+      renderCalibProgress({
+        elapsedMs: Math.min(elapsed, run.totalMs),
+        totalMs: run.totalMs,
+        phase: elapsed < run.phases[0].ms
+          ? { label: run.phases[0].label, remainingInPhaseMs: run.phases[0].ms - elapsed }
+          : { label: run.phases[1].label, remainingInPhaseMs: Math.max(0, run.totalMs - elapsed) }
+      });
+    }, 100);
+
+    detector.startRecording(Math.ceil(run.totalMs / 1000) + 1);
+    window.setTimeout(function () {
+      window.clearInterval(ticker);
+      detector.stopRecording().then(function (recording) {
+        els.calibStart.disabled = false;
+        if (!recording || !recording.samples || !recording.samples.length) {
+          setCalibStatus("録音を取得できませんでした。", "error");
+          return;
+        }
+        run.pushSamples(recording.samples);
+        var evaluation = run.evaluate();
+        renderCalibResult(evaluation);
+        if (!evaluation.ok) {
+          setCalibStatus(CALIB_RETRY_MESSAGES[evaluation.reason] || ("再試行が必要です: " + evaluation.reason), "error");
+          return;
+        }
+        state.calibrationResult = { run: run, evaluation: evaluation };
+        els.calibApply.disabled = false;
+        setCalibStatus("計測できました。この環境で検出するか選んでください。", "ok");
+      }).catch(function (error) {
+        els.calibStart.disabled = false;
+        setCalibStatus("録音に失敗しました: " + error.message, "error");
+      });
+    }, run.totalMs);
+  }
+
+  function applyEnvironmentCalibration() {
+    var calibration = window.OnkanPitchCalibration;
+    if (!calibration || !state.calibrationResult) return;
+    var applied = calibration.toEngineOptions(
+      window.OnkanPitchEngine.getDefaults(),
+      { environment_adjustments: state.calibrationResult.evaluation.adjustments },
+      null
+    );
+    detector.applyCalibration(applied.options);
+    els.calibClear.disabled = false;
+    var pending = applied.pending.length ? "（未反映: " + applied.pending.join(", ") + "）" : "";
+    setCalibStatus("環境補正を適用しました: " + applied.applied.join(", ") + pending, "ok");
+    pushEventLog("environment calibration applied: " + applied.applied.join(","));
+  }
+
+  function clearEnvironmentCalibration() {
+    detector.clearCalibration();
+    els.calibClear.disabled = true;
+    setCalibStatus("環境補正を外し、共通の検出器へ戻しました。");
+    pushEventLog("environment calibration cleared");
+  }
+
   // ---- 保存 ----
 
   function download(filename, content, mime) {
@@ -552,6 +698,16 @@
       els.settings.hidden = !open;
       els.settingsToggle.setAttribute("aria-expanded", String(open));
     });
+    els.calibOpen.addEventListener("click", function () {
+      els.calibPanel.hidden = !els.calibPanel.hidden;
+    });
+    els.calibClose.addEventListener("click", function () {
+      els.calibPanel.hidden = true;
+    });
+    els.calibStart.addEventListener("click", runEnvironmentCalibration);
+    els.calibApply.addEventListener("click", applyEnvironmentCalibration);
+    els.calibClear.addEventListener("click", clearEnvironmentCalibration);
+
     els.settingsClose.addEventListener("click", function () {
       els.settings.hidden = true;
       els.settingsToggle.setAttribute("aria-expanded", "false");
@@ -645,7 +801,22 @@
       environment: q("lab-environment"),
       deviceLabel: q("lab-device-label"),
       octave: q("lab-octave"),
-      autoAdvance: q("lab-auto-advance")
+      autoAdvance: q("lab-auto-advance"),
+      calibPanel: q("lab-calibration"),
+      calibOpen: q("lab-calib-open"),
+      calibStart: q("lab-calib-start"),
+      calibApply: q("lab-calib-apply"),
+      calibClear: q("lab-calib-clear"),
+      calibClose: q("lab-calib-close"),
+      calibPhaseLabel: q("lab-calib-phase-label"),
+      calibRemaining: q("lab-calib-remaining"),
+      calibBar: q("lab-calib-bar"),
+      calibStatus: q("lab-calib-status"),
+      calibFloor: q("lab-calib-floor"),
+      calibBands: q("lab-calib-bands"),
+      calibFalseAttacks: q("lab-calib-false-attacks"),
+      calibSilence: q("lab-calib-silence"),
+      calibGates: q("lab-calib-gates")
     };
 
     var secure = !!window.isSecureContext;

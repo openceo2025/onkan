@@ -93,9 +93,36 @@
     };
   }
 
+  /**
+   * T-608: 環境キャリブレーションが所有する engine option を tuning の上へ重ねる。
+   *
+   * 合成順は仕様 8 章の generic → environment → timbre なので、calibration を後に置く。
+   * 逆にすると、感度つまみや音の長さを動かした瞬間に環境補正が黙って消える。
+   * どちらも noiseFactorStart と retriggerMinMs を書くので、実際に起きる衝突である。
+   */
+  function effectiveEngineOptions() {
+    var merged = engineOptionsFromTuning(state.tuning);
+    var calibration = state.calibrationOptions;
+    if (calibration) {
+      for (var key in calibration) {
+        if (Object.prototype.hasOwnProperty.call(calibration, key)) merged[key] = calibration[key];
+      }
+    }
+    return merged;
+  }
+
+  function dispatchEngineOptions() {
+    var options = effectiveEngineOptions();
+    if (state.engine && state.engine.updateOptions) state.engine.updateOptions(options);
+    if (state.worker) state.worker.postMessage({ type: "options", options: options });
+    return options;
+  }
+
   var state = {
     initialized: false,
     running: false,
+    // T-608: environment profile 由来の engine option。live stream にしか属さないので永続化しない。
+    calibrationOptions: null,
     stream: null,
     audioContext: null,
     engine: null,
@@ -592,7 +619,7 @@
         }
       };
 
-      var options = engineOptionsFromTuning(state.tuning);
+      var options = effectiveEngineOptions();
       options.diagnostics = state.diagnostics.enabled;
       worker.postMessage({
         type: "init",
@@ -691,7 +718,7 @@
   // 二段階が使えない環境では、明示的に legacy_pitch_only へ落とす。
   // attack、timing grade、正式 timing KPI はこの経路では作らない。
   function startLegacyOnly(audioContext, source) {
-    var engineOptions = engineOptionsFromTuning(state.tuning);
+    var engineOptions = effectiveEngineOptions();
     engineOptions.diagnostics = state.diagnostics.enabled;
     engineOptions.audioContext = audioContext;
     engineOptions.source = source;
@@ -816,6 +843,9 @@
   function stop() {
     var audioContext = state.audioContext;
     state.running = false;
+    // environment profile は track_ended で失効する。次の getUserMedia へ持ち越さない。
+    state.calibrationOptions = null;
+    state.lastCalibration = null;
 
     if (state.animationFrameId) {
       cancelAnimationFrame(state.animationFrameId);
@@ -973,13 +1003,27 @@
     try {
       localStorage.setItem(TUNING_KEY, JSON.stringify(state.tuning));
     } catch (e) { /* プライベートモード等では保存しない */ }
-    if (state.engine && state.engine.updateOptions) {
-      state.engine.updateOptions(engineOptionsFromTuning(state.tuning));
-    }
-    if (state.worker) {
-      state.worker.postMessage({ type: "options", options: engineOptionsFromTuning(state.tuning) });
-    }
+    dispatchEngineOptions();
     return getTuning();
+  }
+
+  /**
+   * T-608: environment profile 由来の engine option を適用する。
+   * 現在の MediaStream にしか属さないので、localStorage へも IndexedDB へも保存しない。
+   * 渡された値は engine の既知 option だけが効く（updateOptions が DEFAULTS で濾す）。
+   */
+  function applyCalibration(options) {
+    state.calibrationOptions = options && typeof options === "object" ? options : null;
+    dispatchEngineOptions();
+    return state.calibrationOptions;
+  }
+
+  function clearCalibration() {
+    return applyCalibration(null);
+  }
+
+  function getCalibrationOptions() {
+    return state.calibrationOptions;
   }
 
   function getTuning() {
@@ -1023,6 +1067,9 @@
     attachVisualizer: attachVisualizer,
     setTuning: setTuning,
     getTuning: getTuning,
+    applyCalibration: applyCalibration,
+    clearCalibration: clearCalibration,
+    getCalibrationOptions: getCalibrationOptions,
     getInputNotice: getInputNotice,
     isReady: function () { return state.initialized; },
     getStatus: function () {

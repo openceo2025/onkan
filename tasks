@@ -40,8 +40,8 @@
 - `T-607` 無音・雑音・減衰・連打の安定化 — DONE
 - `T-604` 外部コーパスのリプレイ評価（TinySOL + Salamander、実楽器1,134件） — DONE
 - `T-608` 周波数とオクターブを動かさないキャリブレーション — DOING ← いまここ
-  - 実装順1（schema/validator）・2（特徴集計）・3（offline比較）・6（採用判定）・7（保存と失効）完了。`pitch-calibration.js`
-  - 残: 4 environment UI / 5 quick flow / 8 full calibrationと音色切替（いずれも画面側）
+  - 実装順1（schema/validator）・2（特徴集計）・3（offline比較）・4（environment UI）・6（採用判定）・7（保存と失効）完了
+  - 残: 5 quick instrument flow / 8 full calibrationと音色切替
 - `T-609` 複数端末・ピアノ・音色の実機リリースゲート
 
 依存順と合格条件は `docs/PITCH_DETECTION_COMPLETION_PLAN.md` を参照する。合成回帰と外部コーパスの合格は、M6完了または商用品質達成を意味しない。実機（複数端末・電子ピアノ・音色）の評価はT-609が担当する。
