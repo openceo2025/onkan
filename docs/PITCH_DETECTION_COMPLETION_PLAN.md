@@ -601,6 +601,21 @@ worklet 側でのバッファ遅延は発生しない。増えるのは port 経
 - 周波数／オクターブを動かさないschema validatorがある。
 - profile採用条件を満たさない場合はbaselineへ自動復帰する。
 
+進捗（2026-08-12、`docs/PITCH_CALIBRATION_SPEC.md` 14章の実装順1のみ完了）:
+
+- 追加ファイルは `pitch-calibration.js` と `tests/calibration.test.js`（25件）。`pitch-engine.js`、`legacy/original/pitch-engine.js`、`detector.js`、`app.js` はこのターンで変更していない。よって `npm run report:pitch` の出力は変わらないので、新しい日付のレポートは作っていない。`npm test` は150件合格（変更前125件）。
+- 2026-08-12 追記: 実装順2（DOM非依存の特徴集計）、3（offline比較）、6（holdout採用判定）も実装した。`npm test` は167件合格。UI（4・5・8）とIndexedDB保存（7）が残るので T-608 は DONE にしない。
+- 実装順2の実測で、`stationary_flux_p95` が環境の非定常性を測れていないことが分かった。総パワーで正規化した値なので静かな環境ほど大きく出る（48kHz 8秒で無音0.577 > 扇風機0.336 > 空調ハム0.397）。これで `onset_flux_multiplier` を決めると無音時に最も flux 閾値を締める逆向きの調整になるため、倍率は分あたりのimpulse数から、SNR delta は静音中のレベル暴れ幅（p90−p25。定常1.2〜2.6dB、会話18.7dB）から導出するように直した。仕様6.1が求める記録項目なので `stationary_flux_p95` の測定自体は残す。
+- キャリブレーションが期待音へ測定値を寄せないことを、cent の実測で固定した。C4のtakeをC#4の期待で測ると cent 中央値は 0 ではなく約 −100 になる。寄せる実装が入れば必ず落ちる。期待音から60cent以上ずれたtakeは `wrong_note_for_expected_fundamental` で落とし、その take から音色を学ばない。
+- 2026-08-14 追記: 実装順7（IndexedDB保存、選択、削除、version失効）も実装した。`npm test` は183件合格。残るのは画面側の実装順4・5・8だけなので、自動評価できる範囲はここで揃った。
+- 実装順7で固定した規則は二つある。第一に、保存は有効化ではない。`activate` は `evaluateAdoption` が `persistent_active` を返したときだけ通り、`session_provisional` と `rejected` は例外になる。activation state は保存JSONの自己申告ではなく registry が持つ。第二に、`select` は一致しなければ generic へ戻し、別の profile で代用しない。似た profile を当てて誤判定するより、補正なしで正しく鳴らないほうが原因を追える。
+- 実行時の観測ずれによる失効は profile 自身の MAD を尺度にする。固定の dB 幅で判定すると、ばらつきの大きい音色ほど誤って失効し、小さい音色ほど失効しなくなる。
+- 実装したのは schema、validator、適用マッピング、特徴集計、offline比較、採用判定、保存庫である。
+- validator は未知フィールドを黙って無視せず拒否する。禁止名は入れ子のどこにあっても profile 全体を不正にし、`accepted` / `active` の自己申告と、raw `deviceId` / device label / salt の混入も落とす。
+- environment profile は import と永続化を schema の段階で拒否する。timbre profile は `session_id` を持てず、絶対SNR/flux閾値も持てない。責務が重なると、部屋を変えただけで楽器プロファイルを作り直す設計になる。
+- `toEngineOptions` が実際にエンジンへ反映するのは4つだけで、倍音重み・harmonic tolerance・帯域ウェイト・vibrato幅は `pending` として返す。これらは候補採点経路の変更を伴うので、再現する失敗fixtureとコーパス評価を先に用意してから着手する（T-606で確立した規則）。`pending` を黙って捨てないのは、profileが効いていないのに効いているつもりの採用判定が回るのを防ぐためである。
+- 「キャリブレーションが音名を動かさない」ことは schema だけでなく実挙動でも固定した。同じPCMに対し profile 適用の有無で `rawMidi` が一致することをテストしている。schema だけで守ると、適用コードが別経路で音名を動かしても気づけない。
+
 ### Phase 8: 対応範囲の確定と実機リリースゲート — T-609
 
 `docs/PITCH_EVAL_PLAN.md` の全マトリクスを実施する。

@@ -1,8 +1,50 @@
 # 音程検出キャリブレーション仕様
 
-最終更新日: 2026-08-09
-状態: 設計確定、未実装
+最終更新日: 2026-08-12
+状態: 設計確定。14章の実装順 1・2・3・6・7 実装済み。残るはUI（4・5・8）と実機（9）
 依存: 録音リプレイ、二段階attack/pitch、実録音baseline
+
+実装状況（14章の番号に対応）:
+
+| # | 内容 | 状態 |
+|---|---|---|
+| 1 | schema、validator、単体テスト | 2026-08-12 実装。`pitch-calibration.js`、`tests/calibration.test.js` |
+| 2 | DOM非依存の特徴集計 | 2026-08-12 実装。`analyseEnvironment` / `analyseTake` / `summariseTakes` / `derive*Adjustments` |
+| 3 | generic/baselineとcandidateのoffline比較 | 2026-08-12 実装。`comparePairedTakes` |
+| 4 | environment calibration UI | 未実装 |
+| 5 | quick instrument flow | 未実装 |
+| 6 | holdout採用判定 | 2026-08-12 実装。`evaluateAdoption` |
+| 7 | IndexedDB保存、選択、削除、version失効 | 2026-08-12 実装。`createProfileStore` / `profileKey` / `createIndexedDbAdapter` / `detectProfileDrift` |
+| 8 | full calibrationと音色切替 | 未実装 |
+| 9 | 実機before/afterレポート | 未実装（T-609） |
+
+実装順 1 の範囲で確定したこと:
+
+- `pitch-calibration.js` はDOM・AudioContext・IndexedDBを知らない純粋関数だけで構成する。
+- validatorは未知フィールドを黙って無視せず、禁止名が一つでもあればprofile全体を拒否する。無視すると、将来schemaを足したときに禁止フィールドが素通りする経路が生まれる。
+- `toEngineOptions` は `generic → environment → timbre → absolute clamp` の順で engine options を作り、`applied` / `pending` / `clamped` を返す。`pending` は「schemaとしては妥当だが、まだエンジンへ反映していない調整」であり、黙って捨てない。捨てると、profileが効いていないのに効いているつもりの評価が回る。
+- 現時点で実際にエンジンへ反映するのは `noise_floor_db` → `noiseFloorInitial`、`onset_snr_delta_db` → `noiseFactorStart`、`onset_flux_multiplier` → `attackFluxDb`、`minimum_observation_delta_ms` → `retriggerMinMs` の4つだけである。`harmonic_tolerance_scale`、`partial_weight_multipliers`、`noise_band_weight`、`vibrato_tracking_cents` は候補採点経路の変更を伴うので `pending` のままにしてある。閾値・係数の変更は再現する失敗fixtureとコーパス評価を先に用意してから行う、という T-606 以来の規則に従う。
+
+実装順 2・3・6 の範囲で確定したこと:
+
+- 特徴集計はエンジンを明示的に注入して使う。Node では `global.OnkanPitchEngine` が解決しない（各モジュールの `this` に載るため）ので、暗黙のフォールバックで空の profile を作らないよう `analyseEnvironment` / `analyseTake` は engine が無ければ例外にする。ブラウザでは `window` 経由で解決する。
+- **`stationary_flux_p95` を調整値の駆動に使ってはならない。** 仕様 6.1 が求める記録項目なので測るが、総パワーで正規化した値なので静かな環境ほど大きく出る。48kHz 8秒の実測で 無音 0.577 に対し扇風機 0.336、空調ハム 0.397 だった。これで `onset_flux_multiplier` を決めると、無音のときに最も flux 閾値を締める逆向きの調整になる。`onset_flux_multiplier` は突発音の頻度（分あたりの impulse 数）から決める。
+- 非定常さの正体は静音中のレベルの暴れ幅（p90 − p25）である。同じ実測で 無音 1.2 / 扇風機 2.0 / 空調ハム 2.6 / 打音 2.1 / 会話 18.7 dB となり、定常な環境は 3dB 以内、会話だけが大きく離れる。`onset_snr_delta_db` は 3dB を作用点、15dB で上限 +6dB に届く傾きにした。
+- 帯域ウェイトは先に平均 1 へ正規化してから 1 度だけ clamp する。clamp してから正規化すると平均が 1 からずれ、帯域全体の重みが暗黙に上下する。
+- 期待音は倍音位置の測定基準にだけ使い、測定値を期待音へ寄せない。C4 の take を C#4 の期待で測ると cent 中央値は 0 ではなく約 −100 になる。これをテストで固定しているので、将来「期待音へ寄せる」実装が入れば必ず落ちる。
+- 期待音から 60 cent 以上ずれた take は `wrong_note_for_expected_fundamental` で落とし、その take から音色を学ばない。60 cent は調律の狂ったピアノ（実用上 50 cent 程度まで）を残しつつ隣の鍵（100 cent）を落とせる位置に置く。矯正はせず、落とすだけである。
+- `comparePairedTakes` は同じ PCM と同じ environment profile を baseline と candidate へ流し、timbre profile だけを独立変数にする。期待音は検出器へ渡さず、PCM を流し終えたあとにしか突き合わせない。
+- `evaluateAdoption` の quick は 8 件の安全 take で octave / other / false accepted が 0 のときだけ `session_provisional` を返し、`persistent` は常に false になる。persistent は 51 件以上かつ各音 3 件以上の holdout、take ID の非重複、p95 遅延 180ms 以内、baseline が当てていた take を誤りへ変えないこと、音ごとの worst group が悪化しないこと、coverage を accepted accuracy の低下で買っていないことをすべて満たしたときだけ `persistent_active` を返す。
+
+実装順 7 の範囲で確定したこと:
+
+- `createProfileStore({ adapter, keyValue, engineVersion })` が保存庫である。`adapter` は非同期 key-value で、ブラウザでは `createIndexedDbAdapter`、テストでは `createMemoryAdapter` を渡す。`keyValue` は active profile ID だけを持つ同期ストレージ（ブラウザでは `localStorage`）で、profile 本体は入れない。
+- `save()` は environment profile を拒否する。live MediaStream にしか属さないものを永続化する経路を作らない。validator を通らない profile も保存しない。壊れた profile を後から選べてしまうと「なぜか補正が効いている」状態の原因が追えなくなる。
+- **保存は有効化ではない。** `save()` した profile の `activated` は false のままで、`activate(profileId, adoption)` は `adoption.decision === "persistent_active"` のときだけ通る。`session_provisional` と `rejected` は例外になる。activation state は保存 JSON の自己申告ではなく、採用判定の結果だけが internal registry に入る。
+- `select(context)` は一致しなければ `{ profile: null, status: "generic" }` と理由を返し、**別の profile で代用しない**。理由は `no_active_profile` / `active_profile_missing` / `not_activated` / `schema_version_changed` / `engine_version_changed` / `device_changed` / `sample_rate_changed` / `input_settings_changed` / `instrument_changed` / `timbre_changed` / `diagnostics_drift`。似た profile を当てて誤判定するより、補正なしで正しく鳴らないほうが原因を追える。
+- `detectProfileDrift` は profile 自身が持つ MAD を尺度にする。固定の dB 幅で判定すると、ばらつきの大きい音色ほど誤って失効し、小さい音色ほど失効しなくなる。MAD が 0 の profile で無限大にならないよう床（0.05）を置く。
+- `remove()` は profile と activation の両方を消し、`deactivate()` は profile を残したまま適用を止める（再実行できるようにするため）。`clearAll()` が全リセットである。
+- IndexedDB 経路は structuredClone で値を複製するので、メモリ adapter のような参照共有が無い。同じ store 契約を偽 IndexedDB でも実行して配線を固定してある。
 
 ## 1. 目的
 

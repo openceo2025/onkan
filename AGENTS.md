@@ -41,6 +41,17 @@
 - `npm run dev:https` は `ONKAN_ENABLE_PITCH_LAB` を既定で有効にし、lab URLを表示する。`npm start` では明示的にフラグを立てない限りlabは404になる。
 - クリッピング中は新規 `noteon`、音変更、`retrigger`、回答イベントを発火しない。エンジンは `strongNote` と retrigger をクリッピングで遮断し、frameの `rejectReason` を `clipped` にする。`detector.js` の `isAnswerable` がクリッピングと受理音域外を `onDetection` 経路から外し、`app.js` の回答入口でも再確認する。画面表示は従来どおり「入力大」を出す。
 - 現行の起動時750ms校正はノイズフロアだけを対象とし、楽器音色、倍音構造、attack/decay、非調和性、ビブラートを学習する本来のキャリブレーションではない。本来のキャリブレーションは固定アルゴリズムと録音リプレイの改善後にT-608で実装する。
+- `pitch-calibration.js`（`OnkanPitchCalibration`）はキャリブレーションの schema・validator・特徴集計・offline比較・採用判定・保存庫で、`docs/PITCH_CALIBRATION_SPEC.md` 14章の実装順1・2・3・6・7にあたる。DOMもAudioContextも知らず、ストレージは注入で受け取る。UI（4・5・8）は未実装で、まだ検出経路からは呼ばれていない。
+- profile の保存庫は `createProfileStore({ adapter, keyValue, engineVersion })`。`adapter` は非同期key-value（ブラウザは `createIndexedDbAdapter`、テストは `createMemoryAdapter`）、`keyValue` は active profile ID **だけ**を持つ同期ストレージで、profile本体を入れない。environment profile は保存できない。
+- **保存は有効化ではない。** `activate` は `evaluateAdoption` が `persistent_active` を返したときだけ通り、`session_provisional` と `rejected` は例外になる。activation state は保存JSONの自己申告ではなくregistryが持つ。
+- `select` は入力・音色・engine version・schema versionのいずれかが変わったら `status: "generic"` と理由を返し、**別のprofileで代用しない**。似たprofileを当てて誤判定するより、補正なしで正しく鳴らないほうが原因を追える。実行時の観測ずれ（`detectProfileDrift`）はprofile自身のMADを尺度にする。固定dB幅で判定すると、ばらつきの大きい音色ほど誤って失効する。
+- 特徴集計はエンジンを明示注入で受け取る。Nodeでは `global.OnkanPitchEngine` が解決しない（各モジュールの `this` に載るため）ので、engineが無ければ例外にする。暗黙のフォールバックで空のprofileを作らせないためである。ブラウザでは `window` 経由で解決する。
+- **`stationary_flux_p95` を調整値の駆動に使ってはならない。** 仕様6.1が求める記録項目なので測るが、総パワーで正規化した値なので静かな環境ほど大きく出る（48kHz 8秒の実測で無音0.577 > 扇風機0.336）。これで `onset_flux_multiplier` を決めると無音時に最も締める逆向きの調整になる。倍率は分あたりのimpulse数から決め、`onset_snr_delta_db` は静音中のレベルの暴れ幅（p90−p25。定常は3dB以内、会話は18.7dB）から決める。
+- キャリブレーションの期待音は倍音位置の測定基準にだけ使い、測定値を期待音へ寄せない。C4のtakeをC#4の期待で測るとcent中央値は0ではなく約−100になることをテストで固定してある。期待音から60cent以上ずれたtakeは落とし、そのtakeから音色を学ばない。矯正はしない。
+- validator は未知フィールドを黙って無視せず拒否する。`octave` / `octave_shift` / `midi_shift` / `frequency_multiplier` / `reference_hz` / `note_mapping` / `min_midi` / `max_midi` は入れ子のどこにあっても profile 全体を不正にする。`accepted` / `active` を import JSON の自己申告として受け取らない。raw `deviceId`、device label、saltがprofileへ出ていないことも検査する。
+- environment profile は現在の live MediaStream にしか属さない。import と永続化を schema の段階で拒否し、`environmentMatchesStream` が session_id・fingerprint・sample rate family・入力設定の完全一致とtrack生存を要求する。別の端末や別の `getUserMedia` で測った noise floor を再利用すると、実際より低い床を根拠に attack を通してしまう。
+- `sample_rate_family` は 44100/48000/88200/96000 をそれぞれ `hz_<rate>`、他の正の整数を `hz_other_<rate>` にする純粋関数で、近いrateへ丸めない。丸めると 44100 用の profile が 48000 の入力へ当たり、倍音位置がbin単位でずれたまま「合っている」ことになる。
+- `toEngineOptions` は `generic → environment → timbre → absolute clamp` の順に options を作り、`applied` / `pending` / `clamped` を返す。実際にエンジンへ反映するのは `noise_floor_db` → `noiseFloorInitial`、`onset_snr_delta_db` → `noiseFactorStart`、`onset_flux_multiplier` → `attackFluxDb`、`minimum_observation_delta_ms` → `retriggerMinMs` の4つだけで、倍音重み・harmonic tolerance・帯域ウェイト・vibrato幅は候補採点経路の変更を伴うため `pending` として明示的に返す。黙って捨てると、profileが効いていないのに効いているつもりの評価が回る。
 - ルート練習画面の入力モニターにマイク判定のユーザーチューニング UI がある: オクターブ補正（-2〜+2。自動判定後も端末固有のずれが継続する場合だけ使う最終補正）、感度（0〜100。RMS/SNRの入力ゲートだけを調整し、音名・オクターブ識別条件は変えない）、音の長さ（0〜100。onset/change/noteoff/連打間隔をミリ秒で調整。既定25 = 16分音符想定）。設定は `localStorage`（`onkan_detector_tuning`）に保存され、`detector.js` の `setTuning`/`getTuning` がエンジンの `updateOptions` へ実行中に反映する。取得後の `MediaStreamTrack.getSettings()` で端末側音声補正が残った場合は画面へ注意を出す。
 - オクターブ補正は、候補選択と倍音判定が終わったraw MIDIを±12ずつ動かす決定的変換である。候補探索、confidence、octave margin、raw KPIを変えない。エンジンとイベントは補正前の `raw_note` / `raw_midi`、明示補正後の `effective_note` / `effective_midi`、表示用 `display_note` を分けて出す。
 - 音響推定のanalysis rangeは105〜1500Hzで、C4〜E5の受理音域は `rawInTargetRange` / `effectiveInTargetRange` のフラグとして別に持つ。analysis range内なら受理音域外の音も状態機械で確定し、イベントとして観測できる。ただし範囲外raw候補を受理音域へ折り返さず、`effective_in_target_range` が false の発音は回答へ渡さない（練習画面の表示は「音域外」）。
@@ -173,6 +184,8 @@ Get-NetTCPConnection -LocalPort 8443 | ForEach-Object { Stop-Process -Id $_.Owni
 - 二段階検出の production 資産（通常画面と lab が共有する）
   - `audio/onset-worklet.js`
   - `audio/pitch-worker.js`
+- キャリブレーション（schema と validator のみ。まだ検出経路から呼ばれず、静的配信もしない）
+  - `pitch-calibration.js`
 - 旧版読譜トレーニングアプリ
   - `legacy/original/index.html`
   - `legacy/original/styles.css`
@@ -265,7 +278,7 @@ Get-NetTCPConnection -LocalPort 8443 | ForEach-Object { Stop-Process -Id $_.Owni
 - 二段階の閾値・窓数を変えたら `npm run report:pitch` の「Two-stage detection」表を確認する。orphaned attacks は 0、over deadline は 0 を維持すること。
 - `tests/pitch-lab.test.js` は `pitch-lab/core.js` を直接呼ぶ単体検証に加えて、`tests/helpers/lab-dom.js` が `pitch-lab/index.html` から実在する id だけを持つ最小 DOM を作り、`index.html` の script 順どおりに4ファイルを読み込んで起動まで通す。app.js が存在しない id を参照したら失敗する。
 - lab の配信条件を変えたら `tests/api.test.js` の3プロセス（lab有効／lab無効／production）をすべて更新する。lab を有効にしても allowlist を広げないこと、production で `/pitch-lab` 系が404かつ `pitch-engine.js` / `detector.js` が200であることを必ず確認する。
-- キャリブレーションは周波数倍率、MIDIバイアス、オクターブ変換、期待音への寄せをしてはならない。
+- キャリブレーションは周波数倍率、MIDIバイアス、オクターブ変換、期待音への寄せをしてはならない。`tests/calibration.test.js` がこれを schema 側（禁止フィールドの深い走査）と実挙動側（同じPCMで profile 適用の有無を切り替えても `rawMidi` が変わらないこと）の両方で固定する。schema だけで守ると、適用コードが別経路で音名を動かしても気づけない。
 - 外部評価音源は出典、license、checksum、再配布可否を記録し、NC限定データを許諾なしで商品開発の評価へ使わない。
 - 外部コーパスの台帳は `data/pitch-eval/sources.json` が正本で、`scripts/run_pitch_corpus.js` は台帳に無い音源を1バイトも読まない。sha256 が合わない書庫も読まない。生の書庫と規約キャプチャは `.gitignore` で Git の外に置くので、このrunnerの実行はローカル評価でありCIのゲートではない。CIが守るのは `tests/corpus.test.js`（台帳の必須項目、NC限定データの用途制限、checksumゲート、分割の漏れ、レポート命名、WAV復号、baseline比較）である。
 - コーパスのWAVは打鍵の瞬間から始まるが、実機のマイクは打鍵より前から開いている。よってrunnerは各ファイルの前に決定的な助走区間（1200ms、振幅0.0004、seed固定）を必ず入れる。助走なしで流すと起動直後750msの静音校正が音そのものをノイズフロアとして学習し、ゲートが自分で自分を埋めて全件no-outputになる。これは検出器の欠陥ではなくリプレイ手順の欠落なので、エンジン側の係数では直さない。助走が校正時間より短くなっていないことは `tests/corpus.test.js` が固定している。
