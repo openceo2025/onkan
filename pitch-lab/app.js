@@ -39,6 +39,14 @@
     // T-608 実装順5: quick の収録と結果。永続化せず、セッション終了で捨てる。
     quickRun: null,
     quickResult: null,
+    // T-608 実装順8: full 収録と holdout 蓄積。snapshot に raw 音声は入らない。
+    fullRun: null,
+    fullProfile: null,
+    holdoutCollector: null,
+    holdoutStep: null,
+    holdoutIndex: 0,
+    holdoutAdoption: null,
+    profileStore: null,
     eventLog: []
   };
 
@@ -799,6 +807,394 @@
     setQuickStatus("音色収録をやめました。");
   }
 
+  // ---- full 音色キャリブレーションと holdout（T-608 実装順8）----
+  //
+  // 17半音 × 2周を特徴抽出に使い、採否は別 run の holdout だけで決める。
+  // holdout は take が届くたびに baseline と candidate を走らせ、結果だけを残す。
+  // raw 音声を溜めないので、途中経過を保存しても音声は保存されない。
+
+  var LAB_ENGINE_VERSION = "lab";
+  var FULL_SNAPSHOT_KEY = "onkan_lab_full_snapshot";
+  var HOLDOUT_SNAPSHOT_KEY = "onkan_lab_holdout_snapshot";
+
+  function calibrationApi() {
+    return window.OnkanPitchCalibration;
+  }
+
+  function profileStore() {
+    if (state.profileStore) return state.profileStore;
+    var api = calibrationApi();
+    if (!api) return null;
+    var adapter;
+    try {
+      adapter = api.createIndexedDbAdapter({ dbName: "onkan-calibration-lab" });
+    } catch (error) {
+      // IndexedDB が使えない環境ではメモリへ落とす。保存できないことは画面に出す。
+      adapter = api.createMemoryAdapter();
+    }
+    state.profileStore = api.createProfileStore({
+      adapter: adapter,
+      keyValue: window.localStorage,
+      engineVersion: LAB_ENGINE_VERSION
+    });
+    return state.profileStore;
+  }
+
+  function calibrationContext(profileId) {
+    var settings = detector.getStatus();
+    var sessionId = state.session ? state.session.getSessionRecord().session_id : "lab-session";
+    return {
+      profile_id: profileId,
+      session_id: sessionId,
+      engine_version: LAB_ENGINE_VERSION,
+      created_at: new Date().toISOString(),
+      instrument: els.quickInstrument.value || "unknown_instrument",
+      timbre: els.quickTimbre.value || "unknown_timbre",
+      input_device_fingerprint: calibrationApi().ephemeralFingerprint(sessionId),
+      input_settings: {
+        sample_rate: settings && settings.sampleRate ? settings.sampleRate : 48000,
+        channel_count: 1,
+        echo_cancellation: false,
+        noise_suppression: false,
+        auto_gain_control: false
+      }
+    };
+  }
+
+  function environmentProfileForComparison() {
+    return state.calibrationResult
+      ? { environment_adjustments: state.calibrationResult.evaluation.adjustments }
+      : null;
+  }
+
+  function setFullStatus(message, kind) {
+    if (!els.fullStatus) return;
+    els.fullStatus.textContent = message;
+    els.fullStatus.className = "lab-calib-status" + (kind ? " " + kind : "");
+  }
+
+  function setHoldoutStatus(message, kind) {
+    if (!els.holdoutStatus) return;
+    els.holdoutStatus.textContent = message;
+    els.holdoutStatus.className = "lab-calib-status" + (kind ? " " + kind : "");
+  }
+
+  function readSnapshot(key) {
+    try {
+      var raw = window.localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : null;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function writeSnapshot(key, value) {
+    try {
+      if (value === null) window.localStorage.removeItem(key);
+      else window.localStorage.setItem(key, JSON.stringify(value));
+    } catch (error) { /* プライベートモードでは保存しない */ }
+  }
+
+  function renderFullState() {
+    var run = state.fullRun;
+    if (!run) {
+      setText(els.fullStep, "未実行");
+      setText(els.fullProgress, null);
+      return;
+    }
+    var runState = run.getState();
+    setText(els.fullStep, runState.complete ? "収録完了" : runState.step.note + "（" + runState.step.pass + "周目）");
+    setText(els.fullProgress, runState.index + " / " + runState.total);
+  }
+
+  function renderHoldoutState() {
+    var collector = state.holdoutCollector;
+    if (!collector) {
+      setText(els.holdoutStep, "holdout 未開始");
+      setText(els.holdoutProgress, null);
+      return;
+    }
+    var coverage = collector.getCoverage();
+    setText(els.holdoutProgress, coverage.total + " / " + coverage.needTotal +
+      "（各音 " + coverage.minPerNote + " / " + coverage.needPerNote + "）");
+    setText(els.holdoutMissing, coverage.missing.length
+      ? coverage.missing.map(function (row) { return row.note + "(" + row.have + ")"; }).join(" ")
+      : "なし");
+    var step = state.holdoutStep;
+    setText(els.holdoutStep, step ? step.note + " を弾いてください" : "holdout 収録中");
+    els.holdoutEvaluate.disabled = !coverage.ready;
+  }
+
+  function startFullCalibration(resume) {
+    var api = calibrationApi();
+    if (!api) { setFullStatus("pitch-calibration.js が読み込まれていません。", "error"); return; }
+    if (!state.running) { setFullStatus("先にマイクを開始してください。", "error"); return; }
+    var capability = detector.getCapability();
+    if (!capability || !capability.twoStage) {
+      setFullStatus("この端末は legacy_pitch_only なので実行できません。", "error");
+      return;
+    }
+    if (!state.calibrationResult) {
+      setFullStatus("先に環境キャリブレーションを実行してください。", "error");
+      return;
+    }
+
+    var settings = detector.getStatus();
+    state.fullRun = api.createFullInstrumentRun({
+      sampleRate: settings && settings.sampleRate ? settings.sampleRate : 48000,
+      engine: window.OnkanPitchEngine,
+      dynamics: els.fullDynamics.value
+    });
+    if (resume) {
+      var snapshot = readSnapshot(FULL_SNAPSHOT_KEY);
+      try {
+        state.fullRun.restore(snapshot);
+        setFullStatus("途中から再開しました。");
+      } catch (error) {
+        setFullStatus("再開できません: " + error.message + "（最初から録り直してください）", "error");
+        state.fullRun = null;
+        return;
+      }
+    } else {
+      setFullStatus("表示された音を単音で弾き、「この音を録る」を押してください。");
+    }
+    els.fullRecord.disabled = false;
+    els.fullCancel.disabled = false;
+    renderFullState();
+  }
+
+  function recordCalibrationTake(run, onDone) {
+    els.fullRecord.disabled = true;
+    els.holdoutRecord.disabled = true;
+    detector.startRecording(QUICK_TAKE_SECONDS + 1);
+    window.setTimeout(function () {
+      detector.stopRecording().then(function (recording) {
+        onDone(recording && recording.samples && recording.samples.length ? recording.samples : null);
+      }).catch(function (error) {
+        onDone(null, error);
+      });
+    }, QUICK_TAKE_SECONDS * 1000);
+  }
+
+  function recordFullTake() {
+    var run = state.fullRun;
+    if (!run || run.getState().complete) return;
+    var step = run.getState().step;
+    setFullStatus(step.note + " を録音中です。");
+    recordCalibrationTake(run, function (samples, error) {
+      els.fullRecord.disabled = false;
+      if (!samples) {
+        setFullStatus("録音を取得できませんでした" + (error ? ": " + error.message : "。"), "error");
+        return;
+      }
+      var result = run.pushTake(samples);
+      renderFullState();
+      writeSnapshot(FULL_SNAPSHOT_KEY, run.toSnapshot());
+      if (!result.ok) {
+        setFullStatus(QUICK_REASON_MESSAGES[result.reasons[0]] || ("録り直してください: " + result.reasons.join(", ")), "error");
+        return;
+      }
+      if (run.getState().complete) {
+        finishFullCalibration();
+        return;
+      }
+      setFullStatus("次は " + run.getState().step.note + " です。");
+    });
+  }
+
+  function finishFullCalibration() {
+    var result = state.fullRun.finish(calibrationContext(
+      "profile-full-" + els.fullDynamics.value + "-" + (els.quickTimbre.value || "unknown_timbre")
+    ));
+    if (!result.ok) {
+      setFullStatus("プロファイルを作れませんでした: " + (result.reason || "unknown"), "error");
+      return;
+    }
+    state.fullProfile = result.profile;
+    els.fullRecord.disabled = true;
+    els.holdoutStart.disabled = false;
+    writeSnapshot(FULL_SNAPSHOT_KEY, null);
+    setFullStatus("34件の収録が終わりました。次は holdout を集めてください。", "ok");
+    setHoldoutStatus("holdout収録を開始してください。収録に使っていない音を各音3回以上、合計51回以上必要です。");
+  }
+
+  function cancelFullCalibration() {
+    state.fullRun = null;
+    els.fullRecord.disabled = true;
+    els.fullCancel.disabled = true;
+    renderFullState();
+    setFullStatus("full収録をやめました。途中経過は残っているので再開できます。");
+  }
+
+  function nextHoldoutStep() {
+    var collector = state.holdoutCollector;
+    if (!collector) return null;
+    var coverage = collector.getCoverage();
+    // 足りない音を優先して回す。均等に埋めないと各音3件の条件がいつまでも埋まらない。
+    if (coverage.missing.length) {
+      var target = coverage.missing[0];
+      return { midi: target.midi, note: target.note };
+    }
+    return null;
+  }
+
+  function startHoldout() {
+    var api = calibrationApi();
+    if (!api || !state.fullProfile) return;
+    var settings = detector.getStatus();
+    state.holdoutCollector = api.createHoldoutCollector({
+      sampleRate: settings && settings.sampleRate ? settings.sampleRate : 48000,
+      engine: window.OnkanPitchEngine,
+      timbreProfile: state.fullProfile,
+      environmentProfile: environmentProfileForComparison()
+    });
+    var snapshot = readSnapshot(HOLDOUT_SNAPSHOT_KEY);
+    if (snapshot) {
+      try {
+        state.holdoutCollector.restore(snapshot);
+        setHoldoutStatus("前回の holdout を引き継ぎました。");
+      } catch (error) {
+        setHoldoutStatus("前回の holdout は別プロファイルのものなので使いません。");
+      }
+    }
+    state.holdoutIndex = 0;
+    state.holdoutStep = nextHoldoutStep();
+    els.holdoutRecord.disabled = false;
+    renderHoldoutState();
+    if (!state.holdoutStep) setHoldoutStatus("必要な件数が揃っています。採用判定へ進めます。", "ok");
+  }
+
+  function recordHoldoutTake() {
+    var collector = state.holdoutCollector;
+    if (!collector) return;
+    var step = state.holdoutStep;
+    if (!step) { setHoldoutStatus("必要な件数が揃っています。", "ok"); return; }
+    setHoldoutStatus(step.note + " を録音中です。");
+    recordCalibrationTake(null, function (samples, error) {
+      els.holdoutRecord.disabled = false;
+      if (!samples) {
+        setHoldoutStatus("録音を取得できませんでした" + (error ? ": " + error.message : "。"), "error");
+        return;
+      }
+      state.holdoutIndex += 1;
+      var added = collector.add({
+        take_id: "holdout-" + step.midi + "-" + state.holdoutIndex,
+        pcm: samples,
+        sampleRate: detector.getStatus().sampleRate || 48000,
+        expectedMidi: step.midi
+      });
+      if (!added.ok) {
+        setHoldoutStatus("この take は使えません: " + added.reason, "error");
+        return;
+      }
+      writeSnapshot(HOLDOUT_SNAPSHOT_KEY, collector.toSnapshot());
+      state.holdoutStep = nextHoldoutStep();
+      renderHoldoutState();
+      setHoldoutStatus(state.holdoutStep
+        ? "次は " + state.holdoutStep.note + " です。"
+        : "必要な件数が揃いました。採用判定へ進めます。", state.holdoutStep ? null : "ok");
+    });
+  }
+
+  function evaluateHoldout() {
+    var collector = state.holdoutCollector;
+    if (!collector) return;
+    var adoption = collector.evaluate();
+    state.holdoutAdoption = adoption;
+    setText(els.holdoutDecision, adoption.decision);
+    if (adoption.comparison) {
+      setText(els.holdoutExact, adoption.comparison.candidate.exact + " / " + adoption.comparison.paired.length +
+        "（補正なし " + adoption.comparison.baseline.exact + "）");
+    }
+    if (adoption.decision !== "persistent_active") {
+      els.holdoutActivate.disabled = true;
+      setHoldoutStatus("採用条件を満たしませんでした（" + adoption.reasons.join(", ") + "）。共通の検出器のままにします。", "error");
+      return;
+    }
+    els.holdoutActivate.disabled = false;
+    setHoldoutStatus("採用条件を満たしました。保存して有効化できます。", "ok");
+  }
+
+  function activateProfile() {
+    var collector = state.holdoutCollector;
+    var adoption = state.holdoutAdoption;
+    var store = profileStore();
+    if (!collector || !adoption || !store) return;
+    var evidenced = collector.attachEvidence(state.fullProfile);
+    store.save(evidenced).then(function () {
+      return store.activate(evidenced.profile_id, adoption);
+    }).then(function () {
+      var applied = calibrationApi().toEngineOptions(
+        window.OnkanPitchEngine.getDefaults(), environmentProfileForComparison(), evidenced
+      );
+      detector.applyCalibration(applied.options);
+      els.calibClear.disabled = false;
+      els.holdoutActivate.disabled = true;
+      setHoldoutStatus("保存して有効化しました: " + applied.applied.join(", "), "ok");
+      pushEventLog("timbre profile activated: " + evidenced.profile_id);
+      refreshProfileList();
+    }).catch(function (error) {
+      setHoldoutStatus("有効化できませんでした: " + error.message, "error");
+    });
+  }
+
+  function refreshProfileList() {
+    var store = profileStore();
+    if (!store || !els.profileList) return;
+    store.list().then(function (rows) {
+      els.profileList.innerHTML = "";
+      if (!rows.length) {
+        setText(els.profileStatus, "保存済みプロファイルはありません。");
+        return;
+      }
+      rows.forEach(function (row) {
+        var item = document.createElement("li");
+        item.textContent = row.profile.instrument + " / " + row.profile.timbre +
+          (row.activated ? "（有効）" : "（無効）");
+        var remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "btn btn-ghost";
+        remove.textContent = "削除";
+        remove.addEventListener("click", function () {
+          store.remove(row.profile.profile_id).then(function () {
+            detector.clearCalibration();
+            refreshProfileList();
+          });
+        });
+        item.appendChild(remove);
+        els.profileList.appendChild(item);
+      });
+      setText(els.profileStatus, "有効: " + (store.activeProfileId() || "なし"));
+    });
+  }
+
+  function deactivateProfile() {
+    var store = profileStore();
+    if (!store) return;
+    var activeId = store.activeProfileId();
+    detector.clearCalibration();
+    if (!activeId) {
+      setText(els.profileStatus, "有効なプロファイルはありません。共通の検出器のままです。");
+      return;
+    }
+    store.deactivate(activeId).then(function () {
+      setText(els.profileStatus, "無効化しました。共通の検出器へ戻しました。");
+      refreshProfileList();
+    });
+  }
+
+  function resetProfiles() {
+    var store = profileStore();
+    if (!store) return;
+    detector.clearCalibration();
+    writeSnapshot(FULL_SNAPSHOT_KEY, null);
+    writeSnapshot(HOLDOUT_SNAPSHOT_KEY, null);
+    store.clearAll().then(function () {
+      setText(els.profileStatus, "すべて削除しました。");
+      refreshProfileList();
+    });
+  }
+
   // ---- 保存 ----
 
   function download(filename, content, mime) {
@@ -896,6 +1292,17 @@
     els.quickRecord.addEventListener("click", recordQuickTake);
     els.quickApply.addEventListener("click", applyQuickCalibration);
     els.quickCancel.addEventListener("click", cancelQuickCalibration);
+    els.fullStart.addEventListener("click", function () { startFullCalibration(false); });
+    els.fullResume.addEventListener("click", function () { startFullCalibration(true); });
+    els.fullRecord.addEventListener("click", recordFullTake);
+    els.fullCancel.addEventListener("click", cancelFullCalibration);
+    els.holdoutStart.addEventListener("click", startHoldout);
+    els.holdoutRecord.addEventListener("click", recordHoldoutTake);
+    els.holdoutEvaluate.addEventListener("click", evaluateHoldout);
+    els.holdoutActivate.addEventListener("click", activateProfile);
+    els.profileRefresh.addEventListener("click", refreshProfileList);
+    els.profileDeactivate.addEventListener("click", deactivateProfile);
+    els.profileReset.addEventListener("click", resetProfiles);
 
     els.settingsClose.addEventListener("click", function () {
       els.settings.hidden = true;
@@ -1017,7 +1424,30 @@
       quickStart: q("lab-quick-start"),
       quickRecord: q("lab-quick-record"),
       quickApply: q("lab-quick-apply"),
-      quickCancel: q("lab-quick-cancel")
+      quickCancel: q("lab-quick-cancel"),
+      fullDynamics: q("lab-full-dynamics"),
+      fullStep: q("lab-full-step"),
+      fullProgress: q("lab-full-progress"),
+      fullStatus: q("lab-full-status"),
+      fullStart: q("lab-full-start"),
+      fullResume: q("lab-full-resume"),
+      fullRecord: q("lab-full-record"),
+      fullCancel: q("lab-full-cancel"),
+      holdoutStep: q("lab-holdout-step"),
+      holdoutProgress: q("lab-holdout-progress"),
+      holdoutStatus: q("lab-holdout-status"),
+      holdoutDecision: q("lab-holdout-decision"),
+      holdoutExact: q("lab-holdout-exact"),
+      holdoutMissing: q("lab-holdout-missing"),
+      holdoutStart: q("lab-holdout-start"),
+      holdoutRecord: q("lab-holdout-record"),
+      holdoutEvaluate: q("lab-holdout-evaluate"),
+      holdoutActivate: q("lab-holdout-activate"),
+      profileList: q("lab-profile-list"),
+      profileStatus: q("lab-profile-status"),
+      profileRefresh: q("lab-profile-refresh"),
+      profileDeactivate: q("lab-profile-deactivate"),
+      profileReset: q("lab-profile-reset")
     };
 
     var secure = !!window.isSecureContext;

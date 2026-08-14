@@ -628,3 +628,22 @@ body {
   color: #e6e9ef;
   font-size: 0.85rem;
 }
+
+.lab-profile-list {
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+
+.lab-profile-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: #101216;
+  font-size: 0.78rem;
+}

@@ -1,7 +1,7 @@
 # 音程検出キャリブレーション仕様
 
 最終更新日: 2026-08-12
-状態: 設計確定。14章の実装順 1〜7 実装済み。残るは 8（full calibrationと音色切替）・9（実機）
+状態: 設計確定。14章の実装順 1〜8 実装済み。残るは 9（実機before/afterレポート）で、これは T-609 の実機評価に含まれる
 依存: 録音リプレイ、二段階attack/pitch、実録音baseline
 
 実装状況（14章の番号に対応）:
@@ -15,7 +15,7 @@
 | 5 | quick instrument flow | 2026-08-14 実装。`createQuickInstrumentRun` と `/pitch-lab/` の音色キャリブレーション画面 |
 | 6 | holdout採用判定 | 2026-08-12 実装。`evaluateAdoption` |
 | 7 | IndexedDB保存、選択、削除、version失効 | 2026-08-12 実装。`createProfileStore` / `profileKey` / `createIndexedDbAdapter` / `detectProfileDrift` |
-| 8 | full calibrationと音色切替 | 未実装 |
+| 8 | full calibrationと音色切替 | 2026-08-14 実装。`createFullInstrumentRun` / `createHoldoutCollector` と `/pitch-lab/` の full・holdout・プロファイル管理 |
 | 9 | 実機before/afterレポート | 未実装（T-609） |
 
 実装順 1 の範囲で確定したこと:
@@ -65,6 +65,17 @@
 - **`harmonic_tolerance_scale` をエンジンへ配線した。** これを繋ぐまで timbre profile で実際にエンジンへ届くのは `minimum_observation_delta_ms` だけで、quick flow が何も変えられず「調整しました」という表示が実質的に嘘になっていた。engine option `harmonicToleranceScale` の既定は 1.0 で、profile を当てない限り従来と完全に同じ挙動になる。倍音を探す幅だけを倍率で変え、倍音の位置・音名・受理音域は動かさない。位置を動かすと周波数→MIDI 変換を変えたのと同じになる。
 - 既定 1.0 が no-op であることは、`npm run report:pitch` の出力が変更前とヘッダ 3 行以外バイト一致であることで確認した。合成4条件、二段階KPI、オクターブコーパス、T-607の雑音表がすべて一致している。
 - まだ `pending` なのは `partial_weight_multipliers`、`noise_band_weight`、`vibrato_tracking_cents` の 3 つである。
+
+実装順 8 の範囲で確定したこと:
+
+- full は C4〜E5 の 17 半音を各 2 回、**特徴抽出だけ**に使う（34 take）。採否は別 run の holdout でしか決めない。`finish()` は `needsHoldout: true` / `persistent: false` を返す。
+- **holdout は raw 音声を溜めずに集める。** take が届いた時点で baseline と candidate を両方走らせ、結果だけを残して PCM を捨てる。仕様 11 章が raw 音声の保持を lab の明示録音だけに限っているので、51 件を持ち回る設計にすると必ず破る。この設計なら snapshot を別セッションへ持ち越しても音声は残らない。
+- 中断・再開は PCM を含まない snapshot で行う。sample rate family と強弱が違う snapshot は拒否する。sample rate が変わった収録を継ぎ足すと、倍音位置が bin 単位でずれた特徴が混ざる。
+- holdout の snapshot は profile_id で縛る。別 profile の holdout を継ぎ足すと、比べていない profile を採用してしまう。
+- calibration に使った take ID は holdout として受け付けない。同じ take ID の二重登録も弾く。
+- 永続 active の条件は合計 51 件以上かつ各音 3 件以上。足りないうちは `holdout_not_ready` で必ず却下する。画面は不足している音を優先して出題する。均等に埋めないと各音 3 件の条件がいつまでも埋まらない。
+- 音色を切り替えると profile key が変わり、前の音色の profile は当たらない（`timbre_changed` で generic へ戻る）。`getSettings()` が変わった場合も同様に `input_settings_changed` を返す。これが仕様 4.5 の「再調整を案内する」の実体である。
+- 採用が決まって初めて `attachEvidence` で holdout の take ID を profile へ書き戻し、保存と有効化を行う。
 
 ## 1. 目的
 

@@ -1362,3 +1362,233 @@ test("a built environment profile drives the engine gates it owns", () => {
     assert.ok(key in OnkanPitchEngine.getDefaults(), `${key} is not an engine option`);
   }
 });
+
+// ===========================================================================
+// 実装順 8: full calibration と音色切替
+// ===========================================================================
+
+// 17音 x 2周 + holdout 51件は重いので、一度だけ作って共有する。
+const FULL_PCM = {};
+for (const midi of OnkanPitchCalibration.fullNotes()) {
+  FULL_PCM[midi] = renderCase(PIANO, OnkanPitchEngine.midiToName(midi), RATE);
+}
+
+function playFullRun(overrides) {
+  const run = OnkanPitchCalibration.createFullInstrumentRun(Object.assign({
+    sampleRate: RATE, engine: OnkanPitchEngine
+  }, overrides || {}));
+  while (!run.getState().complete) {
+    const step = run.getState().step;
+    const result = run.pushTake(FULL_PCM[step.midi]);
+    if (!result.ok) throw new Error(`${step.note} rejected: ${result.reasons.join("/")}`);
+  }
+  return run;
+}
+
+function fullContext(overrides) {
+  return Object.assign(quickContext(), { profile_id: "profile-full-1" }, overrides || {});
+}
+
+const FULL_RUN = playFullRun();
+const FULL_RESULT = FULL_RUN.finish(fullContext());
+
+function newCollector(profile) {
+  return OnkanPitchCalibration.createHoldoutCollector({
+    sampleRate: RATE,
+    engine: OnkanPitchEngine,
+    timbreProfile: profile || FULL_RESULT.profile,
+    environmentProfile: null
+  });
+}
+
+function fillHoldout(collector, reps) {
+  for (let rep = 0; rep < (reps === undefined ? 3 : reps); rep += 1) {
+    for (const midi of OnkanPitchCalibration.fullNotes()) {
+      collector.add({ take_id: `h-${rep}-${midi}`, pcm: FULL_PCM[midi], sampleRate: RATE, expectedMidi: midi });
+    }
+  }
+  return collector;
+}
+
+// 51件の holdout 判定は重いので、共有できるものは一度だけ作る。
+const READY_COLLECTOR = fillHoldout(newCollector());
+const READY_ADOPTION = READY_COLLECTOR.evaluate();
+const READY_PROFILE = READY_COLLECTOR.attachEvidence(FULL_RESULT.profile);
+
+test("the full flow records all seventeen semitones twice", () => {
+  const run = OnkanPitchCalibration.createFullInstrumentRun({ sampleRate: RATE, engine: OnkanPitchEngine });
+  assert.strictEqual(run.notes.length, 17);
+  assert.strictEqual(run.steps.length, 34);
+  assert.strictEqual(run.steps[0].note, "C4");
+  assert.strictEqual(run.steps[16].note, "E5");
+  // quick と同じ理由で pass ごとに回す。同じ音を続けて弾かせない。
+  assert.strictEqual(run.steps[17].note, "C4");
+  assert.strictEqual(run.steps[17].pass, 2);
+});
+
+test("an interrupted full run resumes on the same note without keeping any audio", () => {
+  const run = OnkanPitchCalibration.createFullInstrumentRun({ sampleRate: RATE, engine: OnkanPitchEngine });
+  for (let i = 0; i < 5; i += 1) run.pushTake(FULL_PCM[run.getState().step.midi]);
+  const expectedNote = run.getState().step.note;
+  const snapshot = run.toSnapshot();
+
+  assert.strictEqual(JSON.stringify(snapshot).includes("pcm"), false, "a snapshot must not carry audio");
+  assert.strictEqual(snapshot.takes.length, 5);
+
+  const resumed = OnkanPitchCalibration.createFullInstrumentRun({ sampleRate: RATE, engine: OnkanPitchEngine });
+  resumed.restore(JSON.parse(JSON.stringify(snapshot)));
+  assert.strictEqual(resumed.getState().step.note, expectedNote);
+  assert.strictEqual(resumed.getState().index, 5);
+});
+
+test("a snapshot from a different sample rate or dynamics is refused", () => {
+  const run = OnkanPitchCalibration.createFullInstrumentRun({ sampleRate: RATE, engine: OnkanPitchEngine });
+  run.pushTake(FULL_PCM[60]);
+  const snapshot = run.toSnapshot();
+
+  const otherRate = OnkanPitchCalibration.createFullInstrumentRun({ sampleRate: 44100, engine: OnkanPitchEngine });
+  assert.throws(() => otherRate.restore(snapshot), /sample_rate_family mismatch/);
+
+  const otherDynamics = OnkanPitchCalibration.createFullInstrumentRun({
+    sampleRate: RATE, engine: OnkanPitchEngine, dynamics: "ff"
+  });
+  assert.throws(() => otherDynamics.restore(snapshot), /dynamics mismatch/);
+});
+
+test("a finished full run is a candidate, never persistently active on its own", () => {
+  assert.strictEqual(FULL_RESULT.ok, true, FULL_RESULT.reason);
+  assert.strictEqual(FULL_RESULT.persistent, false);
+  assert.strictEqual(FULL_RESULT.needsHoldout, true);
+  assert.strictEqual(FULL_RESULT.profile.validation_evidence.calibration_take_ids.length, 34);
+  assert.strictEqual(FULL_RESULT.profile.validation_evidence.holdout_take_ids.length, 0);
+
+  const validation = OnkanPitchCalibration.validateTimbreProfile(FULL_RESULT.profile, {
+    engineVersion: ENGINE_VERSION
+  });
+  assert.strictEqual(validation.valid, true, errorsOf(validation));
+});
+
+test("a calibration take can never be reused as a holdout take", () => {
+  const collector = newCollector();
+  const reused = FULL_RESULT.profile.validation_evidence.calibration_take_ids[0];
+  const result = collector.add({ take_id: reused, pcm: FULL_PCM[60], sampleRate: RATE, expectedMidi: 60 });
+  assert.strictEqual(result.ok, false);
+  assert.strictEqual(result.reason, "take_used_for_calibration");
+  assert.strictEqual(collector.getCoverage().total, 0);
+
+  collector.add({ take_id: "h-1", pcm: FULL_PCM[60], sampleRate: RATE, expectedMidi: 60 });
+  const duplicate = collector.add({ take_id: "h-1", pcm: FULL_PCM[60], sampleRate: RATE, expectedMidi: 60 });
+  assert.strictEqual(duplicate.reason, "duplicate_take_id");
+  assert.strictEqual(collector.getCoverage().total, 1);
+});
+
+test("persistent activation waits for 51 takes with three per note", () => {
+  const thin = fillHoldout(newCollector(), 2);
+  const coverage = thin.getCoverage();
+  assert.strictEqual(coverage.total, 34);
+  assert.strictEqual(coverage.minPerNote, 2);
+  assert.strictEqual(coverage.ready, false);
+  assert.strictEqual(coverage.missing.length, 17);
+
+  const adoption = thin.evaluate();
+  assert.deepStrictEqual(adoption.reasons, ["holdout_not_ready"]);
+  assert.strictEqual(adoption.persistent, false);
+});
+
+test("a complete holdout adopts the profile and the store accepts it", async () => {
+  const coverage = READY_COLLECTOR.getCoverage();
+  assert.strictEqual(coverage.total, 51);
+  assert.strictEqual(coverage.ready, true);
+  assert.strictEqual(READY_ADOPTION.decision, "persistent_active", READY_ADOPTION.reasons.join(", "));
+  assert.strictEqual(READY_ADOPTION.persistent, true);
+
+  // 採用が決まって初めて holdout の証拠を profile へ書き戻す。
+  assert.strictEqual(READY_PROFILE.validation_evidence.holdout_take_ids.length, 51);
+  const validation = OnkanPitchCalibration.validateTimbreProfile(READY_PROFILE, { engineVersion: ENGINE_VERSION });
+  assert.strictEqual(validation.valid, true, errorsOf(validation));
+
+  const store = newStore();
+  await store.save(READY_PROFILE);
+  await store.activate(READY_PROFILE.profile_id, READY_ADOPTION);
+  assert.strictEqual(store.activeProfileId(), READY_PROFILE.profile_id);
+  assert.strictEqual((await store.select(liveContext())).status, "active");
+});
+
+test("holdout progress survives a session without carrying any audio", () => {
+  const snapshot = READY_COLLECTOR.toSnapshot();
+  assert.strictEqual(JSON.stringify(snapshot).includes("pcm"), false, "a snapshot must not carry audio");
+
+  const resumed = newCollector();
+  resumed.restore(JSON.parse(JSON.stringify(snapshot)));
+  assert.strictEqual(resumed.getCoverage().total, 51);
+  assert.strictEqual(resumed.evaluate().decision, "persistent_active");
+});
+
+test("holdout collected for one profile cannot be spent on another", () => {
+  const otherProfile = JSON.parse(JSON.stringify(FULL_RESULT.profile));
+  otherProfile.profile_id = "profile-full-2";
+  otherProfile.timbre = "strings_1";
+  const other = newCollector(otherProfile);
+  assert.throws(() => other.restore(READY_COLLECTOR.toSnapshot()), /another profile/);
+});
+
+test("switching timbre produces a different profile and never reuses the old one", async () => {
+  const strings = JSON.parse(JSON.stringify(READY_PROFILE));
+  strings.profile_id = "profile-full-strings";
+  strings.timbre = "strings_1";
+
+  assert.notStrictEqual(
+    OnkanPitchCalibration.profileKey(READY_PROFILE),
+    OnkanPitchCalibration.profileKey(strings)
+  );
+
+  const store = newStore();
+  await store.save(READY_PROFILE);
+  await store.save(strings);
+  await store.activate(READY_PROFILE.profile_id, READY_ADOPTION);
+
+  // piano を有効にしたまま音色を strings へ切り替えても、piano profile を当てない。
+  const switched = await store.select(liveContext({ timbre: "strings_1" }));
+  assert.strictEqual(switched.status, "generic");
+  assert.strictEqual(switched.reason, "timbre_changed");
+});
+
+test("changing the device audio settings asks for recalibration instead of applying the profile", async () => {
+  const store = newStore();
+  await store.save(READY_PROFILE);
+  await store.activate(READY_PROFILE.profile_id, READY_ADOPTION);
+  assert.strictEqual((await store.select(liveContext())).status, "active");
+
+  // getSettings() が変わった状況。自動で別 profile へ逃げず、generic へ戻して理由を返す。
+  const changed = await store.select(liveContext({
+    input_settings: {
+      sample_rate: RATE, channel_count: 1,
+      echo_cancellation: false, noise_suppression: true, auto_gain_control: false
+    }
+  }));
+  assert.strictEqual(changed.status, "generic");
+  assert.strictEqual(changed.reason, "input_settings_changed");
+});
+
+test("the same PCM and environment can be compared with the timbre profile off and on", () => {
+  // 仕様 13 章の統合条件。timbre だけを独立変数にできることを直接確かめる。
+  const takes = OnkanPitchCalibration.fullNotes().slice(0, 6).map((midi) => ({
+    take_id: `ab-${midi}`, pcm: FULL_PCM[midi], sampleRate: RATE, expectedMidi: midi
+  }));
+  const off = OnkanPitchCalibration.comparePairedTakes({
+    takes, environmentProfile: environmentProfile(), timbreProfile: null, engine: OnkanPitchEngine
+  });
+  const on = OnkanPitchCalibration.comparePairedTakes({
+    takes, environmentProfile: environmentProfile(), timbreProfile: FULL_RESULT.profile, engine: OnkanPitchEngine
+  });
+  // profile を外したときの candidate は baseline と一致しなければならない。
+  assert.deepStrictEqual(
+    off.paired.map((row) => row.candidate.outcome),
+    off.paired.map((row) => row.baseline.outcome)
+  );
+  // timbre を入れ替えても baseline は動かない。動くなら独立変数になっていない。
+  assert.deepStrictEqual(
+    on.paired.map((row) => row.baseline.outcome),
+    off.paired.map((row) => row.baseline.outcome)
+  );
+});

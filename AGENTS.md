@@ -41,7 +41,9 @@
 - `npm run dev:https` は `ONKAN_ENABLE_PITCH_LAB` を既定で有効にし、lab URLを表示する。`npm start` では明示的にフラグを立てない限りlabは404になる。
 - クリッピング中は新規 `noteon`、音変更、`retrigger`、回答イベントを発火しない。エンジンは `strongNote` と retrigger をクリッピングで遮断し、frameの `rejectReason` を `clipped` にする。`detector.js` の `isAnswerable` がクリッピングと受理音域外を `onDetection` 経路から外し、`app.js` の回答入口でも再確認する。画面表示は従来どおり「入力大」を出す。
 - 現行の起動時750ms校正はノイズフロアだけを対象とし、楽器音色、倍音構造、attack/decay、非調和性、ビブラートを学習する本来のキャリブレーションではない。本来のキャリブレーションは固定アルゴリズムと録音リプレイの改善後にT-608で実装する。
-- `pitch-calibration.js`（`OnkanPitchCalibration`）はキャリブレーションの schema・validator・特徴集計・offline比較・採用判定・保存庫・環境測定と音色収録の進行で、`docs/PITCH_CALIBRATION_SPEC.md` 14章の実装順1〜7にあたる。DOMもAudioContextも知らず、ストレージは注入で受け取る。残るのは実装順8（full calibrationと音色切替）。
+- `pitch-calibration.js`（`OnkanPitchCalibration`）はキャリブレーションの schema・validator・特徴集計・offline比較・採用判定・保存庫・環境測定・音色収録（quick/full）・holdout蓄積で、`docs/PITCH_CALIBRATION_SPEC.md` 14章の実装順1〜8にあたる。DOMもAudioContextも知らず、ストレージは注入で受け取る。残るのは実装順9（実機before/after）で、これはT-609の実機評価に含まれる。
+- **holdoutはraw音声を溜めずに集める。** takeが届いた時点でbaselineとcandidateを両方走らせ、結果だけを残してPCMを捨てる。仕様11章がraw音声の保持をlabの明示録音だけに限っているので、51件を持ち回る設計にすると必ず破る。full収録の中断・再開もholdoutの持ち越しも、PCMを含まないsnapshotで行う。
+- full収録は17半音×2周を**特徴抽出だけ**に使い、採否は別runのholdout（合計51件以上かつ各音3件以上）でしか決めない。calibrationに使ったtake IDはholdoutとして受け付けない。snapshotはsample rate family・強弱・profile_idで縛る。sample rateが変わった収録を継ぎ足すと倍音位置がbin単位でずれた特徴が混ざり、別profileのholdoutを継ぎ足すと比べていないprofileを採用してしまう。
 - quick 音色キャリブレーションは C4〜C5 の8音を2周（pass ごとに8音を回す。同じ音を続けて弾かせると2回目が1回目の減衰を拾って `overlapping_notes` で落ちる）。1周目を特徴抽出、2周目を安全確認に使い、同じ take を兼用しない。兼用すると学習に使った音で学習結果を検証することになり必ず良く見える。結果は `session_provisional` にとどまり、保存庫の `activate` も受け付けない。
 - timbre profile が動かしてよい候補採点パラメータは `harmonicToleranceScale`（既定1.0）だけである。倍音を探す幅の倍率で、既定では従来と完全に同じ挙動になる。倍音の位置・音名・受理音域は動かさない。位置を動かすと周波数→MIDI変換を変えたのと同じになる。`partial_weight_multipliers` / `noise_band_weight` / `vibrato_tracking_cents` はまだ `pending` で、`toEngineOptions` が明示的に返す。
 - 環境キャリブレーションの画面は開発専用 lab（`/pitch-lab/`）にだけある。3秒の静音 + 2秒の室内音 = 5秒で測り、noise floor・帯域別noise・false attack候補・有効な静音を表示する。`pitch-calibration.js` は lab の allowlist に入れてあるので production では404のままで、通常画面はまだ読み込まない。通常画面へ入れるのは実機で確認できるT-609以降にする。

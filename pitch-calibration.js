@@ -1077,7 +1077,15 @@
    *
    * 期待音は検出器へ渡さない。突き合わせは PCM を流し終えたあとにしか行わない。
    */
-  function comparePairedTakes(input) {
+  /**
+   * baseline と candidate を 1 take ずつ比べる器。
+   *
+   * PCM を溜めずに済むよう、比較器と収集器で同じ実装を共有する。
+   * holdout は別 run や以後の練習から集めるので、raw 音声を持ち回ると
+   * 仕様 11 章の「raw 音声を profile へ埋め込まない」を破りやすくなる。
+   * ここで即座に判定して結果だけを残せば、音声を捨てられる。
+   */
+  function createPairedComparator(input) {
     var engine = requireEngine(input.engine);
     var defaults = engine.getDefaults();
     var baselineOptions = toEngineOptions(defaults, input.environmentProfile, null).options;
@@ -1117,17 +1125,30 @@
       };
     }
 
+    return {
+      compareOne: function (take) {
+        var rate = take.sampleRate || input.sampleRate;
+        return {
+          take_id: take.take_id,
+          expected_midi: take.expectedMidi,
+          baseline: classify(runOne(take.pcm, rate, baselineOptions), take.expectedMidi),
+          candidate: classify(runOne(take.pcm, rate, candidateOptions), take.expectedMidi)
+        };
+      }
+    };
+  }
+
+  /**
+   * 同じ PCM と同じ environment profile を baseline と candidate へ流し、
+   * timbre profile だけを独立変数にする。仕様 9 章。
+   *
+   * 期待音は検出器へ渡さない。突き合わせは PCM を流し終えたあとにしか行わない。
+   */
+  function comparePairedTakes(input) {
+    var comparator = createPairedComparator(input);
     var paired = [];
     for (var i = 0; i < input.takes.length; i += 1) {
-      var take = input.takes[i];
-      var baseline = classify(runOne(take.pcm, take.sampleRate, baselineOptions), take.expectedMidi);
-      var candidate = classify(runOne(take.pcm, take.sampleRate, candidateOptions), take.expectedMidi);
-      paired.push({
-        take_id: take.take_id,
-        expected_midi: take.expectedMidi,
-        baseline: baseline,
-        candidate: candidate
-      });
+      paired.push(comparator.compareOne(input.takes[i]));
     }
     return {
       paired: paired,
@@ -1610,6 +1631,311 @@
   }
 
   // ===========================================================================
+  // 実装順 8: full calibration と音色切替
+  // ===========================================================================
+  //
+  // 仕様 4.4。C4〜E5 の 17 半音を各 2 回、特徴抽出用に収録する。
+  // 採否を決める holdout は「別 run または以後の練習」から各音 3 件以上、合計 51 件以上を集める。
+  // holdout が揃うまで永続 active にしない。
+  //
+  // holdout は raw 音声を溜めずに集める。仕様 11 章が raw 音声の保持を lab の明示録音だけに
+  // 限っているので、take が届いた時点で baseline と candidate を両方走らせ、結果だけを残す。
+  // こうすると別セッションへ持ち越しても音声を持ち回らずに済む。
+
+  var FULL_MIN_MIDI = 60;
+  var FULL_MAX_MIDI = 76;
+  var FULL_TAKES_PER_NOTE = 2;
+  var PERSISTENT_MIN_HOLDOUT_TOTAL = 51;
+  var PERSISTENT_MIN_HOLDOUT_PER_NOTE = 3;
+
+  function fullNotes() {
+    var notes = [];
+    for (var midi = FULL_MIN_MIDI; midi <= FULL_MAX_MIDI; midi += 1) notes.push(midi);
+    return notes;
+  }
+
+  /**
+   * full の特徴抽出 run。17 音 × 2 周。
+   *
+   * quick と同じく pass ごとにまとめて回す。同じ音を続けて弾かせると
+   * 2 回目が 1 回目の減衰を拾う。
+   *
+   * 途中中断から再開できるよう、状態は PCM を含まない snapshot で出し入れする。
+   * 特徴抽出が終わった take は測定値しか要らないので、音声を保持する理由がない。
+   */
+  function createFullInstrumentRun(options) {
+    options = options || {};
+    var engine = requireEngine(options.engine);
+    var sampleRate = options.sampleRate;
+    if (!sampleRateFamily(sampleRate)) throw new Error("sampleRate must be a positive integer");
+    var dynamics = options.dynamics || "mf";
+
+    var steps = [];
+    for (var pass = 1; pass <= FULL_TAKES_PER_NOTE; pass += 1) {
+      var notes = fullNotes();
+      for (var n = 0; n < notes.length; n += 1) {
+        steps.push({
+          index: steps.length,
+          midi: notes[n],
+          note: midiToName(notes[n]),
+          pass: pass,
+          role: "feature",
+          take_id: "full-" + dynamics + "-p" + pass + "-" + notes[n]
+        });
+      }
+    }
+
+    var index = 0;
+    var takes = [];
+
+    function getState() {
+      return {
+        index: index,
+        total: steps.length,
+        complete: index >= steps.length,
+        step: index < steps.length ? steps[index] : null,
+        dynamics: dynamics,
+        takeCount: takes.length
+      };
+    }
+
+    function pushTake(pcm) {
+      if (index >= steps.length) return { ok: false, reasons: ["run_complete"], advanced: false, step: null };
+      var step = steps[index];
+      var analysed = analyseTake({
+        pcm: pcm, sampleRate: sampleRate, expectedMidi: step.midi, engine: engine
+      });
+      if (!analysed.ok) {
+        return { ok: false, reasons: analysed.reasons, advanced: false, step: step, features: analysed.features };
+      }
+      takes.push({ take_id: step.take_id, midi: step.midi, analysed: analysed });
+      index += 1;
+      return { ok: true, reasons: [], advanced: true, step: step, features: analysed.features };
+    }
+
+    /** 中断・再開用。PCM は入れない。 */
+    function toSnapshot() {
+      return {
+        schema_version: SCHEMA_VERSION,
+        sample_rate_family: sampleRateFamily(sampleRate),
+        dynamics: dynamics,
+        index: index,
+        takes: takes.map(function (take) {
+          return { take_id: take.take_id, midi: take.midi, features: take.analysed.features };
+        })
+      };
+    }
+
+    function restore(snapshot) {
+      if (!isPlainObject(snapshot)) throw new Error("snapshot is required");
+      if (snapshot.schema_version !== SCHEMA_VERSION) throw new Error("snapshot schema mismatch");
+      if (snapshot.sample_rate_family !== sampleRateFamily(sampleRate)) {
+        // sample rate が変わった収録を継ぎ足すと、倍音位置が bin 単位でずれた特徴が混ざる。
+        throw new Error("snapshot sample_rate_family mismatch");
+      }
+      if (snapshot.dynamics !== dynamics) throw new Error("snapshot dynamics mismatch");
+      index = Math.min(steps.length, Math.max(0, snapshot.index | 0));
+      takes = (snapshot.takes || []).map(function (take) {
+        return { take_id: take.take_id, midi: take.midi, analysed: { ok: true, reasons: [], features: take.features } };
+      });
+      return getState();
+    }
+
+    /** candidate profile を作る。採否はここでは決めない。holdout が要る。 */
+    function finish(context) {
+      context = context || {};
+      if (index < steps.length) {
+        return { ok: false, reason: "run_incomplete", profile: null };
+      }
+      var summary = summariseTakes(takes.map(function (take) { return take.analysed; }));
+      if (!summary || !summary.take_count) return { ok: false, reason: "no_usable_takes", profile: null };
+
+      var profile = {
+        schema_version: SCHEMA_VERSION,
+        profile_id: context.profile_id || ("profile-full-" + dynamics + "-" + (context.session_id || "session")),
+        engine_version: context.engine_version || "unknown",
+        created_at: context.created_at || new Date(0).toISOString(),
+        kind: "instrument_timbre",
+        instrument: context.instrument || "unknown_instrument",
+        timbre: context.timbre || "unknown_timbre",
+        input_compatibility: {
+          input_device_fingerprint: context.input_device_fingerprint,
+          sample_rate_family: sampleRateFamily(sampleRate),
+          channel_count: context.input_settings ? context.input_settings.channel_count : 1,
+          echo_cancellation: context.input_settings ? context.input_settings.echo_cancellation : false,
+          noise_suppression: context.input_settings ? context.input_settings.noise_suppression : false,
+          auto_gain_control: context.input_settings ? context.input_settings.auto_gain_control : false
+        },
+        features: summary.features,
+        timbre_adjustments: deriveTimbreAdjustments(summary),
+        validation_evidence: {
+          calibration_take_ids: takes.map(function (take) { return take.take_id; }),
+          holdout_take_ids: [],
+          baseline_report_id: context.baseline_report_id || null,
+          candidate_report_id: context.candidate_report_id || null
+        }
+      };
+      var validation = validateTimbreProfile(profile, { engineVersion: context.engine_version });
+      if (!validation.valid) {
+        return { ok: false, reason: "invalid_profile", errors: validation.errors, profile: profile };
+      }
+      return {
+        ok: true,
+        reason: null,
+        profile: profile,
+        summary: summary,
+        // holdout がまだ無いので永続 active にはできない。
+        persistent: false,
+        needsHoldout: true
+      };
+    }
+
+    return {
+      notes: fullNotes(),
+      steps: steps.slice(),
+      dynamics: dynamics,
+      getState: getState,
+      pushTake: pushTake,
+      finish: finish,
+      toSnapshot: toSnapshot,
+      restore: restore
+    };
+  }
+
+  /**
+   * holdout の蓄積器。仕様 4.4 / 9 章。
+   *
+   * take が届くたびに baseline と candidate をその場で走らせ、結果だけを残して PCM を捨てる。
+   * calibration に使った take と同じ ID は受け付けない。兼用すると必ず良く見える。
+   */
+  function createHoldoutCollector(options) {
+    options = options || {};
+    var engine = requireEngine(options.engine);
+    var timbreProfile = options.timbreProfile;
+    if (!isPlainObject(timbreProfile)) throw new Error("timbreProfile is required");
+    var calibrationIds = ((timbreProfile.validation_evidence || {}).calibration_take_ids || []).slice();
+    var comparator = createPairedComparator({
+      engine: engine,
+      sampleRate: options.sampleRate,
+      environmentProfile: options.environmentProfile || null,
+      timbreProfile: timbreProfile
+    });
+
+    var paired = [];
+    var seen = {};
+
+    function add(take) {
+      if (!take || !isNonEmptyString(take.take_id)) throw new Error("take_id is required");
+      if (calibrationIds.indexOf(take.take_id) >= 0) {
+        return { ok: false, reason: "take_used_for_calibration" };
+      }
+      if (Object.prototype.hasOwnProperty.call(seen, take.take_id)) {
+        return { ok: false, reason: "duplicate_take_id" };
+      }
+      seen[take.take_id] = true;
+      var row = comparator.compareOne(take);
+      paired.push(row);
+      return { ok: true, row: row };
+    }
+
+    function getCoverage() {
+      var perNote = {};
+      for (var i = 0; i < paired.length; i += 1) {
+        var key = String(paired[i].expected_midi);
+        perNote[key] = (perNote[key] || 0) + 1;
+      }
+      var notes = fullNotes();
+      var missing = [];
+      var minPerNote = Infinity;
+      for (var n = 0; n < notes.length; n += 1) {
+        var count = perNote[String(notes[n])] || 0;
+        if (count < minPerNote) minPerNote = count;
+        if (count < PERSISTENT_MIN_HOLDOUT_PER_NOTE) {
+          missing.push({ midi: notes[n], note: midiToName(notes[n]), have: count, need: PERSISTENT_MIN_HOLDOUT_PER_NOTE });
+        }
+      }
+      return {
+        total: paired.length,
+        perNote: perNote,
+        minPerNote: minPerNote === Infinity ? 0 : minPerNote,
+        missing: missing,
+        needTotal: PERSISTENT_MIN_HOLDOUT_TOTAL,
+        needPerNote: PERSISTENT_MIN_HOLDOUT_PER_NOTE,
+        ready: paired.length >= PERSISTENT_MIN_HOLDOUT_TOTAL && missing.length === 0
+      };
+    }
+
+    function getComparison() {
+      return {
+        paired: paired.slice(),
+        baseline: summarisePaired(paired, "baseline"),
+        candidate: summarisePaired(paired, "candidate")
+      };
+    }
+
+    function evaluate() {
+      var coverage = getCoverage();
+      if (!coverage.ready) {
+        return {
+          decision: "rejected",
+          persistent: false,
+          reasons: ["holdout_not_ready"],
+          coverage: coverage
+        };
+      }
+      var comparison = getComparison();
+      var adoption = evaluateAdoption({
+        comparison: comparison,
+        mode: "persistent",
+        calibrationTakeIds: calibrationIds,
+        holdoutTakeIds: paired.map(function (row) { return row.take_id; })
+      });
+      adoption.coverage = coverage;
+      adoption.comparison = comparison;
+      return adoption;
+    }
+
+    /** 別セッションへ持ち越すための状態。raw 音声は入らない。 */
+    function toSnapshot() {
+      return {
+        schema_version: SCHEMA_VERSION,
+        profile_id: timbreProfile.profile_id,
+        paired: paired.slice()
+      };
+    }
+
+    function restore(snapshot) {
+      if (!isPlainObject(snapshot)) throw new Error("snapshot is required");
+      if (snapshot.schema_version !== SCHEMA_VERSION) throw new Error("snapshot schema mismatch");
+      if (snapshot.profile_id !== timbreProfile.profile_id) {
+        // 別 profile の holdout を継ぎ足すと、比べていない profile を採用してしまう。
+        throw new Error("snapshot belongs to another profile");
+      }
+      paired = (snapshot.paired || []).slice();
+      seen = {};
+      for (var i = 0; i < paired.length; i += 1) seen[paired[i].take_id] = true;
+      return getCoverage();
+    }
+
+    /** 採用が決まった profile へ holdout の証拠を書き戻す。 */
+    function attachEvidence(profile) {
+      var copy = JSON.parse(JSON.stringify(profile));
+      copy.validation_evidence.holdout_take_ids = paired.map(function (row) { return row.take_id; });
+      return copy;
+    }
+
+    return {
+      add: add,
+      getCoverage: getCoverage,
+      getComparison: getComparison,
+      evaluate: evaluate,
+      attachEvidence: attachEvidence,
+      toSnapshot: toSnapshot,
+      restore: restore
+    };
+  }
+
+  // ===========================================================================
   // 実装順 7: 保存、選択、削除、version 失効
   // ===========================================================================
   //
@@ -1972,6 +2298,10 @@
     // 実装順 5: quick instrument flow
     QUICK_NOTES: QUICK_NOTES,
     createQuickInstrumentRun: createQuickInstrumentRun,
+    // 実装順 8: full calibration と音色切替
+    fullNotes: fullNotes,
+    createFullInstrumentRun: createFullInstrumentRun,
+    createHoldoutCollector: createHoldoutCollector,
     // 実装順 6: holdout 採用判定
     evaluateAdoption: evaluateAdoption,
     // 実装順 7: 保存、選択、削除、version 失効
