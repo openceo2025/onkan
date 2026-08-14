@@ -600,3 +600,31 @@ body {
   margin: 0;
   font-variant-numeric: tabular-nums;
 }
+
+.lab-quick-heading {
+  margin: 22px 0 8px;
+  padding-top: 16px;
+  border-top: 1px solid #2c313a;
+  font-size: 1rem;
+  letter-spacing: 0.04em;
+}
+
+.lab-quick-field {
+  display: block;
+  margin: 0 0 8px;
+  font-size: 0.78rem;
+  color: #98a1af;
+}
+
+.lab-quick-field input,
+.lab-quick-field select {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid #333944;
+  background: #101216;
+  color: #e6e9ef;
+  font-size: 0.85rem;
+}

@@ -162,6 +162,46 @@
         <button id="lab-calib-clear" class="btn btn-ghost" type="button" disabled>環境補正を外す</button>
         <button id="lab-calib-close" class="btn btn-ghost" type="button">閉じる</button>
       </div>
+
+      <h2 class="lab-quick-heading">音色キャリブレーション（quick）</h2>
+      <p class="lab-calib-intro">
+        C4からC5までの8音を2周、単音で弾いてください。ペダルは使わないでください。
+        1周目で音色の特徴を測り、2周目を安全確認に使います。
+      </p>
+      <p class="lab-calib-intro">
+        8件では精度を統計的に主張できないので、この結果は<strong>今のセッションだけ</strong>の暫定適用になります。
+        永続化はしません。
+      </p>
+      <label class="lab-quick-field">音色名
+        <input id="lab-quick-timbre" type="text" placeholder="piano_1">
+      </label>
+      <label class="lab-quick-field">楽器の種類
+        <select id="lab-quick-instrument">
+          <option value="electronic_piano">電子ピアノ</option>
+          <option value="acoustic_piano">アコースティックピアノ</option>
+          <option value="strings">Strings</option>
+          <option value="harp">Harp</option>
+          <option value="organ">Organ</option>
+          <option value="voice">Voice</option>
+          <option value="other">その他</option>
+        </select>
+      </label>
+      <div class="lab-calib-phase">
+        <strong id="lab-quick-step">未実行</strong>
+        <span id="lab-quick-progress">-</span>
+      </div>
+      <p id="lab-quick-status" class="lab-calib-status" role="status">環境キャリブレーションを先に実行してください。</p>
+      <dl class="lab-calib-results">
+        <div><dt>採用判定</dt><dd id="lab-quick-decision">-</dd></div>
+        <div><dt>倍音許容幅</dt><dd id="lab-quick-tolerance">-</dd></div>
+        <div><dt>安全確認 exact</dt><dd id="lab-quick-safety">-</dd></div>
+      </dl>
+      <div class="lab-settings-actions">
+        <button id="lab-quick-start" class="btn btn-primary" type="button">音色収録を開始</button>
+        <button id="lab-quick-record" class="btn" type="button" disabled>この音を録る</button>
+        <button id="lab-quick-apply" class="btn" type="button" disabled>このセッションで試す</button>
+        <button id="lab-quick-cancel" class="btn btn-ghost" type="button" disabled>やめる</button>
+      </div>
     </aside>
 
   </div>

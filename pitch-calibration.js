@@ -484,7 +484,11 @@
         options.retriggerMinMs = boundedMs;
         applied.push("minimum_observation_delta_ms");
       }
-      if (timbre.harmonic_tolerance_scale !== undefined) pending.push("harmonic_tolerance_scale");
+      if (isFiniteNumber(timbre.harmonic_tolerance_scale)) {
+        options.harmonicToleranceScale = clamp(timbre.harmonic_tolerance_scale,
+          TIMBRE_RANGES.harmonic_tolerance_scale.min, TIMBRE_RANGES.harmonic_tolerance_scale.max);
+        applied.push("harmonic_tolerance_scale");
+      }
       if (timbre.partial_weight_multipliers !== undefined) pending.push("partial_weight_multipliers");
       if (timbre.vibrato_tracking_cents !== undefined) pending.push("vibrato_tracking_cents");
     }
@@ -522,6 +526,13 @@
 
   function midiToFrequency(midi) {
     return 440 * Math.pow(2, (midi - 69) / 12);
+  }
+
+  var CALIBRATION_NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+
+  // 画面表示用。判定には使わないので、エンジンの実装を参照せず自前で持つ。
+  function midiToName(midi) {
+    return CALIBRATION_NOTE_NAMES[((midi % 12) + 12) % 12] + (Math.floor(midi / 12) - 1);
   }
 
   function sortedCopy(values) {
@@ -1428,6 +1439,177 @@
   }
 
   // ===========================================================================
+  // 実装順 5: quick instrument flow
+  // ===========================================================================
+  //
+  // 仕様 4.3。C4 から C5 までの 8 音を各 2 回。
+  // 1 回目を特徴抽出、2 回目を安全確認に使い、同じ take を兼用しない。
+  // 兼用すると、学習に使った音で学習結果を検証することになり、必ず良く見える。
+  //
+  // 8 件では 99% 台の精度を推定できないので、quick profile は現在セッション限定の
+  // provisional にとどめる。永続 active にできるのは full holdout を通したときだけである。
+
+  var QUICK_NOTES = [60, 62, 64, 65, 67, 69, 71, 72]; // C4 D4 E4 F4 G4 A4 B4 C5
+
+  // pass ごとにまとめて 8 音を回す。同じ音を 2 回続けて弾かせると、
+  // 2 回目の take が 1 回目の減衰を拾い、overlapping_notes で落ちやすくなる。
+  var QUICK_PASSES = [
+    { role: "feature", label: "1周目：音色の特徴を測ります" },
+    { role: "safety", label: "2周目：安全確認に使います" }
+  ];
+
+  function createQuickInstrumentRun(options) {
+    options = options || {};
+    var engine = requireEngine(options.engine);
+    var sampleRate = options.sampleRate;
+    if (!sampleRateFamily(sampleRate)) throw new Error("sampleRate must be a positive integer");
+    var environmentProfile = options.environmentProfile || null;
+
+    var steps = [];
+    for (var p = 0; p < QUICK_PASSES.length; p += 1) {
+      for (var n = 0; n < QUICK_NOTES.length; n += 1) {
+        steps.push({
+          index: steps.length,
+          midi: QUICK_NOTES[n],
+          note: midiToName(QUICK_NOTES[n]),
+          role: QUICK_PASSES[p].role,
+          pass: p + 1,
+          passLabel: QUICK_PASSES[p].label,
+          take_id: QUICK_PASSES[p].role + "-" + QUICK_NOTES[n]
+        });
+      }
+    }
+
+    var index = 0;
+    var featureTakes = [];
+    var featureIds = [];
+    var safetyTakes = [];
+
+    function getState() {
+      return {
+        index: index,
+        total: steps.length,
+        complete: index >= steps.length,
+        step: index < steps.length ? steps[index] : null,
+        featureCount: featureTakes.length,
+        safetyCount: safetyTakes.length
+      };
+    }
+
+    /**
+     * 1 take 分の PCM を渡す。品質を満たさない take は採用せず、同じ音で再試行させる。
+     * 期待音は品質判定と倍音位置の測定にだけ使う。検出器へは渡さない。
+     */
+    function pushTake(pcm) {
+      if (index >= steps.length) return { ok: false, reasons: ["run_complete"], advanced: false, step: null };
+      var step = steps[index];
+      var analysed = analyseTake({
+        pcm: pcm, sampleRate: sampleRate, expectedMidi: step.midi, engine: engine
+      });
+      if (!analysed.ok) {
+        return { ok: false, reasons: analysed.reasons, advanced: false, step: step, features: analysed.features };
+      }
+      if (step.role === "feature") {
+        featureTakes.push(analysed);
+        featureIds.push(step.take_id);
+      } else {
+        // 安全確認は検出をやり直して比べるので、PCM をそのまま持っておく。
+        safetyTakes.push({
+          take_id: step.take_id,
+          pcm: pcm,
+          sampleRate: sampleRate,
+          expectedMidi: step.midi
+        });
+      }
+      index += 1;
+      return { ok: true, reasons: [], advanced: true, step: step, features: analysed.features };
+    }
+
+    function reset() {
+      index = 0;
+      featureTakes = [];
+      featureIds = [];
+      safetyTakes = [];
+    }
+
+    /**
+     * 収録を締める。candidate profile を作り、安全確認 take だけで採否を出す。
+     * 返す adoption.persistent は quick では必ず false になる。
+     */
+    function finish(context) {
+      context = context || {};
+      if (index < steps.length) {
+        return { ok: false, reason: "run_incomplete", profile: null, adoption: null };
+      }
+      var summary = summariseTakes(featureTakes);
+      if (!summary || !summary.take_count) {
+        return { ok: false, reason: "no_usable_takes", profile: null, adoption: null };
+      }
+      var adjustments = deriveTimbreAdjustments(summary);
+      var profile = {
+        schema_version: SCHEMA_VERSION,
+        profile_id: context.profile_id || ("profile-quick-" + (context.session_id || "session")),
+        engine_version: context.engine_version || "unknown",
+        created_at: context.created_at || new Date(0).toISOString(),
+        kind: "instrument_timbre",
+        instrument: context.instrument || "unknown_instrument",
+        timbre: context.timbre || "unknown_timbre",
+        input_compatibility: {
+          input_device_fingerprint: context.input_device_fingerprint,
+          sample_rate_family: sampleRateFamily(sampleRate),
+          channel_count: context.input_settings ? context.input_settings.channel_count : 1,
+          echo_cancellation: context.input_settings ? context.input_settings.echo_cancellation : false,
+          noise_suppression: context.input_settings ? context.input_settings.noise_suppression : false,
+          auto_gain_control: context.input_settings ? context.input_settings.auto_gain_control : false
+        },
+        features: summary.features,
+        timbre_adjustments: adjustments,
+        validation_evidence: {
+          calibration_take_ids: featureIds.slice(),
+          holdout_take_ids: safetyTakes.map(function (take) { return take.take_id; }),
+          baseline_report_id: context.baseline_report_id || null,
+          candidate_report_id: context.candidate_report_id || null
+        }
+      };
+
+      var validation = validateTimbreProfile(profile, { engineVersion: context.engine_version });
+      if (!validation.valid) {
+        return { ok: false, reason: "invalid_profile", errors: validation.errors, profile: profile, adoption: null };
+      }
+
+      // 同じ PCM と同じ environment を通し、timbre profile だけを独立変数にする。
+      var comparison = comparePairedTakes({
+        takes: safetyTakes,
+        environmentProfile: environmentProfile,
+        timbreProfile: profile,
+        engine: engine
+      });
+      var adoption = evaluateAdoption({ comparison: comparison, mode: "quick" });
+
+      return {
+        ok: adoption.decision === "session_provisional",
+        reason: adoption.decision === "session_provisional" ? null : "adoption_rejected",
+        profile: profile,
+        summary: summary,
+        comparison: comparison,
+        adoption: adoption,
+        // quick は永続 active にしない。仕様 4.3 / 4.5。
+        persistent: false,
+        appliedOptions: toEngineOptions(engine.getDefaults(), environmentProfile, profile)
+      };
+    }
+
+    return {
+      notes: QUICK_NOTES.slice(),
+      steps: steps.slice(),
+      getState: getState,
+      pushTake: pushTake,
+      finish: finish,
+      reset: reset
+    };
+  }
+
+  // ===========================================================================
   // 実装順 7: 保存、選択、削除、version 失効
   // ===========================================================================
   //
@@ -1787,6 +1969,9 @@
     // 実装順 4: environment calibration の進行
     ENVIRONMENT_PHASES: ENVIRONMENT_PHASES,
     createEnvironmentCalibrationRun: createEnvironmentCalibrationRun,
+    // 実装順 5: quick instrument flow
+    QUICK_NOTES: QUICK_NOTES,
+    createQuickInstrumentRun: createQuickInstrumentRun,
     // 実装順 6: holdout 採用判定
     evaluateAdoption: evaluateAdoption,
     // 実装順 7: 保存、選択、削除、version 失効

@@ -394,14 +394,59 @@ test("adjustments the engine cannot honour yet are reported, not silently droppe
   const result = OnkanPitchCalibration.toEngineOptions(
     defaults, environmentProfile(), timbreProfile()
   );
-  // 倍音重みと harmonic tolerance は候補採点経路を変える必要があるので実装順 2 以降。
+  // 倍音重み・帯域ウェイト・vibrato 幅はまだ反映していない。
   // ここで黙って捨てると、profile が効いていないのに効いているつもりの評価が回る。
   assert.deepStrictEqual(result.pending.sort(), [
-    "harmonic_tolerance_scale",
     "noise_band_weight",
     "partial_weight_multipliers",
     "vibrato_tracking_cents"
   ]);
+  // harmonic_tolerance_scale はエンジンへ届く。届かないと quick flow が何も変えられない。
+  assert.ok(result.applied.includes("harmonic_tolerance_scale"));
+  assert.strictEqual(result.options.harmonicToleranceScale, 1.08);
+});
+
+test("the harmonic tolerance scale is a no-op at its default", () => {
+  // 既定 1.0 は従来と完全に同じ挙動でなければならない。
+  // ここが崩れると、profile を当てていない全ユーザーの検出が静かに変わる。
+  const defaults = OnkanPitchEngine.getDefaults();
+  assert.strictEqual(defaults.harmonicToleranceScale, 1.0);
+
+  const { renderCase: render, TIMBRES: timbres } = require("./fixtures/pitch/octave-cases.js");
+  const piano = timbres.find((entry) => entry.id === "acoustic_piano");
+  const detect = (extra) => {
+    const events = [];
+    const processor = OnkanPitchEngine.createProcessor(Object.assign({
+      sampleRate: 48000, twoStage: true, emitObservations: false, calibrationMs: 0,
+      onEvent: (event) => events.push(event)
+    }, extra));
+    processor.pushSamples(render(piano, "G4", 48000), 0);
+    processor.flush();
+    const terminal = events.find((event) => event.type === "pitch");
+    return terminal && terminal.status === "resolved" ? terminal.rawMidi : null;
+  };
+  assert.strictEqual(detect({}), 67);
+  assert.strictEqual(detect({ harmonicToleranceScale: 1.0 }), 67);
+});
+
+test("the tolerance scale widens the search window without moving the partials", () => {
+  // 探索幅だけを変える。倍音の位置そのものを動かすと、周波数→MIDI 変換を変えたのと同じになる。
+  const profile = OnkanPitchEngine.__test.makeSpectrumProfile(
+    (() => {
+      const bins = new Float32Array(2048).fill(-100);
+      // 440Hz の第2倍音を理論位置から 40 cent 上へずらして置く。
+      const binHz = 24000 / 2048;
+      bins[Math.round(440 / binHz)] = -30;
+      bins[Math.round(880 * Math.pow(2, 40 / 1200) / binHz)] = -34;
+      return bins;
+    })(),
+    24000 / 2048,
+    "db"
+  );
+  const narrow = OnkanPitchEngine.__test.spectralEvidence(profile, 440, 1.0);
+  const wide = OnkanPitchEngine.__test.spectralEvidence(profile, 440, 1.25);
+  assert.ok(wide.harmonic >= narrow.harmonic,
+    "a wider window may only find more partial energy, never less");
 });
 
 test("every option a profile produces is a real engine option", () => {
@@ -1169,6 +1214,132 @@ test("a passing run builds a profile that the validator accepts", () => {
   // 作った直後でも永続化はできない。live MediaStream にしか属さないため。
   const store = newStore();
   return assert.rejects(() => store.save(profile), /never persisted/);
+});
+
+// ===========================================================================
+// 実装順 5: quick instrument flow
+// ===========================================================================
+
+function quickContext(overrides) {
+  return Object.assign({
+    session_id: SESSION_ID,
+    engine_version: ENGINE_VERSION,
+    created_at: "2026-08-14T00:00:00.000Z",
+    instrument: "electronic_piano",
+    timbre: "piano_1",
+    input_device_fingerprint: FINGERPRINT,
+    input_settings: {
+      sample_rate: RATE, channel_count: 1,
+      echo_cancellation: false, noise_suppression: false, auto_gain_control: false
+    }
+  }, overrides || {});
+}
+
+function playQuickRun(timbre) {
+  const run = OnkanPitchCalibration.createQuickInstrumentRun({
+    sampleRate: RATE, engine: OnkanPitchEngine
+  });
+  const rejected = [];
+  while (!run.getState().complete) {
+    const step = run.getState().step;
+    const result = run.pushTake(renderCase(timbre || PIANO, step.note, RATE));
+    if (!result.ok) {
+      rejected.push(step.note + ":" + result.reasons.join("/"));
+      break;
+    }
+  }
+  return { run, rejected };
+}
+
+test("the quick flow asks for the eight notes twice, one pass at a time", () => {
+  const run = OnkanPitchCalibration.createQuickInstrumentRun({
+    sampleRate: RATE, engine: OnkanPitchEngine
+  });
+  assert.deepStrictEqual(run.notes, [60, 62, 64, 65, 67, 69, 71, 72]);
+  assert.strictEqual(run.steps.length, 16);
+  assert.deepStrictEqual(
+    run.steps.slice(0, 8).map((step) => step.note),
+    ["C4", "D4", "E4", "F4", "G4", "A4", "B4", "C5"]
+  );
+  // 同じ音を 2 回続けて弾かせない。2 回目が 1 回目の減衰を拾って overlapping で落ちる。
+  assert.strictEqual(run.steps[0].role, "feature");
+  assert.strictEqual(run.steps[8].role, "safety");
+  assert.strictEqual(run.steps[8].note, "C4");
+});
+
+test("a take that fails its quality gate does not advance the flow", () => {
+  const run = OnkanPitchCalibration.createQuickInstrumentRun({
+    sampleRate: RATE, engine: OnkanPitchEngine
+  });
+  const before = run.getState().index;
+  const silent = run.pushTake(new Float32Array(RATE));
+  assert.strictEqual(silent.ok, false);
+  assert.strictEqual(silent.advanced, false);
+  assert.strictEqual(run.getState().index, before, "a rejected take must not consume the step");
+
+  // 正しい音を弾けば進む。
+  const good = run.pushTake(renderCase(PIANO, run.getState().step.note, RATE));
+  assert.strictEqual(good.ok, true);
+  assert.strictEqual(run.getState().index, before + 1);
+});
+
+test("finishing early is refused instead of producing a thin profile", () => {
+  const run = OnkanPitchCalibration.createQuickInstrumentRun({
+    sampleRate: RATE, engine: OnkanPitchEngine
+  });
+  run.pushTake(renderCase(PIANO, "C4", RATE));
+  const result = run.finish(quickContext());
+  assert.strictEqual(result.ok, false);
+  assert.strictEqual(result.reason, "run_incomplete");
+  assert.strictEqual(result.profile, null);
+});
+
+test("a completed quick run produces a valid profile with disjoint take roles", () => {
+  const { run, rejected } = playQuickRun();
+  assert.deepStrictEqual(rejected, [], "the synthetic piano should pass every take");
+
+  const result = run.finish(quickContext());
+  assert.strictEqual(result.ok, true, result.reason);
+
+  const validation = OnkanPitchCalibration.validateTimbreProfile(result.profile, {
+    engineVersion: ENGINE_VERSION
+  });
+  assert.strictEqual(validation.valid, true, errorsOf(validation));
+
+  // 学習に使った take で学習結果を検証しない。兼用すると必ず良く見える。
+  const evidence = result.profile.validation_evidence;
+  assert.strictEqual(evidence.calibration_take_ids.length, 8);
+  assert.strictEqual(evidence.holdout_take_ids.length, 8);
+  for (const id of evidence.holdout_take_ids) {
+    assert.ok(!evidence.calibration_take_ids.includes(id), `${id} was used for both roles`);
+  }
+});
+
+test("a quick profile is session-provisional and can never become persistent", async () => {
+  const { run } = playQuickRun();
+  const result = run.finish(quickContext());
+  assert.strictEqual(result.adoption.decision, "session_provisional");
+  assert.strictEqual(result.adoption.persistent, false);
+  assert.strictEqual(result.persistent, false);
+
+  // 保存庫も受け付けない。8 件では 99% 台の精度を推定できない。
+  const store = newStore();
+  await store.save(result.profile);
+  await assert.rejects(
+    () => store.activate(result.profile.profile_id, result.adoption),
+    /only a persistent_active adoption/
+  );
+  assert.strictEqual(store.activeProfileId(), null);
+});
+
+test("the quick profile reaches the engine through both timbre adjustments", () => {
+  const { run } = playQuickRun();
+  const result = run.finish(quickContext());
+  assert.ok(result.appliedOptions.applied.includes("harmonic_tolerance_scale"));
+  assert.ok(result.appliedOptions.applied.includes("minimum_observation_delta_ms"));
+  for (const key of Object.keys(result.appliedOptions.options)) {
+    assert.ok(key in OnkanPitchEngine.getDefaults(), `${key} is not an engine option`);
+  }
 });
 
 test("a built environment profile drives the engine gates it owns", () => {

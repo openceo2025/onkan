@@ -36,6 +36,9 @@
     recordedAudio: null,
     // T-608: 直近の環境キャリブレーション結果。現在の MediaStream にしか属さない。
     calibrationResult: null,
+    // T-608 実装順5: quick の収録と結果。永続化せず、セッション終了で捨てる。
+    quickRun: null,
+    quickResult: null,
     eventLog: []
   };
 
@@ -614,6 +617,188 @@
     pushEventLog("environment calibration cleared");
   }
 
+  // ---- 音色キャリブレーション（T-608 実装順5・quick）----
+  //
+  // C4〜C5 の 8 音を 2 周。1 周目で特徴を測り、2 周目を安全確認に使う。
+  // 8 件では精度を統計的に主張できないので、結果は現在セッション限定の暫定適用にとどめる。
+
+  var QUICK_TAKE_SECONDS = 2;
+  var QUICK_REASON_MESSAGES = {
+    no_attack: "音が検出できませんでした。もう一度弾いてください。",
+    clipped: "音が大きすぎます。少し弱く弾くか、マイクから離れてください。",
+    low_snr: "音が小さすぎます。もう少し近づくか強く弾いてください。",
+    insufficient_pre_silence: "弾く前の静かな時間が足りません。少し待ってから弾いてください。",
+    unstable_pitch: "音が続きませんでした。もう少し長く鳴らしてください。",
+    overlapping_notes: "複数の音が重なりました。単音で弾いてください。",
+    wrong_note_for_expected_fundamental: "違う鍵が鳴りました。表示されている音を弾いてください。",
+    no_evidence_at_expected_fundamental: "期待した音の証拠が取れませんでした。もう一度弾いてください。",
+    take_too_short: "録音が短すぎました。もう一度弾いてください。"
+  };
+
+  function setQuickStatus(message, kind) {
+    if (!els.quickStatus) return;
+    els.quickStatus.textContent = message;
+    els.quickStatus.className = "lab-calib-status" + (kind ? " " + kind : "");
+  }
+
+  function renderQuickState() {
+    var run = state.quickRun;
+    if (!run) {
+      setText(els.quickStep, "未実行");
+      setText(els.quickProgress, null);
+      return;
+    }
+    var runState = run.getState();
+    if (runState.complete) {
+      setText(els.quickStep, "収録完了");
+    } else {
+      setText(els.quickStep, runState.step.note + "（" + runState.step.passLabel + "）");
+    }
+    setText(els.quickProgress, runState.index + " / " + runState.total);
+  }
+
+  function startQuickCalibration() {
+    var calibration = window.OnkanPitchCalibration;
+    if (!calibration) {
+      setQuickStatus("pitch-calibration.js が読み込まれていません。", "error");
+      return;
+    }
+    if (!state.running) {
+      setQuickStatus("先にマイクを開始してください。", "error");
+      return;
+    }
+    var capability = detector.getCapability();
+    if (!capability || !capability.twoStage) {
+      setQuickStatus("この端末は legacy_pitch_only なので音色キャリブレーションを実行できません。", "error");
+      return;
+    }
+    if (!state.calibrationResult) {
+      // environment を固定しないと、timbre だけを独立変数にした比較にならない。
+      setQuickStatus("先に環境キャリブレーションを実行してください。", "error");
+      return;
+    }
+
+    var status = detector.getStatus();
+    state.quickRun = calibration.createQuickInstrumentRun({
+      sampleRate: status && status.sampleRate ? status.sampleRate : 48000,
+      engine: window.OnkanPitchEngine,
+      environmentProfile: { environment_adjustments: state.calibrationResult.evaluation.adjustments }
+    });
+    els.quickRecord.disabled = false;
+    els.quickCancel.disabled = false;
+    els.quickApply.disabled = true;
+    state.quickResult = null;
+    setText(els.quickDecision, null);
+    setText(els.quickTolerance, null);
+    setText(els.quickSafety, null);
+    renderQuickState();
+    setQuickStatus("表示された音を単音で弾き、「この音を録る」を押してください。");
+  }
+
+  function recordQuickTake() {
+    var run = state.quickRun;
+    if (!run || run.getState().complete) return;
+    var step = run.getState().step;
+    els.quickRecord.disabled = true;
+    setQuickStatus(step.note + " を録音中です。");
+
+    detector.startRecording(QUICK_TAKE_SECONDS + 1);
+    window.setTimeout(function () {
+      detector.stopRecording().then(function (recording) {
+        els.quickRecord.disabled = false;
+        if (!recording || !recording.samples || !recording.samples.length) {
+          setQuickStatus("録音を取得できませんでした。", "error");
+          return;
+        }
+        var result = run.pushTake(recording.samples);
+        renderQuickState();
+        if (!result.ok) {
+          // 品質を満たさない take は profile へ入れず、同じ音で録り直させる。
+          setQuickStatus(
+            QUICK_REASON_MESSAGES[result.reasons[0]] || ("録り直してください: " + result.reasons.join(", ")),
+            "error"
+          );
+          return;
+        }
+        if (run.getState().complete) {
+          finishQuickCalibration();
+          return;
+        }
+        setQuickStatus("次は " + run.getState().step.note + " です。");
+      }).catch(function (error) {
+        els.quickRecord.disabled = false;
+        setQuickStatus("録音に失敗しました: " + error.message, "error");
+      });
+    }, QUICK_TAKE_SECONDS * 1000);
+  }
+
+  function finishQuickCalibration() {
+    var run = state.quickRun;
+    var settings = detector.getStatus();
+    var result = run.finish({
+      session_id: state.session ? state.session.getSessionRecord().session_id : "lab-session",
+      engine_version: "lab",
+      created_at: new Date().toISOString(),
+      instrument: els.quickInstrument.value || "unknown_instrument",
+      timbre: els.quickTimbre.value || "unknown_timbre",
+      input_device_fingerprint: window.OnkanPitchCalibration.ephemeralFingerprint(
+        state.session ? state.session.getSessionRecord().session_id : "lab-session"
+      ),
+      input_settings: {
+        sample_rate: settings && settings.sampleRate ? settings.sampleRate : 48000,
+        channel_count: 1,
+        echo_cancellation: false,
+        noise_suppression: false,
+        auto_gain_control: false
+      }
+    });
+
+    state.quickResult = result;
+    els.quickRecord.disabled = true;
+    if (result.profile) {
+      setText(els.quickTolerance, fixed(result.profile.timbre_adjustments.harmonic_tolerance_scale, 3));
+    }
+    if (result.comparison) {
+      setText(els.quickSafety, result.comparison.candidate.exact + " / " + result.comparison.paired.length +
+        "（補正なし " + result.comparison.baseline.exact + "）");
+    }
+    setText(els.quickDecision, result.adoption ? result.adoption.decision : result.reason);
+
+    if (!result.ok) {
+      var why = result.adoption && result.adoption.reasons.length
+        ? result.adoption.reasons.join(", ")
+        : (result.reason || "unknown");
+      setQuickStatus("採用条件を満たしませんでした（" + why + "）。共通の検出器のままにします。", "error");
+      return;
+    }
+    els.quickApply.disabled = false;
+    setQuickStatus("安全確認を通りました。このセッションだけ試せます。", "ok");
+  }
+
+  function applyQuickCalibration() {
+    if (!state.quickResult || !state.quickResult.ok) return;
+    detector.applyCalibration(state.quickResult.appliedOptions.options);
+    els.calibClear.disabled = false;
+    els.quickApply.disabled = true;
+    var pending = state.quickResult.appliedOptions.pending;
+    setQuickStatus(
+      "このセッションで適用しました: " + state.quickResult.appliedOptions.applied.join(", ") +
+      (pending.length ? "（未反映: " + pending.join(", ") + "）" : ""),
+      "ok"
+    );
+    pushEventLog("quick timbre calibration applied (session only)");
+  }
+
+  function cancelQuickCalibration() {
+    state.quickRun = null;
+    state.quickResult = null;
+    els.quickRecord.disabled = true;
+    els.quickApply.disabled = true;
+    els.quickCancel.disabled = true;
+    renderQuickState();
+    setQuickStatus("音色収録をやめました。");
+  }
+
   // ---- 保存 ----
 
   function download(filename, content, mime) {
@@ -707,6 +892,10 @@
     els.calibStart.addEventListener("click", runEnvironmentCalibration);
     els.calibApply.addEventListener("click", applyEnvironmentCalibration);
     els.calibClear.addEventListener("click", clearEnvironmentCalibration);
+    els.quickStart.addEventListener("click", startQuickCalibration);
+    els.quickRecord.addEventListener("click", recordQuickTake);
+    els.quickApply.addEventListener("click", applyQuickCalibration);
+    els.quickCancel.addEventListener("click", cancelQuickCalibration);
 
     els.settingsClose.addEventListener("click", function () {
       els.settings.hidden = true;
@@ -816,7 +1005,19 @@
       calibBands: q("lab-calib-bands"),
       calibFalseAttacks: q("lab-calib-false-attacks"),
       calibSilence: q("lab-calib-silence"),
-      calibGates: q("lab-calib-gates")
+      calibGates: q("lab-calib-gates"),
+      quickTimbre: q("lab-quick-timbre"),
+      quickInstrument: q("lab-quick-instrument"),
+      quickStep: q("lab-quick-step"),
+      quickProgress: q("lab-quick-progress"),
+      quickStatus: q("lab-quick-status"),
+      quickDecision: q("lab-quick-decision"),
+      quickTolerance: q("lab-quick-tolerance"),
+      quickSafety: q("lab-quick-safety"),
+      quickStart: q("lab-quick-start"),
+      quickRecord: q("lab-quick-record"),
+      quickApply: q("lab-quick-apply"),
+      quickCancel: q("lab-quick-cancel")
     };
 
     var secure = !!window.isSecureContext;

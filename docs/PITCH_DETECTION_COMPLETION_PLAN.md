@@ -613,7 +613,9 @@ worklet 側でのバッファ遅延は発生しない。増えるのは port 経
 - 2026-08-14 追記: 実装順4（environment calibration UI）も実装した。画面は開発専用labにだけ置き、通常画面へは入れない。`npm test` は192件合格。残るのは実装順5（quick instrument flow）と8（full calibrationと音色切替）。
 - 実装順4で分かった落とし穴を2つ記録する。第一に、環境測定で会話を検出するのに周期性を使ってはならない。扇風機のハムは `periodicity_p95` が0.88まで上がるので、正常な室内音を会話として弾き、普通の部屋で永久に再試行になる。第二に、有効な静音は収録全体（5秒）から数える。3秒区間だけで数えるとhopの切り捨てで上限が2997msになり、「3秒以上」という条件に構造的に到達できない。
 - tuning（感度・音の長さ）と environment calibration はどちらも `noiseFactorStart` と `retriggerMinMs` を書く。detector 側で合成順を `generic → environment` に固定し、感度つまみを動かしても環境補正が消えないようにした。
-- 実装したのは schema、validator、適用マッピング、特徴集計、offline比較、採用判定、保存庫、環境測定の進行と画面である。
+- 2026-08-14 追記: 実装順5（quick instrument flow）も実装した。残るのは実装順8（full calibrationと音色切替）だけである。`npm test` は200件合格。
+- 実装順5で `harmonic_tolerance_scale` をエンジンへ配線した。これを繋ぐまで timbre profile で実際にエンジンへ届くのは `minimum_observation_delta_ms` だけで、quick flow が何も変えられず「この音色で調整しました」という表示が実質的に嘘になっていた。engine option `harmonicToleranceScale` の既定は1.0で、profile を当てない限り従来と完全に同じ挙動になる。倍音を探す幅だけを倍率で変え、位置・音名・受理音域は動かさない。既定が no-op であることは `npm run report:pitch` の出力が変更前とヘッダ3行以外バイト一致であることで確認した。
+- 実装したのは schema、validator、適用マッピング、特徴集計、offline比較、採用判定、保存庫、環境測定と音色収録の進行と画面である。
 - validator は未知フィールドを黙って無視せず拒否する。禁止名は入れ子のどこにあっても profile 全体を不正にし、`accepted` / `active` の自己申告と、raw `deviceId` / device label / salt の混入も落とす。
 - environment profile は import と永続化を schema の段階で拒否する。timbre profile は `session_id` を持てず、絶対SNR/flux閾値も持てない。責務が重なると、部屋を変えただけで楽器プロファイルを作り直す設計になる。
 - `toEngineOptions` が実際にエンジンへ反映するのは4つだけで、倍音重み・harmonic tolerance・帯域ウェイト・vibrato幅は `pending` として返す。これらは候補採点経路の変更を伴うので、再現する失敗fixtureとコーパス評価を先に用意してから着手する（T-606で確立した規則）。`pending` を黙って捨てないのは、profileが効いていないのに効いているつもりの採用判定が回るのを防ぐためである。

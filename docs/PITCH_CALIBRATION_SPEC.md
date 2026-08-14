@@ -1,7 +1,7 @@
 # 音程検出キャリブレーション仕様
 
 最終更新日: 2026-08-12
-状態: 設計確定。14章の実装順 1・2・3・4・6・7 実装済み。残るは 5（quick flow）・8（full/音色切替）・9（実機）
+状態: 設計確定。14章の実装順 1〜7 実装済み。残るは 8（full calibrationと音色切替）・9（実機）
 依存: 録音リプレイ、二段階attack/pitch、実録音baseline
 
 実装状況（14章の番号に対応）:
@@ -12,7 +12,7 @@
 | 2 | DOM非依存の特徴集計 | 2026-08-12 実装。`analyseEnvironment` / `analyseTake` / `summariseTakes` / `derive*Adjustments` |
 | 3 | generic/baselineとcandidateのoffline比較 | 2026-08-12 実装。`comparePairedTakes` |
 | 4 | environment calibration UI | 2026-08-14 実装。`createEnvironmentCalibrationRun` と `/pitch-lab/` の環境キャリブレーション画面 |
-| 5 | quick instrument flow | 未実装 |
+| 5 | quick instrument flow | 2026-08-14 実装。`createQuickInstrumentRun` と `/pitch-lab/` の音色キャリブレーション画面 |
 | 6 | holdout採用判定 | 2026-08-12 実装。`evaluateAdoption` |
 | 7 | IndexedDB保存、選択、削除、version失効 | 2026-08-12 実装。`createProfileStore` / `profileKey` / `createIndexedDbAdapter` / `detectProfileDrift` |
 | 8 | full calibrationと音色切替 | 未実装 |
@@ -55,6 +55,16 @@
 - 適用は `detector.applyCalibration(options)` で行う。tuning（感度・音の長さ）と calibration はどちらも `noiseFactorStart` と `retriggerMinMs` を書くので、detector 側で合成順を `generic → environment` に固定し、tuning を動かしても calibration が消えないようにした。`stop()` で MediaStream が終わるときに calibration も破棄する（`track_ended` で失効する契約）。
 - 画面は開発専用 lab（`/pitch-lab/`）に置く。通常画面へ入れるのは、採用判定まで通した profile を実機で確認できる T-609 以降にする。`pitch-calibration.js` は lab の allowlist に入れてあるので production では 404 のままである。
 - 録音は full 二段階のときしか取れないので、`legacy_pitch_only` の端末では実行を断る。取れないまま数字を出すと嘘になる。
+
+実装順 5 の範囲で確定したこと:
+
+- 収録は 8 音 × 2 周 = 16 take。**pass ごとにまとめて 8 音を回す**（C4→C5 を 2 周）。同じ音を 2 回続けて弾かせると、2 回目の take が 1 回目の減衰を拾って `overlapping_notes` で落ちやすい。
+- 1 周目を特徴抽出、2 周目を安全確認に使い、同じ take を兼用しない。兼用すると、学習に使った音で学習結果を検証することになり、必ず良く見える。take ID が交わっていないことを profile の `validation_evidence` と store の両方で検査する。
+- 品質を満たさない take は profile へ入れず、その音のまま録り直させる。`pushTake` は step を消費しない。
+- quick の結果は `session_provisional` にとどまり、`persistent` は必ず false になる。保存庫の `activate` も受け付けない。8 件では 99% 台の精度を推定できない。
+- **`harmonic_tolerance_scale` をエンジンへ配線した。** これを繋ぐまで timbre profile で実際にエンジンへ届くのは `minimum_observation_delta_ms` だけで、quick flow が何も変えられず「調整しました」という表示が実質的に嘘になっていた。engine option `harmonicToleranceScale` の既定は 1.0 で、profile を当てない限り従来と完全に同じ挙動になる。倍音を探す幅だけを倍率で変え、倍音の位置・音名・受理音域は動かさない。位置を動かすと周波数→MIDI 変換を変えたのと同じになる。
+- 既定 1.0 が no-op であることは、`npm run report:pitch` の出力が変更前とヘッダ 3 行以外バイト一致であることで確認した。合成4条件、二段階KPI、オクターブコーパス、T-607の雑音表がすべて一致している。
+- まだ `pending` なのは `partial_weight_multipliers`、`noise_band_weight`、`vibrato_tracking_cents` の 3 つである。
 
 ## 1. 目的
 

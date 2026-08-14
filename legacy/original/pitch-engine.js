@@ -122,6 +122,12 @@
     pitchFastAcceptMargin: 0.12,
     pitchFastAcceptOctaveMargin: 0.18,
 
+    // --- T-608: timbre profile が動かしてよい唯一の候補採点パラメータ ---
+    // 倍音を探す幅の倍率。1 は従来と完全に同じで、profile を当てない限り変わらない。
+    // 許容範囲は docs/PITCH_CALIBRATION_SPEC.md 8 章の 0.85〜1.25。
+    // 倍音の位置・音名・受理音域はここでも動かさない。
+    harmonicToleranceScale: 1.0,
+
     // 診断用の候補内訳を frame へ載せる。lab 用であり、判定結果は変えない。
     diagnostics: false
   };
@@ -375,10 +381,17 @@
     };
   }
 
-  function partialMagnitude(profile, frequency, harmonicNumber) {
+  /**
+   * toleranceScale は T-608 の timbre profile が持つ harmonic_tolerance_scale。
+   * 既定 1 では従来と完全に同じ値になるので、profile を当てない限り挙動は変わらない。
+   * 非調和性の大きい音色ほど倍音が理論位置からずれるので、探索幅だけを広げる。
+   * 位置そのものは動かさない。動かすと周波数→MIDI 変換を変えたのと同じになる。
+   */
+  function partialMagnitude(profile, frequency, harmonicNumber, toleranceScale) {
     if (!profile.available || !(frequency > 0)) return 0;
+    var scale = toleranceScale > 0 ? toleranceScale : 1;
     var center = frequency / profile.binHz;
-    var centsTolerance = 24 + Math.min(18, (harmonicNumber || 1) * 3);
+    var centsTolerance = (24 + Math.min(18, (harmonicNumber || 1) * 3)) * scale;
     var hzTolerance = frequency * (Math.pow(2, centsTolerance / 1200) - 1);
     var radius = clamp(Math.ceil(hzTolerance / profile.binHz), 1, 3);
     var centerBin = Math.round(center);
@@ -406,7 +419,7 @@
     return weightSum > 0 ? sum / weightSum : 0;
   }
 
-  function spectralEvidence(profile, frequency) {
+  function spectralEvidence(profile, frequency, toleranceScale) {
     var partialValues = [];
     var partialWeights = [];
     var oddValues = [];
@@ -418,7 +431,7 @@
       var harmonic = PARTIALS[i];
       var partialFrequency = frequency * harmonic;
       if (partialFrequency > HARMONIC_MAX_HZ) break;
-      var magnitude = partialMagnitude(profile, partialFrequency, harmonic);
+      var magnitude = partialMagnitude(profile, partialFrequency, harmonic, toleranceScale);
       var weight = PARTIAL_WEIGHTS[i];
       partialValues.push(magnitude);
       partialWeights.push(weight);
@@ -453,9 +466,9 @@
     var subharmonicSupport = 0;
     if (frequency / 2 >= SPECTRUM_MIN_HZ) {
       var subValues = [
-        partialMagnitude(profile, frequency / 2, 1),
-        partialMagnitude(profile, frequency * 1.5, 3),
-        partialMagnitude(profile, frequency * 2.5, 5)
+        partialMagnitude(profile, frequency / 2, 1, toleranceScale),
+        partialMagnitude(profile, frequency * 1.5, 3, toleranceScale),
+        partialMagnitude(profile, frequency * 2.5, 5, toleranceScale)
       ];
       subharmonicSupport = 0.46 * subValues[0] + 0.34 * subValues[1] + 0.20 * subValues[2];
     }
@@ -557,7 +570,7 @@
     for (var i = 0; i < pool.length; i += 1) {
       var candidate = pool[i];
       if (candidate.frequency < opts.minFrequencyHz || candidate.frequency > opts.maxFrequencyHz) continue;
-      var spectrum = profile.available ? spectralEvidence(profile, candidate.frequency) : {
+      var spectrum = profile.available ? spectralEvidence(profile, candidate.frequency, opts.harmonicToleranceScale) : {
         score: 1,
         confidence: 1,
         fundamental: 1,
