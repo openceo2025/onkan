@@ -52,3 +52,22 @@ data/runtime/*.local.json
 data/pitch-eval/raw/
 data/pitch-eval/proof/
 data/pitch-eval/work/
+
+# Lab recordings (T-609)
+# 自宅で録った生音とその再生成物はGitへ入れない。
+# 裁定台帳 data/lab-recordings/adjudications.json だけは証拠として追跡する。
+data/lab-recordings/**/*.wav
+data/lab-recordings/**/*.jsonl
+data/lab-recordings/**/*.csv
+reports/lab-replay/**/review/
+
+# 実録音の一括評価（scripts/lab_corpus.js）の出力。生音から作る派生物なので追跡しない。
+reports/lab-corpus/
+# 実録音の打鍵を並べ直した旋律ベンチの出力。lab-corpus の manifest から作り直せる。
+reports/lab-melody/
+
+# -dirty の付く報告は、コミットしていない作業ツリーで作ったもの。コミット済みの状態を
+# 指さないのでリリースの証拠にならず、追跡しない（AGENTS.md 10 章）。
+reports/*-dirty.md
+reports/corpus/*-dirty.*
+reports/lab-replay/*-dirty/
