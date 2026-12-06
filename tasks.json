@@ -1,8 +1,8 @@
 {
   "meta": {
     "project": "onkan-web-service",
-    "version": "1.1.0",
-    "last_updated": "2026-08-11",
+    "version": "1.2.0",
+    "last_updated": "2026-12-06",
     "status_values": [
       "TODO",
       "DOING",
@@ -17,12 +17,12 @@
     "source_of_truth": true,
     "notes": "tasks.json is the canonical task tracker. Human-readable tasks file should be kept in sync.",
     "summary": {
-      "total": 45,
-      "done": 36,
+      "total": 55,
+      "done": 39,
       "doing": 0,
       "blocked": 4,
-      "todo": 5,
-      "progress_percent": 80.0
+      "todo": 12,
+      "progress_percent": 70.9
     }
   },
   "milestones": [
@@ -66,7 +66,19 @@
       "id": "M6",
       "title": "音程検出の商品化",
       "status": "DOING",
-      "progress_percent": 56
+      "progress_percent": 89
+    },
+    {
+      "id": "M7",
+      "title": "クローズドβ公開",
+      "status": "TODO",
+      "progress_percent": 0
+    },
+    {
+      "id": "M8",
+      "title": "課金と集客",
+      "status": "TODO",
+      "progress_percent": 0
     }
   ],
   "tasks": [
@@ -472,7 +484,7 @@
         "T-501"
       ],
       "done_criteria": "テスト決済が通る",
-      "notes": "Blocked: Stripe account/key configuration is user-side prerequisite."
+      "notes": "Blocked: Stripe account/key configuration is user-side prerequisite. 2026-12-06: 実装は T-801（docs/RELEASE_IMPLEMENTATION_PLAN.md の WP-7）で行う。ユーザー側の前提は Stripe のアカウントとキーの用意。"
     },
     {
       "id": "T-503",
@@ -484,7 +496,7 @@
         "T-502"
       ],
       "done_criteria": "権限自動反映が動作",
-      "notes": "Blocked: Stripe webhook endpoint registration is user-side prerequisite."
+      "notes": "Blocked: Stripe webhook endpoint registration is user-side prerequisite. 2026-12-06: 実装は T-801（docs/RELEASE_IMPLEMENTATION_PLAN.md の WP-7）で行う。"
     },
     {
       "id": "T-504",
@@ -606,7 +618,128 @@
         "T-608"
       ],
       "done_criteria": "PITCH_EVAL_PLANのL0〜L4を同一release candidateで満たし、対応端末/楽器/音色/環境と不対応条件を公開可能な形で確定する",
-      "notes": "This is the evidence gate for closing T-306 and claiming pitch detection completion."
+      "notes": "This is the evidence gate for closing T-306 and claiming pitch detection completion. 2026-12-06: クローズドβ（T-708）の先生の端末と楽器での結果を、この実機評価の記録として使う。検出の係数と閾値は、実利用者の失敗の記録が集まるまで動かさない。"
+    },
+    {
+      "id": "T-701",
+      "milestone_id": "M7",
+      "title": "作業の保全コミット（WP-0）",
+      "status": "TODO",
+      "owner": "shared",
+      "depends_on": [],
+      "done_criteria": "2026-08-14 以降の未コミットの作業がコミットされ、git status に残るのが意図して除外したものだけで、npm test が全件合格する",
+      "notes": "docs/RELEASE_IMPLEMENTATION_PLAN.md の WP-0。自宅録音由来の fixture WAV（約 11.6MB）を公開リポジトリへ入れてよいか、push と main への入れ方はユーザーに確認する。-dirty の付く報告と reports/lab-replay/ はコミットしない。"
+    },
+    {
+      "id": "T-702",
+      "milestone_id": "M7",
+      "title": "横向きの練習画面の修正（WP-1）",
+      "status": "TODO",
+      "owner": "agent",
+      "depends_on": [
+        "T-701"
+      ],
+      "done_criteria": "375x812 / 812x375 / 768x1024 / 1024x768 / 1280x800 / 800x600 の練習画面で縦スクロールが出ず、譜面・いま読む音符・鍵盤が 1 画面に収まり、途中で向きを変えても練習の進み具合が変わらない",
+      "notes": "docs/RELEASE_IMPLEMENTATION_PLAN.md の WP-1。2026-12-06 の実測: 1024x768 で譜面 SVG が 759x1096px、鍵盤が y=1322 から始まる。原因は練習画面だけ engrave へ space を渡しておらず、器の幅いっぱいに伸びること。"
+    },
+    {
+      "id": "T-703",
+      "milestone_id": "M7",
+      "title": "保存先を JSON ファイルから SQLite（node:sqlite）へ（WP-2）",
+      "status": "TODO",
+      "owner": "agent",
+      "depends_on": [
+        "T-701"
+      ],
+      "done_criteria": "API の入出力を変えずに先生・生徒・宿題・練習結果・エラー報告が SQLite に保存され、並行 50 件の書き込みと再起動後の保持がテストで固定され、旧ゲーム用 API が production で 404 になる",
+      "notes": "docs/RELEASE_IMPLEMENTATION_PLAN.md の WP-2 と D2 / D6。npm の依存は増やさない。Node は 24 系に揃える。実利用者がいないのでデータ移行は作らない。"
+    },
+    {
+      "id": "T-704",
+      "milestone_id": "M7",
+      "title": "先生のログインと生徒の参加コード（WP-3）",
+      "status": "TODO",
+      "owner": "agent",
+      "depends_on": [
+        "T-703"
+      ],
+      "done_criteria": "先生はメールアドレスとパスワード、生徒は参加コードで入り、サーバー側セッションのクッキーで認証され、X-Account-Id が無視され、production でデモログインが 404 になり、他サイトからの POST と総当たりが拒否される",
+      "notes": "docs/RELEASE_IMPLEMENTATION_PLAN.md の WP-3 と D3 / D4。βは招待制（scripts/admin.js で先生を作り、1 回限りの設定用リンクを渡す）。生徒のメールアドレスは持たない。"
+    },
+    {
+      "id": "T-705",
+      "milestone_id": "M7",
+      "title": "手帳のサーバー同期とβの計測項目（WP-4）",
+      "status": "TODO",
+      "owner": "agent",
+      "depends_on": [
+        "T-704"
+      ],
+      "done_criteria": "段階・スタンプ・シール・音ごとの記録がサーバーを正本として端末をまたいで続き、同じ結果の再送で二重に数えず、通信できないときの結果が後から届き、入力手段とマイクの聴き取り結果が練習ごとに記録される",
+      "notes": "docs/RELEASE_IMPLEMENTATION_PLAN.md の WP-4 と D5。スタンプの基準は ui/curriculum.js の値をサーバーが読んで使い、二重に持たない。先生側の連続日数を端末の日付（local_day）で数える。"
+    },
+    {
+      "id": "T-706",
+      "milestone_id": "M7",
+      "title": "本番で動かす準備（WP-5）",
+      "status": "TODO",
+      "owner": "shared",
+      "depends_on": [
+        "T-705"
+      ],
+      "done_criteria": "production 設定で scripts/smoke.js が通り、応答ヘッダーと CSP が有効な状態で全画面とマイクの聴き取りが動き、Noto Music を自前配信し、規約とプライバシーポリシーが現在の機能に合い、配置・バックアップ・復元の手順が docs/DEPLOY.md にある",
+      "notes": "docs/RELEASE_IMPLEMENTATION_PLAN.md の WP-5 と D1 / D8。ドメイン、ホスティング先、運営者名と連絡先、フォントファイルの取得はユーザーに確認する。実サーバーへの配置は T-102 / T-103 と合わせてユーザーが行う。"
+    },
+    {
+      "id": "T-707",
+      "milestone_id": "M7",
+      "title": "βを回す道具（WP-6）",
+      "status": "TODO",
+      "owner": "agent",
+      "depends_on": [
+        "T-705"
+      ],
+      "done_criteria": "scripts/beta_report.js が継続率・週あたりの練習日数・マイクの利用と聴き取りの数字を出し、画面からの意見が届いて CLI で読め、先生に渡す docs/BETA_TEACHER_GUIDE.md がある",
+      "notes": "docs/RELEASE_IMPLEMENTATION_PLAN.md の WP-6 と 6 章。利用者の音声は集めない。"
+    },
+    {
+      "id": "T-708",
+      "milestone_id": "M7",
+      "title": "クローズドβの実施と合否判定",
+      "status": "TODO",
+      "owner": "user",
+      "depends_on": [
+        "T-702",
+        "T-706",
+        "T-707",
+        "T-103"
+      ],
+      "done_criteria": "先生 5〜10 人が 4 週間以上使い、4 週目の継続率が 50% 以上で、先生 10 人のうち 3 人以上が年払いの先行申込みに応じる。満たさない場合は課金より先に内容を直す",
+      "notes": "docs/RELEASE_IMPLEMENTATION_PLAN.md の 6 章と 7 章。先生への声かけと聞き取りはユーザーが行う。βの先生の端末と楽器での結果を T-609 の実機評価の記録として残す。"
+    },
+    {
+      "id": "T-801",
+      "milestone_id": "M8",
+      "title": "Stripe による課金と先生の自己登録（WP-7）",
+      "status": "TODO",
+      "owner": "shared",
+      "depends_on": [
+        "T-708"
+      ],
+      "done_criteria": "Stripe のテストモードで申込み・上限の適用・解約・無料への戻りが通り、署名の合わない webhook が拒否され、同じイベントの再送で状態が変わらず、特定商取引法の表記のページがある",
+      "notes": "docs/RELEASE_IMPLEMENTATION_PLAN.md の WP-7 と D7。T-502 / T-503 の実装はここで行う。Stripe のアカウントとキー、料金の確定、表記の内容、メール送信サービス、税務の確認はユーザー側の前提。"
+    },
+    {
+      "id": "T-802",
+      "milestone_id": "M8",
+      "title": "ログインなしの体験と先生向けの説明ページ（WP-8）",
+      "status": "TODO",
+      "owner": "shared",
+      "depends_on": [
+        "T-708"
+      ],
+      "done_criteria": "ログインなしでステップ 1・2 と 1 曲を試せ、先生向けの説明ページがあり、noindex が外れている",
+      "notes": "docs/RELEASE_IMPLEMENTATION_PLAN.md の WP-8。内容はβの先生の声で変わるので、着手時にユーザーと範囲を決め直す。"
     }
   ]
 }
