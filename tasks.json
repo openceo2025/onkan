@@ -628,7 +628,7 @@
       "owner": "shared",
       "depends_on": [],
       "done_criteria": "2026-08-14 以降の未コミットの作業がコミットされ、git status に残るのが意図して除外したものだけで、npm test が全件合格する",
-      "notes": "docs/RELEASE_IMPLEMENTATION_PLAN.md の WP-0。自宅録音由来の fixture WAV（約 11.6MB）を公開リポジトリへ入れてよいか、push と main への入れ方はユーザーに確認する。-dirty の付く報告と reports/lab-replay/ はコミットしない。 2026-12-07 完了: f34698b（音程検出）、0f06e37（実録音の評価と回帰フィクスチャ）、c5365e7（読譜手帳）、83d1069（実装計画）、3a1f036（プレビュー設定）の 5 コミットへ分けた。文書だけの 83d1069 を除く 4 つを新しいチェックアウトへ取り出して npm test を実行し、234 / 291 / 295 / 295 件すべて合格。-dirty の付く報告は .gitignore で追跡から外した。同日、ユーザーの了承を得て fixture WAV を含めたまま origin/codex/restore-legacy-baseline へ push した。main への入れ方は未決。",
+      "notes": "docs/RELEASE_IMPLEMENTATION_PLAN.md の WP-0。自宅録音由来の fixture WAV（約 11.6MB）を公開リポジトリへ入れてよいか、push と main への入れ方はユーザーに確認する。-dirty の付く報告と reports/lab-replay/ はコミットしない。 2026-12-07 完了: f34698b（音程検出）、0f06e37（実録音の評価と回帰フィクスチャ）、c5365e7（読譜手帳）、83d1069（実装計画）、3a1f036（プレビュー設定）の 5 コミットへ分けた。文書だけの 83d1069 を除く 4 つを新しいチェックアウトへ取り出して npm test を実行し、234 / 291 / 295 / 295 件すべて合格。-dirty の付く報告は .gitignore で追跡から外した。同日、ユーザーの了承を得て fixture WAV を含めたまま origin/codex/restore-legacy-baseline へ push した。main へは WP-5（T-706）で CI を直してから PR で入れる。",
       "completed_on": "2026-12-07"
     },
     {
