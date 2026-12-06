@@ -72,7 +72,7 @@ WP-0 と WP-5 はユーザーの判断や外部の準備が要る。該当箇所
 
 ### 2.4 その他
 
-- 作業ブランチは `codex/restore-legacy-baseline`（`main` より 9 コミット先）。最後のコミットは 2026-08-14 で、それ以降の作業がコミットされていない。この文書を書く前の `git status` で、変更 26 ファイル、未追跡 45 件（ディレクトリを含む）。この文書と、同じ日に更新した `AGENTS.md`・`README.md`・`tasks.json`・`tasks` もまだコミットしていない。リモートは 1 つある。
+- 作業ブランチは `codex/restore-legacy-baseline`。2026-08-14 以降コミットされていなかった作業（変更 26 ファイル、未追跡 45 件）は、2026-12-07 に 5 つのコミット（`f34698b`〜`3a1f036`）へ分けて保全した（WP-0）。push はまだしていない。このブランチには上流の設定が無い。リモートは 1 つある。
 - `tasks.json` の `T-102`（ドメイン）、`T-103`（証明書）、`T-502` / `T-503`（Stripe）はユーザー側の準備待ちで止まっている。
 - ルート画面が呼ぶ API は `auth/demo-login`、`me`、`students`、`assignments`、`training-results`、`progress` だけ。`songs`、`sessions`、`leaderboards`、`me/entitlements`、`me/subscription` は旧ゲーム用で、現在の画面からは呼ばれていない。`legacy/original/` は API を呼ばない。
 - 譜面のト音記号と休符は Google Fonts の Noto Music に依存している（`index.html` の `<link>`、`styles.css` の `--music`）。フォントの取得に失敗すると記号が別の字形で出る。
@@ -223,7 +223,9 @@ WP-0 と WP-5 はユーザーの判断や外部の準備が要る。該当箇所
 
 **目的**: 8 月 14 日以降のコミットされていない作業を失わないようにする。
 
-**やること**
+**状態: 2026-12-07 に完了。** 音程検出（`f34698b`）、実録音の評価と回帰フィクスチャ（`0f06e37`）、読譜手帳（`c5365e7`）、この計画（`83d1069`）、プレビュー設定（`3a1f036`）の 5 コミット。文書だけの `83d1069` を除く 4 つを新しいチェックアウトへ取り出し、`npm test` が通ることを確かめた（234 / 291 / 295 / 295 件）。残っているのは下の「ユーザーに確認」の 2 点だけで、実装担当がやることは無い。次は WP-1。
+
+**やること（記録として残す）**
 
 1. `git status` で現状を確かめる。
 2. コミットに入れるもの: 変更のある追跡ファイル、`ui/*.js`、`scripts/*.js`、`tests/*.test.js`、`tests/fixtures/pitch/*`、`data/lab-recordings/README.md`、`data/lab-recordings/_octave-offset-2026-08-16/README.md`、`data/lab-recordings/adjudications.json`、`.claude/launch.json`、この文書。
