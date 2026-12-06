@@ -26,6 +26,9 @@ var recording = null;
 var recordedSamples = 0;
 var recordSampleLimit = 0;
 var recordSampleRate = 0;
+// 録音の先頭がストリームのどの位置だったか。イベントの timestamp_ms と同じ原点なので、
+// これを持ち帰らないと後から WAV と take を突き合わせられない。
+var recordStartSampleIndex = null;
 
 function fail(reason, error) {
   self.postMessage({
@@ -89,42 +92,53 @@ function handleMessage(event) {
       break;
     case "record":
       if (message.enabled) {
-        recording = [];
-        recordedSamples = 0;
         // 上限を超えたら黙って古い分を捨てず、そこで録音を止めて事実を返す。
         recordSampleLimit = Math.max(1, Math.round(recordSampleRate * (message.maxSeconds || 180)));
+        // 連結用の配列を溜めてから merge すると、書き出しの瞬間に同じ長さの
+        // コピーがもう一本要る。フルスイープ級の長さでは端末の空きを二倍食うので、
+        // 最初から 1 本確保して詰め、書き出しは長さだけ添えて転送する。
+        recording = new Float32Array(recordSampleLimit);
+        recordedSamples = 0;
+        recordStartSampleIndex = null;
       } else {
         recording = null;
         recordedSamples = 0;
+        recordStartSampleIndex = null;
       }
       self.postMessage({ type: "record_state", recording: recording !== null });
       break;
     case "export": {
-      var merged = new Float32Array(recordedSamples);
-      var offset = 0;
-      for (var b = 0; recording && b < recording.length; b += 1) {
-        merged.set(recording[b], offset);
-        offset += recording[b].length;
-      }
+      var exported = recording || new Float32Array(0);
+      var exportedCount = recording ? recordedSamples : 0;
       self.postMessage({
         type: "recording",
         sampleRate: recordSampleRate,
         truncated: recording !== null && recordedSamples >= recordSampleLimit,
-        samples: merged.buffer
-      }, [merged.buffer]);
+        sampleCount: exportedCount,
+        startSampleIndex: recordStartSampleIndex,
+        samples: exported.buffer
+      }, [exported.buffer]);
       recording = null;
       recordedSamples = 0;
+      recordStartSampleIndex = null;
       break;
     }
-    case "pcm":
+    case "pcm": {
       if (!processor) return;
+      // samples は転送された ArrayBuffer なので、view は 1 本だけ作って使い回す。
+      var incoming = new Float32Array(message.samples);
       if (recording && recordedSamples < recordSampleLimit) {
-        var block = new Float32Array(message.samples.slice(0));
-        recording.push(block);
-        recordedSamples += block.length;
+        var room = Math.min(incoming.length, recordSampleLimit - recordedSamples);
+        if (recordStartSampleIndex === null) {
+          recordStartSampleIndex = typeof message.startSampleIndex === "number"
+            ? message.startSampleIndex
+            : null;
+        }
+        recording.set(room === incoming.length ? incoming : incoming.subarray(0, room), recordedSamples);
+        recordedSamples += room;
       }
       try {
-        processor.pushSamples(new Float32Array(message.samples), message.startSampleIndex);
+        processor.pushSamples(incoming, message.startSampleIndex);
       } catch (err) {
         // 連続性が崩れたら黙って詰め直さない。KPI の時刻が信用できなくなる。
         self.postMessage({
@@ -133,6 +147,7 @@ function handleMessage(event) {
         });
       }
       break;
+    }
     case "options":
       if (processor) processor.updateOptions(message.options || {});
       break;

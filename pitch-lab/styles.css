@@ -324,12 +324,19 @@ body {
 /* ---- 下部固定操作 ---- */
 
 .lab-controls {
-  display: flex;
+  display: grid;
   gap: 6px;
-  flex-wrap: wrap;
   padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
   border-top: 1px solid var(--lab-line);
   background: var(--lab-panel);
+}
+
+.lab-controls-primary,
+.lab-controls-secondary,
+.lab-controls-tertiary {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
 .btn {
@@ -358,6 +365,41 @@ body {
 
 .btn-ghost {
   background: transparent;
+}
+
+/* 例外操作用。押せる大きさは残しつつ、出題ループの主役より一段落とす。 */
+.btn-small {
+  min-height: 36px;
+  padding: 4px 8px;
+  font-size: 0.74rem;
+}
+
+/* 通常のトライでは使わない。場所だけ取らないようにする。 */
+.btn-mini {
+  flex: 0 1 auto;
+  min-height: 26px;
+  padding: 2px 8px;
+  font-size: 0.64rem;
+  color: var(--lab-muted);
+}
+
+/* 録音中は常時見える赤を出す（PITCH_LAB_SPEC 9）。残り30秒で色を強める。 */
+.btn-recording {
+  border-color: var(--lab-bad);
+  background: rgba(242, 105, 95, 0.16);
+  color: var(--lab-bad);
+  font-variant-numeric: tabular-nums;
+}
+
+.btn-recording-low {
+  background: var(--lab-bad);
+  color: #1b0f0e;
+  font-weight: 700;
+}
+
+/* 上部バーのボタンは幅を食わせない。マイク開始だけ伸ばす。 */
+.lab-bar-main .btn-small {
+  flex: 0 0 auto;
 }
 
 .btn kbd {
@@ -463,11 +505,10 @@ body {
   font-family: "Segoe UI Symbol", "Noto Music", serif;
 }
 
+/* モバイルは音符を最優先にする。
+   出題中に読む必要がないものは畳むか縮め、余った高さは全部五線譜へ渡す。
+   数値の明細は診断（下部の折りたたみ）で見る。 */
 @media (max-width: 640px) {
-  .lab-cards {
-    grid-template-columns: 1fr;
-  }
-
   .lab-target {
     flex-direction: column;
     gap: 4px;
@@ -481,13 +522,122 @@ body {
     max-width: none;
   }
 
-  .btn {
-    flex: 1 1 30%;
-    font-size: 0.76rem;
+  /* 上限を外して、空いている高さをそのまま音符に使わせる。 */
+  .lab-staff {
+    max-height: none;
+  }
+
+  .lab-main {
+    gap: 6px;
+    padding: 6px 10px;
+  }
+
+  /* 状態チップは常時見えるが読むのは一瞬なので、最小の字にする。 */
+  .lab-bar {
+    padding: 6px 10px;
+  }
+
+  .lab-bar-status {
+    gap: 4px;
+    margin-top: 4px;
+  }
+
+  .chip,
+  .pill {
+    padding: 1px 6px;
+    font-size: 0.58rem;
+  }
+
+  /* 通知は出ているときだけ場所を取る。 */
+  .lab-notice {
+    min-height: 0;
+    font-size: 0.72rem;
+  }
+
+  .lab-notice:empty {
+    display: none;
+  }
+
+  /* 二段階カードは状態だけ残す。attack_id や margin は出題中に読まない。 */
+  .lab-cards {
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+
+  .lab-card {
+    padding: 5px 8px;
+  }
+
+  .lab-card h2 {
+    margin: 0 0 2px;
+    font-size: 0.58rem;
+  }
+
+  .lab-card-state {
+    margin: 0;
+    font-size: 0.9rem;
+  }
+
+  .lab-card dl,
+  .lab-card-note,
+  .lab-score {
+    display: none;
+  }
+
+  .lab-controls {
+    gap: 4px;
+    padding: 6px 10px calc(6px + env(safe-area-inset-bottom));
+  }
+
+  .lab-controls-primary .btn {
+    flex: 1 1 45%;
+    min-height: 40px;
+    font-size: 0.8rem;
+  }
+
+  .lab-controls-secondary .btn {
+    flex: 1 1 22%;
+    min-height: 30px;
+    padding: 2px 6px;
+    font-size: 0.68rem;
+  }
+
+  .lab-controls-tertiary .btn {
+    min-height: 22px;
+    padding: 1px 6px;
+    font-size: 0.58rem;
   }
 
   .btn kbd {
     display: none;
+  }
+
+  /* 診断は開いても本文を浮かせるだけにして、出題側の高さを一切奪わない。
+     見出しは本文より上に描いて、開いたまま閉じられるようにする。 */
+  .lab-diagnostics summary {
+    position: relative;
+    z-index: 13;
+    padding: 4px 10px;
+    font-size: 0.66rem;
+  }
+
+  .lab-diagnostics[open] .lab-diagnostics-body {
+    position: fixed;
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    z-index: 12;
+    max-height: 52dvh;
+    padding: 10px 12px 12px;
+    border: 1px solid var(--lab-line);
+    border-radius: 12px;
+    background: var(--lab-panel);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6);
+    overscroll-behavior: contain;
+  }
+
+  #lab-eq {
+    height: 64px;
   }
 }
 
@@ -572,6 +722,10 @@ body {
 
 .lab-calib-status.ok {
   color: #6fd08c;
+}
+
+.lab-calib-status.warn {
+  color: var(--lab-warn);
 }
 
 .lab-calib-status.error {

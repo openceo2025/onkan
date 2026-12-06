@@ -478,7 +478,67 @@
       browser: opts.browser || { user_agent: "", secure_context: null, screen: null },
       audio: opts.audio || { sample_rate: null, track_settings: {}, requested_constraints: {} },
       tuning: tuning,
-      profile_id: null
+      profile_id: null,
+      // 録音を取った場合だけ埋まる。リプレイ側の唯一の手掛かりなので session 側に置く。
+      recording: null,
+      // キャリブレーションで検出器へ実際に渡した設定。これが無いと、校正済みで録った音を
+      // 未校正の設定で流し直すことになり、live と replay の差が校正差なのか変更差なのか
+      // 分けられなくなる。
+      engine_options: null
+    };
+  }
+
+  // JSON へそのまま載る値だけを写す。関数や巨大配列を記録へ持ち込まない。
+  function plainOptions(options) {
+    if (!options || typeof options !== "object") return null;
+    var out = {};
+    var keys = Object.keys(options);
+    for (var i = 0; i < keys.length; i += 1) {
+      var value = options[keys[i]];
+      if (typeof value === "number" || typeof value === "boolean" || typeof value === "string" || value === null) {
+        out[keys[i]] = value;
+      } else if (Array.isArray(value) && value.every(function (item) { return typeof item === "number"; })) {
+        out[keys[i]] = value.slice();
+      }
+    }
+    return out;
+  }
+
+  // 録音の上限秒数。worker は開始時にこの長さぶんの Float32Array を一度に確保するので、
+  // 「足りない」と「端末の空きを食い潰す」の間を出題数から決める。
+  // 1 出題あたり 3.5 秒は自動送りでの実測目安。
+  var RECORDING_SECONDS_PER_TRIAL = 3.5;
+  var RECORDING_MARGIN_SECONDS = 20;
+  var RECORDING_MAX_SECONDS = 600;
+
+  function recordingBudgetSeconds(trialCount) {
+    var trials = Number(trialCount);
+    if (!isFinite(trials) || trials <= 0) return RECORDING_MAX_SECONDS;
+    return Math.min(
+      RECORDING_MAX_SECONDS,
+      Math.ceil(trials * RECORDING_SECONDS_PER_TRIAL) + RECORDING_MARGIN_SECONDS
+    );
+  }
+
+  /**
+   * 録音メタを記録用の形へ正規化する。
+   * start_sample_index はイベント timestamp_ms と同じストリーム原点で、
+   * これがあると WAV の中の位置と take を標本単位で対応付けられる。
+   * 取れなかった場合は null のままにし、後段で順序合わせへ落とす。
+   */
+  function normalizeRecordingInfo(info) {
+    if (!info) return null;
+    var rate = Number(info.sample_rate);
+    var startIndex = Number(info.start_sample_index);
+    var count = Number(info.sample_count);
+    return {
+      file_name: info.file_name || null,
+      sample_format: info.sample_format || "float32",
+      sample_rate: isFinite(rate) && rate > 0 ? Math.round(rate) : null,
+      start_sample_index: isFinite(startIndex) && startIndex >= 0 ? Math.round(startIndex) : null,
+      sample_count: isFinite(count) && count >= 0 ? Math.round(count) : null,
+      duration_ms: isFinite(count) && isFinite(rate) && rate > 0 ? Math.round((count / rate) * 1000) : null,
+      truncated: !!info.truncated
     };
   }
 
@@ -684,6 +744,40 @@
       return ensureDraft();
     }
 
+    /**
+     * 一つ前の出題へ戻る。
+     *
+     * 確定済みの take を書き換えも削除もしない。primary の座から降ろして
+     * `undone_by_operator` の印を付け、その trial を未消費に戻すだけである。
+     * 観測した事実はそのまま残り、KPI の分母からは外れ、同じ音がもう一度出題される。
+     * 結果を消せる作りにすると、都合の良い結果だけを残せてしまう。
+     */
+    function stepBack() {
+      // 未確定の操作が残っていれば、まずそれだけを戻す。
+      if (draft) {
+        draft = null;
+        ensureDraft();
+        return { undone: "draft", take: null };
+      }
+      for (var i = takes.length - 1; i >= 0; i -= 1) {
+        if (!takes[i].is_primary) continue;
+        var take = takes[i];
+        take.is_primary = false;
+        take.undone_by_operator = true;
+        delete primaryByTrial[take.trial_id];
+        for (var t = 0; t < trials.length; t += 1) {
+          if (trials[t].trial_id === take.trial_id) {
+            cursor = t;
+            break;
+          }
+        }
+        draft = null;
+        ensureDraft();
+        return { undone: "take", take: take };
+      }
+      return { undone: null, take: null };
+    }
+
     function next() {
       if (draft) commitTake();
       var trial = currentTrial();
@@ -703,6 +797,19 @@
 
     return {
       getSessionRecord: function () { return session; },
+      // 録音した WAV とこのセッションを結ぶ。start_sample_index はイベントの
+      // timestamp_ms と同じ原点なので、これが無いと後から音と take を対応付けられない。
+      setRecording: function (info) {
+        session.recording = normalizeRecordingInfo(info);
+        return session.recording;
+      },
+      // 検出器へ実際に渡した設定を記録へ残す。リプレイで同じ条件を再現するための唯一の手掛かり。
+      setEngineOptions: function (options, source) {
+        session.engine_options = options
+          ? { source: source || "calibration", options: plainOptions(options) }
+          : null;
+        return session.engine_options;
+      },
       getSequence: function () { return trials.slice(); },
       getCurrentTrial: currentTrial,
       getProgress: function () {
@@ -733,6 +840,7 @@
         draft = null;
         return true;
       },
+      stepBack: stepBack,
       next: next,
       isFinished: function () { return currentTrial() === null; },
       getSummary: function () { return summarizeAttempts(takes); },
@@ -915,15 +1023,19 @@
   // ---- 録音 export（T-605） ----
 
   /**
-   * mono Float32 PCM を 16bit PCM WAV へ包む。
+   * mono Float32 PCM を 32bit IEEE-float WAV へ包む（PITCH_LAB_SPEC 9 の回帰用 export 形式）。
    * 録音するのは filter を通す前の生 PCM なので、この WAV を createProcessor へ
    * 流し直せばライブと同じイベント列を再現できる。加工すると再現性が壊れる。
+   *
+   * 16bit へ落とさないのは、量子化と ±1.0 クリップが収録時に一度だけ効く不可逆な劣化で、
+   * あとから戻せないからである。保存庫の正本は入力そのものと同じ値にしておく。
    */
   function encodeWav(samples, sampleRate) {
     var rate = Math.round(Number(sampleRate));
     if (!(rate > 0)) throw new Error("sampleRate must be a positive number");
     var length = samples ? samples.length : 0;
-    var buffer = new ArrayBuffer(44 + length * 2);
+    var bytes = length * 4;
+    var buffer = new ArrayBuffer(44 + bytes);
     var view = new DataView(buffer);
 
     function writeAscii(offset, text) {
@@ -931,25 +1043,22 @@
     }
 
     writeAscii(0, "RIFF");
-    view.setUint32(4, 36 + length * 2, true);
+    view.setUint32(4, 36 + bytes, true);
     writeAscii(8, "WAVE");
     writeAscii(12, "fmt ");
-    view.setUint32(16, 16, true);          // PCM の fmt チャンク長
-    view.setUint16(20, 1, true);           // フォーマット: PCM
+    view.setUint32(16, 16, true);          // fmt チャンク長
+    view.setUint16(20, 3, true);           // フォーマット: IEEE float
     view.setUint16(22, 1, true);           // mono
     view.setUint32(24, rate, true);
-    view.setUint32(28, rate * 2, true);    // byte rate
-    view.setUint16(32, 2, true);           // block align
-    view.setUint16(34, 16, true);          // bits per sample
+    view.setUint32(28, rate * 4, true);    // byte rate
+    view.setUint16(32, 4, true);           // block align
+    view.setUint16(34, 32, true);          // bits per sample
     writeAscii(36, "data");
-    view.setUint32(40, length * 2, true);
+    view.setUint32(40, bytes, true);
 
     for (var s = 0; s < length; s += 1) {
       var value = samples[s];
-      if (!isFinite(value)) value = 0;
-      if (value > 1) value = 1;
-      if (value < -1) value = -1;
-      view.setInt16(44 + s * 2, Math.round(value * 32767), true);
+      view.setFloat32(44 + s * 4, isFinite(value) ? value : 0, true);
     }
     return buffer;
   }
@@ -972,6 +1081,9 @@
     ATTACK_STAGE_LEGACY_ONLY: ATTACK_STAGE_LEGACY_ONLY,
     encodeWav: encodeWav,
     buildRecordingFileName: buildRecordingFileName,
+    recordingBudgetSeconds: recordingBudgetSeconds,
+    normalizeRecordingInfo: normalizeRecordingInfo,
+    RECORDING_MAX_SECONDS: RECORDING_MAX_SECONDS,
     MODES: MODES,
     RESULTS: RESULTS,
     SCORED_RESULTS: SCORED_RESULTS,

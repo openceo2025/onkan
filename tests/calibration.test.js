@@ -1184,6 +1184,24 @@ test("a knock or a conversation during the quiet phase triggers an automatic ret
   assert.ok(speech.features.false_attack_candidates > 0);
 });
 
+test("a contaminated run still finishes with usable adjustments so the user can decide", () => {
+  // 家庭では誰かが一言喋るだけで再試行になり、いつまでも終わらなかった。
+  // 判定は落としたままにするが、計測は完走させて採否を利用者へ渡す。
+  for (const scene of ["impulse_knocks", "speech_nearby"]) {
+    const evaluation = runEnvironment(scene).evaluation;
+    assert.strictEqual(evaluation.ok, false, scene);
+    assert.strictEqual(evaluation.recoverable, true, `${scene} must stay usable`);
+    assert.ok(evaluation.adjustments, `${scene} must still carry adjustments`);
+    assert.strictEqual(evaluation.adjustments.noise_band_weight.length, 3, scene);
+  }
+
+  // 採用しても profile にはならない。永続化の経路は合格した run だけに閉じたままにする。
+  const { run, evaluation } = runEnvironment("speech_nearby");
+  assert.throws(() => run.buildProfile(evaluation, {
+    session_id: SESSION_ID, input_device_fingerprint: FINGERPRINT
+  }), /failed run/);
+});
+
 test("a failed run cannot be turned into a profile", () => {
   const { run, evaluation } = runEnvironment("speech_nearby");
   assert.strictEqual(evaluation.ok, false);

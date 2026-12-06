@@ -355,21 +355,22 @@ test("a session cannot claim timing KPI beyond the capability it actually had", 
 });
 
 test("encodeWav wraps raw mono PCM without touching the samples", () => {
-  const samples = new Float32Array([0, 0.5, -0.5, 1, -1]);
+  // 回帰用 export は 32bit float。量子化もクリップも入れない。
+  // ここが 16bit へ戻ると、収録し直せない録音が不可逆に劣化する。
+  const samples = new Float32Array([0, 0.5, -0.5, 1.25, -1.25]);
   const buffer = core.encodeWav(samples, 48000);
   const view = new DataView(buffer);
 
-  assert.equal(buffer.byteLength, 44 + samples.length * 2);
+  assert.equal(buffer.byteLength, 44 + samples.length * 4);
   assert.equal(String.fromCharCode(view.getUint8(0), view.getUint8(1), view.getUint8(2), view.getUint8(3)), "RIFF");
   assert.equal(String.fromCharCode(view.getUint8(8), view.getUint8(9), view.getUint8(10), view.getUint8(11)), "WAVE");
-  assert.equal(view.getUint16(20, true), 1, "PCM format");
+  assert.equal(view.getUint16(20, true), 3, "IEEE float format");
   assert.equal(view.getUint16(22, true), 1, "mono");
   assert.equal(view.getUint32(24, true), 48000);
-  assert.equal(view.getUint16(34, true), 16, "16-bit samples");
-  assert.equal(view.getInt16(44, true), 0);
-  assert.equal(view.getInt16(46, true), Math.round(0.5 * 32767));
-  assert.equal(view.getInt16(50, true), 32767, "+1.0 clamps to full scale");
-  assert.equal(view.getInt16(52, true), -32767, "-1.0 clamps to full scale");
+  assert.equal(view.getUint16(34, true), 32, "32-bit samples");
+  for (let i = 0; i < samples.length; i += 1) {
+    assert.equal(view.getFloat32(44 + i * 4, true), samples[i], `sample ${i} survives untouched`);
+  }
   assert.throws(() => core.encodeWav(samples, 0), /sampleRate/);
 });
 
@@ -529,7 +530,12 @@ function bootLab() {
 
   const context = vm.createContext(sandbox);
   // index.html が読み込む順序をそのまま再現する。
-  const loadOrder = scriptSources.map((src) => path.resolve(ROOT, "pitch-lab", src));
+  // 先頭が / のものは配信ルート基準、それ以外はページ基準で解決する（ブラウザと同じ）。
+  const loadOrder = scriptSources.map((src) => (
+    src.startsWith("/")
+      ? path.resolve(ROOT, `.${src}`)
+      : path.resolve(ROOT, "pitch-lab", src)
+  ));
   for (const file of loadOrder) {
     vm.runInContext(fs.readFileSync(file, "utf8"), context, { filename: path.basename(file) });
   }
@@ -542,6 +548,8 @@ function bootLab() {
     harness.timeFrame = timeFrame;
     harness.spectrum = spectrum;
   };
+  // 出題は「テスト開始」を押すまで進まない。主ボタンがその役を兼ねている。
+  harness.arm = () => elements.get("lab-next").click();
   harness.drive = (durationMs, fps = 60) => {
     const step = 1000 / fps;
     const end = harness.clock + durationMs;
@@ -584,6 +592,7 @@ test("the lab page boots, resolves every element it needs, and starts at C4", ()
 test("the staff draws a ledger line for C4 and an accidental for C#4", () => {
   const lab = bootLab();
   const staff = lab.els.get("lab-target-staff");
+  lab.arm();
 
   assert.match(staff.innerHTML, /ledger-line/, "C4 needs a ledger line below the staff");
   assert.ok(!/note-accidental/.test(staff.innerHTML), "C4 must not draw a sharp");
@@ -627,8 +636,13 @@ test("one microphone grant drives the ascending sweep without re-prompting", asy
   const started = await settle(lab, () => lab.els.get("lab-mic-toggle").textContent === "停止");
   assert.ok(started, "the microphone must start after one grant");
   assert.equal(lab.permissionRequests, 1);
-  assert.equal(lab.els.get("lab-session-status").textContent, "評価中");
+  // マイクを開いただけでは出題は進まない。録音開始とキャリブレーションの間に
+  // take が演奏なしで消費されるのを防ぐため、明示的に開始するまで待機する。
+  assert.equal(lab.els.get("lab-session-status").textContent, "待機");
   assert.equal(lab.els.get("lab-input-device").textContent, "device: Test Mic");
+
+  lab.arm();
+  assert.equal(lab.els.get("lab-session-status").textContent, "評価中");
 
   // C4 を弾く。検出後は自動で確定して次の半音へ進む。
   lab.setInput(makeTone(noteToFrequency("C4")), makeHarmonicSpectrum(noteToFrequency("C4")));
@@ -670,4 +684,55 @@ test("summary reports the worst note group and an octave-blind diagnostic", () =
     summary.confusion.find((row) => row.expected_note === "C#4"),
     { expected_note: "C#4", detected_note: "C#5", count: 1 }
   );
+});
+
+test("no trial is consumed until the operator starts the test", () => {
+  // マイク開始・条件設定・キャリブレーションの間に出題が進むと、その分の take が
+  // 演奏なしで消費される。実測で 51 問中 7 問がこれで失われた。
+  const lab = bootLab();
+  assert.match(lab.els.get("lab-next").innerHTML, /テスト開始/);
+
+  // 開始前は検出イベントが来ても take へ入らない。
+  lab.setInput(makeTone(noteToFrequency("C4")), makeHarmonicSpectrum(noteToFrequency("C4")));
+  lab.drive(1500);
+  assert.equal(lab.els.get("lab-progress").textContent, "1 / 51、1周目");
+  assert.equal(lab.els.get("lab-score-scored").textContent, "0");
+
+  lab.arm();
+  assert.match(lab.els.get("lab-next").innerHTML, /次へ/);
+  assert.equal(lab.els.get("lab-progress").textContent, "1 / 51、1周目");
+});
+
+test("stepping back re-issues the trial and keeps the old take as evidence", () => {
+  const session = core.createSession({ mode: "quick_sweep" });
+  const sequence = session.getSequence();
+
+  playTrial(session, sequence[0].expected_note, 0);
+  playTrial(session, "F4", 1000);
+  assert.equal(session.getCurrentTrial().trial_id, sequence[2].trial_id);
+  assert.equal(session.getSummary().primary_scored, 2);
+
+  const back = session.stepBack();
+  assert.equal(back.undone, "take");
+  // 同じ出題が戻ってくる。
+  assert.equal(session.getCurrentTrial().trial_id, sequence[1].trial_id);
+  // 確定済みの観測は消さない。primary の座から降りるだけ。
+  const takes = session.getTakes();
+  assert.equal(takes.length, 2);
+  assert.equal(takes[1].is_primary, false);
+  assert.equal(takes[1].undone_by_operator, true);
+  assert.equal(takes[1].result, "other_error", "the observed result itself is never rewritten");
+  assert.equal(session.getSummary().primary_scored, 1, "the undone take leaves the denominator");
+
+  // 弾き直せば同じ trial が改めて primary を持つ。
+  playTrial(session, sequence[1].expected_note, 2000);
+  assert.equal(session.getSummary().primary_scored, 2);
+  assert.equal(session.getCurrentTrial().trial_id, sequence[2].trial_id);
+});
+
+test("stepping back past the first trial does nothing instead of corrupting the cursor", () => {
+  const session = core.createSession({ mode: "quick_sweep" });
+  const first = session.getSequence()[0];
+  assert.equal(session.stepBack().undone, null);
+  assert.equal(session.getCurrentTrial().trial_id, first.trial_id);
 });

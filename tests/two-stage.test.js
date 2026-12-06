@@ -23,6 +23,8 @@ const {
 } = require("./helpers/tone.js");
 
 const DEFAULTS = OnkanPitchEngine.__test.defaults;
+// 締切は「締切 + 一度だけの延長」が上限。延長は答えが出かけている打鍵にしか掛からない。
+const DEADLINE_BOUND_MS = DEFAULTS.pitchDecisionDeadlineMs + (DEFAULTS.pitchDeadlineExtensionMs || 0);
 
 function runProcessor(pcm, {
   sampleRate = SAMPLE_RATE,
@@ -122,8 +124,8 @@ test("every attack gets exactly one terminal pitch inside the decision deadline"
     const matching = terminals.filter((p) => p.attack_id === attack.attack_id);
     assert.equal(matching.length, 1, `attack ${attack.attack_id} needs exactly one terminal pitch`);
     assert.ok(
-      matching[0].latencyMs <= DEFAULTS.pitchDecisionDeadlineMs,
-      `terminal latency ${matching[0].latencyMs}ms must not exceed the ${DEFAULTS.pitchDecisionDeadlineMs}ms deadline`
+      matching[0].latencyMs <= DEADLINE_BOUND_MS,
+      `terminal latency ${matching[0].latencyMs}ms must not exceed the ${DEADLINE_BOUND_MS}ms deadline`
     );
   }
 });
@@ -293,7 +295,7 @@ test("48 kHz input keeps the same deadline in milliseconds", () => {
 
   assert.ok(terminals.length >= 1);
   for (const terminal of terminals) {
-    assert.ok(terminal.latencyMs <= DEFAULTS.pitchDecisionDeadlineMs);
+    assert.ok(terminal.latencyMs <= DEADLINE_BOUND_MS);
   }
   assert.equal(terminals[0].rawNote, "C4");
 });

@@ -45,7 +45,7 @@
     spectralSustainMin: 0.020,
 
     // 入力レベルと環境音。感度つまみは主にここを調整する。
-    rmsAbsoluteMin: 0.0015,
+    rmsAbsoluteMin: 0.0008,
     noiseFactorStart: 2.45,
     noiseFactorSustain: 1.45,
     noiseFloorInitial: 0.0015,
@@ -90,6 +90,19 @@
     // 音声 render thread でも回せる短窓だけを使う。4096点 MPM はここに入れない。
     attackHopSamples: 128,
     attackWindowSamples: 512,
+    // 立ち上がりから外す低域と、その取り分の上限。
+    //
+    // 静かな部屋の無音3分を2台同時に録ると、R5G の attack 24件のうち21件は
+    // chromebook にも一定オフセットで出た (偶然の一致は3.3件)。つまり静音録音の
+    // attack の大半は端末の雑音ではなく部屋で実際に鳴った音である。片方にしか
+    // 出ない分だけが端末固有で、chromebook の40件は生の帯域で 20-120Hz に
+    // エネルギーの53%を置いていた。裏付けのある分は17%、実打鍵は3-4%である。
+    //
+    // そこで「低域の取り分」そのものを条件にする。閾値を超える dB 差ではなく比なので、
+    // 基準の高さに依らず、連打にも減衰にも中立である。実打鍵の分布からは10dB以上
+    // 離れており、上げ幅を稼ぐために実打鍵を削る取引になっていない。
+    attackLowFreqHz: 120,
+    attackLowFreqRejectDb: 0,
     // 直近の静穏区間に対して何 dB 跳ねたら立ち上がりとみなすか。
     attackRiseDb: 7.5,
     // attack 直後の二重検出を抑える不応期。16分音符 (>=110ms) を潰さない値にする。
@@ -117,10 +130,104 @@
     pitchWindowHopSamples: 1024,
     // 同じ raw MIDI がこの窓数そろえば受理する。単一フレームだけで決めないため。
     pitchAgreementWindows: 2,
+    // 打鍵が雑音床のこの倍率を超えていたら、安定の確認を省いて受理してよい。
+    //
+    // 安定の確認は、生活雑音の中から偽の答えを落とすために要る。しかし静かな部屋や
+    // 十分な音量の打鍵では落とすべき雑音が無く、確認を課すと弱音や遠い打鍵を
+    // 取りこぼすだけになる。実測（1m ピアニッシモ）では確認を入れると検出が
+    // 487 件から 288 件へ落ちた。落とす相手がいない場面で代償だけ払わない。
+    // 0 にすると常に確認する。
+    pitchStabilityBypassRatio: 20,
+    // 安定を確かめる最小の区間。最初の窓からこの時間ぶん、同じ高さに留まることを要求する。
+    //
+    // 隣り合う窓は 21ms しか離れていないので、そこだけを見ても人の声は十分安定に見える。
+    // 実測では、観測範囲を 240ms へ広げたときに初めて分離した（30cent 以内に収まる割合が
+    // 生活雑音 7% に対し 1m mf の実打鍵 84%）。締切 250ms の内側に収まる長さにする。
+    pitchStabilitySpanMs: 80,
+    // 基準の窓からの推定周波数がこのセント数以内でなければ「一致」と数えない。
+    //
+    // 同じ raw MIDI で揃うことだけを条件にすると、半音の幅 (±50 cent) の中で
+    // 滑っている音を「安定している」と読んでしまう。自宅の生活雑音 6.2 分 × 2 台の
+    // 実測では、受理された 66 件のうち打鍵後 90〜420ms の揺れが 30 cent 以内に
+    // 収まったのは 2% だけで、1m mf の実打鍵は 76% が収まり中央値は 3 cent だった。
+    // 人の声やテレビは滑り、打鍵された弦は滑らない。
+    pitchAgreementCents: 35,
     // 1窓目でも明らかに差が付いている場合だけ即時受理する。
     // 通常の identity gate より厳しいので、受理範囲は広がらず確定時刻だけ早くなる。
     pitchFastAcceptMargin: 0.12,
     pitchFastAcceptOctaveMargin: 0.18,
+    // 半音の格子からのずれの許容。0 で無効。
+    pitchTuningToleranceCents: 25,
+    // 楽器の基準ピッチのずれ（cent）。格子はこの分だけずらして見る。
+    pitchTuningReferenceCents: 0,
+    // 基準ピッチのずれを演奏から推定して格子へ足す。調律の狂ったアコースティックピアノで
+    // 格子の外に居続けて一つも答えられなくなるのを防ぐ。
+    pitchTuningAuto: true,
+    // 締切の時点で答えが立ち上がりかけている打鍵に限り、締切をこの分だけ一度だけ延ばす。0 で無効。
+    pitchDeadlineExtensionMs: 50,
+    // 揃いの良い打鍵は span を待たずに受理する。0 で無効。
+    pitchSteadyWindows: 3,
+    pitchSteadyCents: 5,
+    pitchSteadyTuningCents: 12,
+    pitchSteadyClarity: 0.8,
+    // 1 位の候補が同じ高さに居続けた打鍵は、窓ごとの候補差が閾値を割っていても受理する。0 で無効。
+    //
+    // 弱い打鍵や減衰の速い音色では、推定周波数は ±2cent で格子の真上に居続けるのに、
+    // 整数分の 1 の幻候補（f/3, f/4, f/5。スペクトル上の支持は雑音だけ）との差が
+    // 0.03〜0.15 を行き来して identity が窓ごとに点いたり消えたりする。連続を要求する
+    // 既存の規則はそのたびに数え直すので、音名が 8 窓ずっと同じでも締切へ落ちていた
+    // （実録音の確かめられた初打 1910 件で timeout 22 件のうち 12 件）。
+    //
+    // 判定に使うのは「何度も勝ったか」ではなく「同じ高さに居続けたか」である。
+    // 連続 pitchConsensusWindows 窓（窓の終端で 85ms、信号では 171ms）にわたって、
+    // 1 位の候補が同じ raw MIDI・互いに pitchConsensusCents 以内・格子から
+    // pitchConsensusTuningCents 以内・clarity が持続条件以上・rms が持続ゲート以上、
+    // かつ直近に別の音で identity を満たした窓が無いこと。雑音の 1 位候補は窓ごとに
+    // 入れ替わり、声は滑るので、この条件を満たさない（雑音だけの実録音 12.3 分で増分 0 件）。
+    pitchConsensusWindows: 5,
+    pitchConsensusCents: 6,
+    pitchConsensusTuningCents: 10,
+    // 2 位の候補が 1 位の整数倍（この cent 幅以内）にいる窓は票にしない。0 で無効。
+    // 1 位が整数分の 1 の幻で、真の音が上にいる疑いが残るため。
+    pitchConsensusHarmonicCents: 40,
+    // 「この発音で鳴り始めた音」とみなすのに要る、基音と奇数次倍音のパワーの立ち上がり (dB)。
+    // 合意による受理と、音の変わり目からの attack が使う。0 で無効。
+    // 実測では、新しい打鍵は 8〜42dB、鳴り続けている前の音は -4〜+6dB だった。
+    pitchNewEnergyMinRiseDb: 6,
+
+    // --- 音の変わり目からの attack ---
+    // 第1段は音量の立ち上がりしか見ない。前の音が鳴り終わらないうちに次を弾くと
+    // （レガート、ペダル、伸びる音色）、新しい音は鳴っているのに音量はほとんど上がらず、
+    // attack が立たない。attack が無ければ第2段も走らないので、その音は無かったことになる。
+    // 実録音の打鍵を並べ直した旋律（scripts/lab_melody.js）では、単独なら読める打鍵が、
+    // レガート・間隔 500ms で 35%、300ms で 62% 取り逃されていた。
+    //
+    // 連続観測の状態機械は、音量に頼らず「いま鳴っている音名」を追っている。そこで
+    // 状態機械が新しい音名を確定したのに、その発音に対応する attack が無いとき、
+    // 状態機械の確定を attack として扱い、第2段へ回す。音名を決めるのは第2段のままである。
+    //
+    // 入口を広げるのは演奏の最中だけにする。直近 pitchChangeAttackWindowMs の間に
+    // 第2段が受理した音があるときだけ有効で、物音しか無い部屋では従来どおり何も増えない。
+    // 0 で無効。
+    pitchChangeAttackWindowMs: 2500,
+    // 音量の attack からこの時間内の確定は、その attack と同じ発音とみなして何もしない。
+    pitchChangeAttackGuardMs: 250,
+    // 状態機械が確定した音が「いつ鳴り始めたか」を、この時間だけ過去の窓へ遡って探す。
+    //
+    // 状態機械の確定は発音から 100〜300ms 遅れ、遅れ方は音の組み合わせで大きく変わる
+    // （同じ音名のオクターブ違いへの変更は長く確認するので特に遅い）。確定時刻から固定の
+    // 時間だけ遡って発音位置とみなすと、遅れた確定では「発音の直前」のつもりの窓に
+    // 新しい音が入り込み、新しい音が「前から鳴っていた」ことになって受理されない
+    // （旋律ベンチのレガート・間隔 300ms で、timeout 115 件のうち 71 件がこれだった。
+    // 音名は 5〜6 窓ずっと正しく取れていた）。
+    // そこで確定した音の基音と 3 次倍音のレベルを過去の窓で測り、パワーが最も増えた
+    // 場所を鳴り始めとする（locateToneOnset）。
+    // 遡っても鳴り始めが見つからない音は、前から鳴っていた音なので attack を立てない。
+    pitchChangeAttackLookbackMs: 320,
+    // 変わり目からの attack を第2段が判定してよい時間（attack を立てた時点から）。
+    // 状態機械が確定した時点で、判定に要る窓は既に手元にある。長く待つと、
+    // 次に弾かれた音がこの attack の答えとして出てしまう。
+    pitchChangeAttackDecisionMs: 110,
 
     // --- T-608: timbre profile が動かしてよい唯一の候補採点パラメータ ---
     // 倍音を探す幅の倍率。1 は従来と完全に同じで、profile を当てない限り変わらない。
@@ -131,6 +238,10 @@
     // 診断用の候補内訳を frame へ載せる。lab 用であり、判定結果は変えない。
     diagnostics: false
   };
+
+  // 候補として試す周期の倍率。NSDF は真の周期の整数倍でも高い clarity を返すので、
+  // 2 倍だけを見ていると 3 倍・4 倍に落ちた場合に正解が候補へ入らない。
+  var PERIOD_PROBE_RATIOS = [2, 3, 4];
 
   var PARTIALS = [1, 2, 3, 4, 5, 6, 7];
   var PARTIAL_WEIGHTS = [1.0, 0.82, 0.68, 0.48, 0.40, 0.30, 0.24];
@@ -538,15 +649,24 @@
     }
 
     // FFT だけに上下オクターブの周期性を捏造させない。NSDF 配列上の実測値を使う。
+    //
+    // 倍率は 2 だけでは足りない。NSDF は真の周期の整数倍でも高い clarity を返すので、
+    // 3 倍・4 倍の周期に落ちることがある。自宅収録 21 本の実測では、大きく外した
+    // 120 件の大半が正確に f/3 (E4→A2, G4→C3, A4→D3) と f/4 であり、そのとき
+    // 正解音は候補にすら入っていなかった。候補に無いものは、あとでどれだけ
+    // うまく採点しても選べない。
     var snapshot = pool.slice();
     for (i = 0; i < snapshot.length; i += 1) {
-      var down = snapshot[i].frequency / 2;
-      var up = snapshot[i].frequency * 2;
-      if (down >= opts.minFrequencyHz) {
-        addCandidate(pool, down, nsdfSupportAtFrequency(nsdfPitch, down), false, "octave-probe");
-      }
-      if (up <= opts.maxFrequencyHz) {
-        addCandidate(pool, up, nsdfSupportAtFrequency(nsdfPitch, up), false, "octave-probe");
+      for (var r = 0; r < PERIOD_PROBE_RATIOS.length; r += 1) {
+        var ratio = PERIOD_PROBE_RATIOS[r];
+        var down = snapshot[i].frequency / ratio;
+        var up = snapshot[i].frequency * ratio;
+        if (down >= opts.minFrequencyHz) {
+          addCandidate(pool, down, nsdfSupportAtFrequency(nsdfPitch, down), false, "period-probe");
+        }
+        if (up <= opts.maxFrequencyHz) {
+          addCandidate(pool, up, nsdfSupportAtFrequency(nsdfPitch, up), false, "period-probe");
+        }
       }
     }
     return pool;
@@ -559,7 +679,7 @@
     return octaves >= 1 && Math.abs(cents - octaves * 1200) < 45;
   }
 
-  function refinePitchWithSpectrum(nsdfPitch, specData, specBinHz, options, spectrumFormat) {
+  function refinePitchWithSpectrum(nsdfPitch, specData, specBinHz, options, spectrumFormat, baselineProfile) {
     if (!nsdfPitch) return null;
     var opts = copyOptions(options);
     var profile = makeSpectrumProfile(specData, specBinHz, spectrumFormat);
@@ -593,6 +713,7 @@
       });
     }
     if (!evaluated.length) return null;
+
     evaluated.sort(function (a, b) { return b.score - a.score; });
 
     var best = evaluated[0];
@@ -1125,13 +1246,13 @@
     }
 
     /** 一窓ぶんの候補評価。状態機械を進めないので二段階側からも呼べる。 */
-    function evaluateWindow(timeBuf, sampleRate, spectrum) {
+    function evaluateWindow(timeBuf, sampleRate, spectrum, baselineProfile) {
       var pitch = detectPitchNsdf(timeBuf, sampleRate, opts.minFrequencyHz, opts.maxFrequencyHz, opts, analysisScratch);
       if (!pitch) return null;
       var spec = typeof spectrum === "function" ? spectrum() : null;
       return spec
-        ? refinePitchWithSpectrum(pitch, spec.data, spec.binHz, opts, spec.format)
-        : refinePitchWithSpectrum(pitch, null, 0, opts, null);
+        ? refinePitchWithSpectrum(pitch, spec.data, spec.binHz, opts, spec.format, baselineProfile)
+        : refinePitchWithSpectrum(pitch, null, 0, opts, null, baselineProfile);
     }
 
     function processFrame(input) {
@@ -1422,6 +1543,10 @@
     var hop = Math.max(1, opts.attackHopSamples | 0);
     var windowSamples = Math.max(hop, opts.attackWindowSamples | 0);
     var ring = new Float32Array(windowSamples);
+    // 低域の量を測るための窓。低域は上流の highpass より前の生信号から取る。
+    // highpass の後では落としたい成分自体が薄まり、比として使えない。
+    var lowRing = new Float32Array(windowSamples);
+    var lowFilter = createFilterChain({ highpassHz: 20, lowpassHz: opts.attackLowFreqHz }, sampleRate);
     var writeIndex = 0;
     var filled = 0;
     var sinceHop = 0;
@@ -1450,18 +1575,24 @@
       var sum = 0;
       var peak = 0;
       var clipped = 0;
+      var lowSum = 0;
       for (var i = 0; i < count; i += 1) {
         var v = ring[i];
         sum += v * v;
+        var l = lowRing[i];
+        lowSum += l * l;
         var a = v < 0 ? -v : v;
         if (a > peak) peak = a;
         if (a >= 0.985) clipped += 1;
       }
       var rms = count ? Math.sqrt(sum / count) : 0;
+      var lowRms = count ? Math.sqrt(lowSum / count) : 0;
       return {
         rms: rms,
         peak: peak,
         clippingRatio: count ? clipped / count : 0,
+        // 低域の取り分。打鍵は -12dB 以下、端末由来の低域うなりは 0dB 付近に出る。
+        lowFreqDb: rms > 1e-7 ? 20 * (Math.log(lowRms / rms) / Math.LN10) : SILENCE_DB,
         db: rms > 1e-7 ? 20 * (Math.log(rms) / Math.LN10) : SILENCE_DB
       };
     }
@@ -1493,8 +1624,11 @@
      * 返す sampleIndex は 1 の時点、つまり実際の立ち上がり位置である。
      * 確認に使った時間は emit を遅らせるだけで、報告される attack 時刻を動かさない。
      */
-    function pushSample(value) {
-      ring[writeIndex] = isFinite(value) ? value : 0;
+    function pushSample(value, rawValue) {
+      var sample = isFinite(value) ? value : 0;
+      var raw = rawValue === undefined ? sample : (isFinite(rawValue) ? rawValue : 0);
+      ring[writeIndex] = sample;
+      lowRing[writeIndex] = lowFilter.processSample(raw);
       writeIndex = (writeIndex + 1) % windowSamples;
       if (filled < windowSamples) filled += 1;
       processed += 1;
@@ -1548,7 +1682,8 @@
       var riseDb = level.db - baselineDb;
       var fluxDb = level.db - priorDb;
       if (riseDb >= opts.attackRiseDb && fluxDb >= opts.attackFluxDb &&
-          level.rms >= opts.rmsAbsoluteMin) {
+          level.rms >= opts.rmsAbsoluteMin &&
+          level.lowFreqDb < opts.attackLowFreqRejectDb) {
         candidate = {
           hops: 0,
           baselineDb: baselineDb,
@@ -1561,7 +1696,8 @@
             levelDb: level.db,
             baselineDb: baselineDb,
             riseDb: riseDb,
-            fluxDb: fluxDb
+            fluxDb: fluxDb,
+            lowFreqDb: level.lowFreqDb
           }
         };
         return null;
@@ -1602,6 +1738,10 @@
       throw new Error("sampleRate must be a positive number");
     }
     var emit = typeof options.onEvent === "function" ? options.onEvent : function () {};
+    // 診断専用。第2段の各窓で何が見えていたかを返すだけで、判定は一切変えない。
+    // 実録音の timeout や音域外の確定を解析するために使う。
+    var traceWindow = typeof options.onPitchWindow === "function" ? options.onPitchWindow : null;
+    var traceOnset = typeof options.onToneOnset === "function" ? options.onToneOnset : null;
     var twoStage = !!options.twoStage;
     var emitObservations = options.emitObservations !== false;
 
@@ -1612,10 +1752,14 @@
 
     var filter = createFilterChain(opts, sampleRate);
     var spectrumAnalyzer = createSpectrumAnalyzer(frameSize, sampleRate);
+    // 打鍵直前の窓を取るための作業領域。窓ごとに確保し直さない。
+    var baselineBuf = new Float32Array(frameSize);
     var attackDetector = twoStage ? createAttackDetector(opts, sampleRate) : null;
     var attackHop = attackDetector ? attackDetector.hopSamples : observationHop;
 
-    var historySize = frameSize + deadlineSamples + 2 * observationHop + 2 * attackHop;
+    var historySize = frameSize + deadlineSamples + 2 * observationHop + 2 * attackHop +
+      Math.ceil(sampleRate * ((opts.pitchDeadlineExtensionMs > 0 ? opts.pitchDeadlineExtensionMs : 0) +
+        (opts.pitchChangeAttackLookbackMs > 0 ? opts.pitchChangeAttackLookbackMs : 0)) / 1000) + 3 * frameSize;
     var history = new Float32Array(historySize);
     var written = 0;
     var observationBuf = new Float32Array(frameSize);
@@ -1626,6 +1770,25 @@
     var lastObservationIndex = 0;
     // canonical pitch から legacy noteon / retrigger を一度だけ派生させるための保持音。
     var canonicalHeldRawMidi = null;
+    // 音の変わり目からの attack のための文脈。
+    var lastAttackIndex = -Infinity;   // 直近の attack（音量・変わり目のどちらでも）
+    var lastAccepted = null;           // 第2段が直近に受理した音 { index, rawMidi }
+    var lastTrackedMidi = null;        // 状態機械が直前に確定していた音
+    var trackedOtherSinceAccepted = false; // 直近の受理のあと、状態機械が別の音を確定したか
+    var changeWindowSamples = Math.round((opts.pitchChangeAttackWindowMs / 1000) * sampleRate);
+    var changeGuardSamples = Math.round((opts.pitchChangeAttackGuardMs / 1000) * sampleRate);
+    var changeDecisionSamples = Math.round((opts.pitchChangeAttackDecisionMs / 1000) * sampleRate);
+    var changeLookbackSamples = Math.max(frameSize,
+      Math.round(((opts.pitchChangeAttackLookbackMs > 0 ? opts.pitchChangeAttackLookbackMs : 0) / 1000) * sampleRate));
+    // 過去の窓を測るための解析器は、判定用とは別に持つ。判定用の解析器は結果の配列を
+    // 使い回すので、状態機械が観測の途中で確定を知らせてきたときに同じ解析器を回すと、
+    // 状態機械がまだ読んでいるスペクトルを上書きしてしまう。
+    var lookAnalyzer = twoStage && changeWindowSamples > 0 ? createSpectrumAnalyzer(frameSize, sampleRate) : null;
+    var lookBuf = lookAnalyzer ? new Float32Array(frameSize) : null;
+    // 鳴り始めを探すとき、その音の成分が「いま鳴っている」とみなす下限（スペクトルの最大からの dB）。
+    var LOCATE_PRESENT_DB = 30;
+    // 鳴り始めを探すとき、直前のレベルを取る窓の数（最大を取る）。
+    var LOCATE_BASELINE_WINDOWS = 3;
 
     function msAt(sampleIndex) {
       return (sampleIndex / sampleRate) * 1000;
@@ -1663,6 +1826,175 @@
         timestamp_ms: ev.timestamp_ms,
         detection: ev
       });
+      if (twoStage && ev.type === "noteon") {
+        startPitchChangeAttack(ev);
+        lastTrackedMidi = typeof ev.rawMidi === "number" ? ev.rawMidi : null;
+        if (lastAccepted && lastTrackedMidi !== lastAccepted.rawMidi) trackedOtherSinceAccepted = true;
+      }
+    }
+
+    /**
+     * 状態機械が新しい音名を確定したのに、対応する attack が無い場合の入口。
+     *
+     * ここで音名は決めない。状態機械の音名は attack を立てる理由にだけ使い、
+     * 答えにするかどうかは第2段が同じ条件（格子・安定・合意）で決める。
+     * 状態機械の確定をそのまま答えにすると、生活雑音の誤受理が元へ戻る。
+     */
+    function startPitchChangeAttack(ev) {
+      if (!(changeWindowSamples > 0) || !lastAccepted) return;
+      var nowIndex = lastObservationIndex;
+      // 演奏の最中でなければ入口を広げない。
+      if (nowIndex - lastAccepted.index > changeWindowSamples) return;
+      // いま判定中の attack がある、または直前に attack があったなら、同じ発音である。
+      if (pending.length || nowIndex - lastAttackIndex < changeGuardSamples) return;
+      if (typeof ev.rawMidi !== "number" || !ev.effectiveInTargetRange || ev.clipping) return;
+      // 状態機械が同じ音を掴み直しただけなら入口にしない。トレモロのかかった音色や
+      // 減衰の途中では、押さえたままの音を状態機械がいったん手放して掴み直す。揺れ戻しは
+      // 成分の立ち上がりとしても見えるので、第2段の確認だけでは落とし切れず、
+      // 押さえているだけの音にもう一度答えが出る（実録音で実測）。
+      // 比べる相手は「状態機械が直前に確定していた音」であって「第2段が直前に受理した音」
+      // ではない。後者で絞ると、間の打鍵が timeout した後に同じ音へ戻る旋律まで失う。
+      // 同じ音の弾き直しは音量の attack が受け持つ。
+      // 減衰の途中でオクターブを取り違えただけの場合はここでは落とさず、その音の成分が
+      // 発音の前から立っていたことを第2段が確かめて落とす（roseSinceAttack）。
+      if (ev.rawMidi === lastTrackedMidi) return;
+      // 第2段が受理したばかりの音に、状態機械が後から追いついただけの場合も入口にしない。
+      // 状態機械は起動直後の校正や確定待ちで第2段より遅れることがあり、そのたびに
+      // 同じ発音へ attack をもう 1 つ立ててしまう。
+      if (ev.rawMidi === lastAccepted.rawMidi && !trackedOtherSinceAccepted) return;
+      // 直前の attack に答えが出ているなら、新しい音はその attack より後に鳴り始めている。
+      // 答えが出ていない（timeout した）なら、その attack と同じ発音でもよい。
+      // 音量の attack は立ったのに第2段が締切までに確かめ切れなかった打鍵を、
+      // 状態機械が後から確定したときに、もう一度だけ第2段へ回すためである。
+      var margin = 2 * pitchWindowHop;
+      var answered = lastAccepted.attackIndex === lastAttackIndex;
+      var onset = locateToneOnset(ev.frequency, nowIndex, lastAttackIndex + (answered ? margin : -margin));
+      // 遡っても鳴り始めが見つからない音は、前から鳴っていた音である。
+      if (onset === null) return;
+      var baselineEnd = Math.max(onset, frameSize);
+      // 同じ発音に音量の attack が既に立っていた（そして答えが出なかった）場合は、
+      // その attack より後ろへ置く。直前の窓は、測った鳴り始めの位置のままにする。
+      var index = Math.max(baselineEnd, lastAttackIndex + pitchWindowHop);
+      if (index + frameSize > nowIndex + changeDecisionSamples) return;
+      startPending({
+        decisionEndIndex: nowIndex + changeDecisionSamples,
+        baselineEndIndex: baselineEnd,
+        trackedMidi: ev.rawMidi,
+        sampleIndex: index,
+        timeMs: msAt(index),
+        rms: ev.rms || 0,
+        peak: 0,
+        clippingRatio: 0,
+        levelDb: null,
+        baselineDb: null,
+        riseDb: 0,
+        fluxDb: 0,
+        lowFreqDb: null,
+        source: "pitch_change"
+      });
+    }
+
+    /**
+     * frequency の音がいつ鳴り始めたかを、過去の窓から探す。
+     * 鳴り始めの直前で終わる窓の終端（= 鳴り始めの位置）を返す。見つからなければ null。
+     *
+     * 基音と 3 次倍音のレベルを、窓を 1 hop ずつ過去へずらして測る。重ならない隣どうしの
+     * 2 窓（ちょうど 1 窓ぶん離れた 2 つ）でパワーが最も増えた場所が鳴り始めである。
+     * 後ろの窓がまるごと新しい音の中にあり、前の窓がまるごと鳴り始めの前にあるとき、
+     * 増え方は最大になる。どちらかが鳴り始めをまたぐと小さくなる。
+     *
+     * 作り方の注意（どれも実測で外した）:
+     *  - 「いまのレベルより一定量低い、最も新しい窓」を探してはならない。基音がゆっくり
+     *    膨らむ音色（電子ピアノ）では、いまのレベルが鳴り始めの直後より高いので、
+     *    鳴り始めから 100ms 以上過ぎた窓を「直前」と取り違える。
+     *  - 増え方は dB の差ではなくパワーの差で比べる。dB で比べると、立ち上がりの遅い
+     *    音色（オルガン）で、雑音の底から最初にわずかに持ち上がった所が最大になり、
+     *    鳴り始めを 100ms 以上早く見積もる。
+     *  - その音の成分がいま実際に鳴っていることを先に確かめる。状態機械は立ち上がりの
+     *    途中で一時的に 1 オクターブ下を報告することがあり、そのとき基音と 3 次倍音の
+     *    位置には雑音しか無い。雑音のビンは窓ごとに 6dB 以上揺れるので、放っておくと
+     *    揺れを鳴り始めと取り違える。
+     *  - 直前のレベルは数窓の最大で取る。1 窓だけだと、雑音の谷や、半音隣の 2 音が
+     *    同じビンで打ち消し合った瞬間（うなりの谷）を「鳴る前」と取り違える。
+     *  - 立ち上がった直後だけでなく、いまも直前より高いことを要求する。
+     *
+     * 偶数次は 1 オクターブ上の音と共有なので見ない（roseSinceAttack と同じ理由）。
+     * earliestEnd より前には遡らない。直前の attack より前に鳴り始めた音は、
+     * その attack より後の新しい発音ではない。
+     *
+     * 見つけられない組み合わせが 2 つある（旋律ベンチで、取り逃しの大半がこの 2 つ）。
+     *  - 低い音域の半音隣（C4〜F#4 あたり）。基音が 1.3〜1.7 ビンしか離れておらず、
+     *    85ms の窓では前の音の裾と分離できない。3 次倍音が弱い音色では証拠が残らない。
+     *  - 1 オクターブ上への跳躍。新しい音の成分が全部、前の音の偶数次倍音と同じ位置に載る。
+     *    前の音の 2 次倍音が強いと、増え方が 6dB に届かない。
+     * どちらも閾値を下げては救えない。鳴り続けている音でも +4dB 前後まで揺れる（実測）。
+     * 裾に埋もれた基音の代わりに 2 次倍音で確かめる案は、ペダルの旋律でオクターブ誤りを
+     * 7 件 → 19 件に増やしたので採らなかった。
+     */
+    function locateToneOnset(frequency, nowIndex, earliestEnd) {
+      if (!(frequency > 0)) return null;
+      var binHz = lookAnalyzer.binHz;
+      var bins = oddPartialBins(frequency, binHz, frameSize / 2);
+      if (!bins.length) return null;
+      var b;
+      var j;
+      var oldest = Math.max(frameSize, written - historySize + frameSize);
+      var steps = Math.floor(changeLookbackSamples / pitchWindowHop);
+      var lag = Math.max(1, Math.round(frameSize / pitchWindowHop));
+      var levels = [];
+      var peakNow = -Infinity;
+      for (j = 0; j <= steps + LOCATE_BASELINE_WINDOWS - 1; j += 1) {
+        var end = nowIndex - j * pitchWindowHop;
+        if (end < oldest) break;
+        copyWindow(end, lookBuf);
+        var spectrum = lookAnalyzer.compute(lookBuf);
+        var row = [];
+        for (b = 0; b < bins.length; b += 1) row.push(spectrum[bins[b]]);
+        levels.push(row);
+        if (j === 0) {
+          var from = Math.max(1, Math.floor(SPECTRUM_MIN_HZ / binHz));
+          var to = Math.min(spectrum.length - 1, Math.ceil(SPECTRUM_MAX_HZ / binHz));
+          for (b = from; b <= to; b += 1) if (spectrum[b] > peakNow) peakNow = spectrum[b];
+        }
+      }
+      var present = false;
+      for (b = 0; b < bins.length; b += 1) {
+        if (levels[0][b] >= peakNow - LOCATE_PRESENT_DB) present = true;
+      }
+      var gains = [];
+      var bestGain = 0;
+      var bestJ = -1;
+      for (j = 0; present && j + lag < levels.length; j += 1) {
+        if (nowIndex - (j + lag) * pitchWindowHop < earliestEnd) break;
+        var base = [];
+        for (b = 0; b < bins.length; b += 1) {
+          var floorDb = levels[j + lag][b];
+          for (var w = 1; w < LOCATE_BASELINE_WINDOWS && j + lag + w < levels.length; w += 1) {
+            if (levels[j + lag + w][b] > floorDb) floorDb = levels[j + lag + w][b];
+          }
+          base.push(floorDb);
+        }
+        var gain = 0;
+        // 立ち上がった直後だけでなく、いまも直前より高いこと。
+        if (partialsRose(levels[j], base) && partialsRose(levels[0], base)) {
+          for (b = 0; b < bins.length; b += 1) {
+            gain += Math.pow(10, levels[j][b] / 10) - Math.pow(10, base[b] / 10);
+          }
+        }
+        gains.push(gain);
+        if (gain > bestGain) {
+          bestGain = gain;
+          bestJ = j;
+        }
+      }
+      if (traceOnset) {
+        traceOnset({ sample_index: nowIndex, frequency: frequency, levels: levels, gains: gains, best: bestJ, lag: lag, hop: pitchWindowHop, present: present, peak_db: peakNow });
+      }
+      if (bestJ < 0) return null;
+      // 基音がゆっくり膨らむ音色では、増え方の最大は鳴り始めより後ろへずれる。
+      // 最大の半分以上の増え方が続いているあいだは、その最初（最も古い位置）を鳴り始めとする。
+      while (bestJ + 1 < gains.length && gains[bestJ + 1] >= 0.5 * bestGain) bestJ += 1;
+      return nowIndex - (bestJ + lag) * pitchWindowHop;
     }
 
     var tracker = createTracker(opts, handleLegacyEvent);
@@ -1685,15 +2017,51 @@
     // ---- 第2段: attack ごとの terminal pitch ----
 
     function startPending(attack) {
+      // 打鍵の直前の窓。ここに既に立っている成分は、いま弾かれた音ではない。
+      // 参照が取れないほど手前が短い場合は null のままにし、判定へ影響させない。
+      var baselineProfile = null;
+      var source = attack.source || "energy";
+      // 変わり目からの attack は、測った鳴り始めの位置で切る。attack の位置そのものは、
+      // 同じ発音に先に立った音量の attack より後ろへずらしてあることがある。
+      var baselineEnd = attack.baselineEndIndex ? attack.baselineEndIndex : attack.sampleIndex;
+      lastAttackIndex = attack.sampleIndex;
+      if (source === "energy") {
+        // 音量の attack が来たら、判定中の「変わり目からの attack」は打ち切る。
+        // ここから先の窓には新しい打鍵が入るので、待ち続けると新しい音を
+        // 前の発音の答えとして出してしまう。
+        for (var p = 0; p < pending.length; p += 1) {
+          if (!pending[p].resolved && pending[p].source === "pitch_change") {
+            finishPending(pending[p], "timeout", "superseded", attack.sampleIndex, null, null, null);
+          }
+        }
+      }
+      if (baselineEnd >= frameSize && written - baselineEnd < historySize - frameSize) {
+        copyWindow(baselineEnd, baselineBuf);
+        baselineProfile = makeSpectrumProfile(
+          spectrumAnalyzer.compute(baselineBuf), spectrumAnalyzer.binHz, spectrumAnalyzer.format
+        );
+        if (!baselineProfile.available) baselineProfile = null;
+      }
       var record = {
+        baselineProfile: baselineProfile,
+        source: source,
+        trackedMidi: typeof attack.trackedMidi === "number" ? attack.trackedMidi : null,
+        // この attack を立てた時点。変わり目からの attack は過去へ遡った位置に置くので、
+        // 最初の何窓かは立てた瞬間にまとめて判定される。
+        createdIndex: written,
         attackId: nextAttackId,
         sampleIndex: attack.sampleIndex,
         timeMs: attack.timeMs,
         clipping: attack.clippingRatio >= opts.clippingRatioWarn,
-        deadlineIndex: attack.sampleIndex + deadlineSamples,
+        deadlineIndex: attack.decisionEndIndex || (attack.sampleIndex + deadlineSamples),
+        // 変わり目からの attack は延長しない。
+        extended: source === "pitch_change",
+        promising: false,
         nextWindowEnd: attack.sampleIndex + frameSize,
         agreeMidi: null,
         agreeCount: 0,
+        // 窓ごとの推定周波数の履歴。span ミリ秒前と比べるために持つ。
+        history: [],
         windows: 0,
         resolved: false
       };
@@ -1702,6 +2070,8 @@
       emit({
         type: "attack",
         attack_id: record.attackId,
+        // "energy" は音量の立ち上がり、"pitch_change" は状態機械が確定した音の変わり目。
+        source: source,
         sample_index: attack.sampleIndex,
         timestamp_ms: attack.timeMs,
         rms: attack.rms,
@@ -1710,24 +2080,39 @@
         baselineDb: attack.baselineDb,
         riseDb: attack.riseDb,
         fluxDb: attack.fluxDb,
+        lowFreqDb: attack.lowFreqDb,
         clipping: record.clipping,
         clippingRatio: attack.clippingRatio,
-        pitchDeadlineMs: opts.pitchDecisionDeadlineMs
+        // 締切の延長を有効にした場合は、延長込みの上限を知らせる。
+        pitchDeadlineMs: opts.pitchDecisionDeadlineMs + (opts.pitchDeadlineExtensionMs > 0 ? opts.pitchDeadlineExtensionMs : 0)
       });
     }
 
     function finishPending(record, status, rejectReason, endIndex, pitch, resolved, stats) {
       record.resolved = true;
+      learnTuning(record);
+      // 答えの時刻は「判定に使った窓の終わり」ではなく「実際に答えを出せた時刻」にする。
+      // 遡って置いた attack では、窓の終わりは attack を立てた時点より過去にある。
+      // 過去の時刻を報告すると、発音から答えまでの遅れを短く見せてしまう。
+      if (endIndex < record.createdIndex) endIndex = record.createdIndex;
       var timestampMs = msAt(endIndex);
       var trackerStatus = tracker.getStatus();
       var legacyType = null;
       if (status === "resolved" && resolved) {
         legacyType = canonicalHeldRawMidi === resolved.rawMidi ? "retrigger" : "noteon";
         canonicalHeldRawMidi = resolved.rawMidi;
+        // 「演奏の最中」とみなすのは、答えになる音（受理音域の内側）を受理したときだけである。
+        // 音域外の確定（部屋の低いうなりなど）で入口を開くと、物音しか無い部屋でも
+        // 変わり目からの attack が立つ。
+        if (resolved.effectiveInTargetRange) {
+          lastAccepted = { index: endIndex, rawMidi: resolved.rawMidi, attackIndex: record.sampleIndex };
+          trackedOtherSinceAccepted = false;
+        }
       }
       emit({
         type: "pitch",
         attack_id: record.attackId,
+        attackSource: record.source,
         status: status,
         rejectReason: rejectReason,
         legacyType: legacyType,
@@ -1746,6 +2131,7 @@
         rawInTargetRange: resolved ? resolved.rawInTargetRange : false,
         effectiveInTargetRange: resolved ? resolved.effectiveInTargetRange : false,
         octaveShift: opts.octaveShift | 0,
+        tuningReferenceCents: tuningReferenceCents(),
         frequency: pitch ? pitch.frequency : 0,
         clarity: pitch ? pitch.clarity : 0,
         confidence: pitch ? pitch.confidence : 0,
@@ -1760,6 +2146,169 @@
       });
     }
 
+    // ---- 基準ピッチの推定 ----
+    //
+    // 格子からのずれで雑音を落とすには、格子の位置（楽器の基準ピッチ）を知っている必要がある。
+    // 電子ピアノは A4=440Hz ちょうどだが、調律していないアコースティックピアノは全体で
+    // 20〜30cent ずれていることがあり、固定の格子で ±25cent を課すと一つも答えられない
+    // （実録音を -30cent ずらした模擬で exact 78.7% → 25.2%）。
+    //
+    // 推定には、格子で落とす前の窓を使う。落とした後の答えだけを材料にすると、
+    // ずれた楽器は一つも答えないので永久に学習できない。材料にするのは、4 窓以上
+    // 同じ高さに 10cent 以内で留まり、clarity の高い打鍵だけにする。声やテレビは滑るので
+    // ここへ入りにくく、入ってもずれの向きがばらばらなので平均を動かさない。
+    // 初めは A4=440Hz を事前分布として TUNING_PRIOR_WEIGHT 件ぶん持たせる。
+    // 3 件ぶんでは、ピアノを弾かずに生活雑音だけが入り続けた録音で基準が 19cent まで
+    // 流された。8 件ぶんなら雑音由来の標本が十数件入っても数 cent に収まり、
+    // -30cent の楽器でも 4 打鍵ほどで追いつく。
+    var TUNING_PRIOR_WEIGHT = 8;
+    // 基準を学ぶのは雑音床よりはっきり大きい打鍵からだけにする。
+    var TUNING_MIN_SNR = 4;
+    var TUNING_HISTORY = 16;
+    // 答えが早く出た打鍵は窓が 2〜3 しか無い。ここを大きくすると、格子が合って答え始めた途端に
+    // 学習が止まり、基準が許容の縁に取り残される（-30cent の模擬で -6cent 止まり）。
+    var TUNING_MIN_WINDOWS = 2;
+    var TUNING_MAX_SPREAD_CENTS = 10;
+    var TUNING_MIN_CLARITY = 0.9;
+    var tuningSamples = [];
+    var tuningAutoCents = 0;
+    // 合意による受理を止める「別の音がはっきり見えた」窓の有効期間（窓数）。
+    var CONSENSUS_CONTRA_WINDOWS = 8;
+    // 「この発音で鳴り始めた音」かどうかを確かめるときに見る倍音の上限（基音と 3 次）。
+    var NEW_ENERGY_MAX_PARTIAL = 3;
+    // 締切の延長のあいだに評価できる窓の数。合意があと何窓で成立するかの見積もりに使う。
+    var consensusExtensionWindows = opts.pitchDeadlineExtensionMs > 0
+      ? Math.floor(((opts.pitchDeadlineExtensionMs / 1000) * sampleRate) / pitchWindowHop) : 0;
+
+    /** 最寄りの半音からのずれ (cent)。格子は A4=440Hz。 */
+    function gridCents(frequency) {
+      var semis = 69 + (12 * Math.log(frequency / 440)) / Math.LN2;
+      return 100 * (semis - Math.round(semis));
+    }
+
+    /** ずれは ±50cent で一周するので、平均は角度で取る。 */
+    function circularMeanCents(values, priorWeight) {
+      var x = priorWeight;
+      var y = 0;
+      for (var i = 0; i < values.length; i += 1) {
+        var angle = (2 * Math.PI * values[i]) / 100;
+        x += Math.cos(angle);
+        y += Math.sin(angle);
+      }
+      return (100 * Math.atan2(y, x)) / (2 * Math.PI);
+    }
+
+    function wrapCents(value) {
+      var wrapped = ((value + 50) % 100 + 100) % 100 - 50;
+      return wrapped;
+    }
+
+    function learnTuning(record) {
+      if (!opts.pitchTuningAuto) return;
+      var evidence = record.tuningEvidence;
+      if (!evidence || evidence.length < TUNING_MIN_WINDOWS) return;
+      var center = circularMeanCents(evidence, 0);
+      for (var i = 0; i < evidence.length; i += 1) {
+        if (Math.abs(wrapCents(evidence[i] - center)) > TUNING_MAX_SPREAD_CENTS) return;
+      }
+      tuningSamples.push(center);
+      if (tuningSamples.length > TUNING_HISTORY) tuningSamples.shift();
+      tuningAutoCents = circularMeanCents(tuningSamples, TUNING_PRIOR_WEIGHT);
+    }
+
+    function tuningReferenceCents() {
+      return (opts.pitchTuningReferenceCents || 0) + (opts.pitchTuningAuto ? tuningAutoCents : 0);
+    }
+
+    function inTuneWithin(frequency, tolerance) {
+      if (!(frequency > 0)) return false;
+      return Math.abs(wrapCents(gridCents(frequency) - tuningReferenceCents())) <= tolerance;
+    }
+
+    /** 半音の格子（基準ピッチのずれ込み）から許容の内側にあるか。 */
+    function inTune(frequency) {
+      if (!(opts.pitchTuningToleranceCents > 0)) return true;
+      if (!(frequency > 0)) return false;
+      var deviation = wrapCents(gridCents(frequency) - tuningReferenceCents());
+      return Math.abs(deviation) <= opts.pitchTuningToleranceCents;
+    }
+
+    /** a が b の整数倍（2 倍以上）の近くにあるか。 */
+    function isHarmonicMultiple(a, b) {
+      if (!(a > 0) || !(b > 0) || a <= b) return false;
+      if (!(opts.pitchConsensusHarmonicCents > 0)) return false;
+      var k = Math.round(a / b);
+      return k >= 2 && Math.abs(centsBetween(a, b * k)) <= opts.pitchConsensusHarmonicCents;
+    }
+
+    /**
+     * いま pitchBuf に入っている窓で、frequency の基音と奇数次倍音が発音の直前より立ち上がっているか。
+     *
+     * 合意による受理は窓ごとの候補差を見ないぶん、「この attack で鳴り始めた音か」を
+     * 別に確かめる。離鍵の音や物音で attack が立つと、まだ鳴っている前の音が 5 窓続けて
+     * 1 位になり、前の音名がもう一度答えとして出る。練習画面は既に次の音符へ進んでいるので、
+     * それは次の音符への誤答になる。打鍵の直前の窓に既に同じ高さで立っていた成分は、
+     * いま弾かれた音の証拠にしない。直前の窓が取れなかった場合は判定材料が無いので通す。
+     */
+    function roseSinceAttack(record, frequency) {
+      if (!(opts.pitchNewEnergyMinRiseDb > 0)) return true;
+      var before = record.baselineProfile;
+      if (!before || !before.dataDb) return true;
+      var now = spectrumAnalyzer.compute(pitchBuf);
+      var bins = oddPartialBins(frequency, spectrumAnalyzer.binHz, now.length);
+      if (!bins.length) return true;
+      var nowDb = [];
+      var beforeDb = [];
+      for (var b = 0; b < bins.length; b += 1) {
+        nowDb.push(now[bins[b]]);
+        beforeDb.push(before.dataDb[bins[b]]);
+      }
+      return partialsRose(nowDb, beforeDb);
+    }
+
+    /**
+     * frequency の基音と奇数次倍音が載るビン。部分音ごとに最寄りの 1 つだけを取る。
+     *
+     * 隣のビンまで含めて最大を取ってはならない。半音隣の音の山を拾って、新しい音が
+     * 「直前から鳴っていた」ことになる（旋律ベンチのレガートで、新しい音の窓が通る割合は
+     * ±1 ビンで 76%、最寄りのビンで 93%。鳴り続けている前の音が通る割合はどちらも 0%）。
+     *
+     * 見るのは基音と奇数次だけにする。偶数次は 1 オクターブ上の音と共有なので、
+     * 「どのオクターブが新しく鳴ったか」の証拠にならない。偶数次まで数えると、
+     * 前から鳴っている D4 の上で D5 を弾いたとき、D5 の成分が D4 の偶数次として
+     * 立ち上がって見え、古い D4 を新しい音として通してしまう（ペダルの旋律で実測）。
+     */
+    function oddPartialBins(frequency, binHz, length) {
+      var bins = [];
+      for (var k = 1; k <= NEW_ENERGY_MAX_PARTIAL; k += 2) {
+        var bin = Math.round((frequency * k) / binHz);
+        if (frequency * k > HARMONIC_MAX_HZ || bin + 1 >= length) break;
+        bins.push(bin);
+      }
+      return bins;
+    }
+
+    /**
+     * 部分音（基音と 3 次倍音）ごとの「いま」と「直前」のレベル (dB) から、
+     * その音が新しく鳴り始めたとみなせるかを決める。
+     *
+     * パワーの合計が pitchNewEnergyMinRiseDb 以上増えたかで決める。部分音を別々に判定して
+     * 「どれか 1 つが増えた」で通してはならない。鳴り続けている音の上で 5 度上の音を
+     * 弾くと、古い音の 3 次倍音（新しい音の 2 次倍音と同じ位置）が増えるので、
+     * 古い音を新しい音として通す。合計で見れば、動かなかった基音が残る。
+     */
+    function partialsRose(nowDb, beforeDb) {
+      var minRise = opts.pitchNewEnergyMinRiseDb > 0 ? opts.pitchNewEnergyMinRiseDb : 6;
+      var nowPower = 0;
+      var beforePower = 0;
+      for (var i = 0; i < nowDb.length; i += 1) {
+        nowPower += Math.pow(10, nowDb[i] / 10);
+        beforePower += Math.pow(10, beforeDb[i] / 10);
+      }
+      if (!(beforePower > 0)) return true;
+      return 10 * (Math.log(nowPower / beforePower) / Math.LN10) >= minRise;
+    }
+
     function evaluatePendingWindow(record, endIndex) {
       record.windows += 1;
       copyWindow(endIndex, pitchBuf);
@@ -1769,17 +2318,171 @@
         finishPending(record, "rejected", "clipped", endIndex, null, null, stats);
         return;
       }
-      var pitch = tracker.evaluateWindow(pitchBuf, sampleRate, spectrumFor(pitchBuf));
+      var pitch = tracker.evaluateWindow(pitchBuf, sampleRate, spectrumFor(pitchBuf), record.baselineProfile);
       var resolved = pitch ? tracker.resolveNote(pitch.frequency) : null;
-      var startGate = tracker.getStatus().startGate;
-      if (!pitch || !resolved || stats.rms < startGate || !tracker.identityPasses(pitch, true)) {
+      var trackerNow = tracker.getStatus();
+      var startGate = trackerNow.startGate;
+      // 雑音床に対して十分大きい打鍵は、安定の確認を待たずに受理してよい。
+      var loudEnough = opts.pitchStabilityBypassRatio > 0 &&
+        trackerNow.noiseFloor > 0 &&
+        stats.rms >= trackerNow.noiseFloor * opts.pitchStabilityBypassRatio;
+      if (traceWindow) {
+        traceWindow({
+          attack_id: record.attackId,
+          source: record.source,
+          tracked_midi: record.trackedMidi,
+          rose: pitch ? roseSinceAttack(record, pitch.frequency) : null,
+          grid_cents: pitch ? wrapCents(gridCents(pitch.frequency) - tuningReferenceCents()) : null,
+          runner_up_frequency: pitch ? pitch.runnerUpFrequency : null,
+          window: record.windows,
+          sample_index: endIndex,
+          rms: stats.rms,
+          start_gate: startGate,
+          noise_floor: trackerNow.noiseFloor,
+          identity: pitch ? tracker.identityPasses(pitch, true) : false,
+          frequency: pitch ? pitch.frequency : null,
+          raw_midi: resolved ? resolved.rawMidi : null,
+          clarity: pitch ? pitch.clarity : null,
+          score: pitch ? pitch.score : null,
+          margin: pitch ? pitch.margin : null,
+          octave_margin: pitch ? pitch.octaveMargin : null,
+          spectral_confidence: pitch ? pitch.spectralConfidence : null,
+          has_spectrum: pitch ? !!pitch.hasSpectrum : false,
+          ambiguous: pitch ? !!pitch.ambiguous : false
+        });
+      }
+      var identified = !!(pitch && resolved && stats.rms >= startGate && tracker.identityPasses(pitch, true));
+      if (identified && pitch.clarity >= TUNING_MIN_CLARITY &&
+          trackerNow.noiseFloor > 0 && stats.rms >= trackerNow.noiseFloor * TUNING_MIN_SNR) {
+        if (!record.tuningEvidence || record.tuningMidi !== resolved.rawMidi) {
+          record.tuningEvidence = [];
+          record.tuningMidi = resolved.rawMidi;
+        }
+        record.tuningEvidence.push(gridCents(pitch.frequency));
+      }
+      var inTuneNow = identified && inTune(pitch.frequency);
+
+      // ---- 合意による受理 ----
+      // 窓ごとの 1 位候補を票として残す。票は identity を満たさなくてよいが、
+      // 格子の上・持続ゲート以上・持続条件以上の clarity であること。
+      var vote = null;
+      var sustainGate = Math.max(opts.rmsAbsoluteMin * 0.65, trackerNow.noiseFloor * opts.noiseFactorSustain);
+      // 2 位の候補が 1 位の整数倍にいる窓は票にしない。
+      //
+      // NSDF は真の周期の整数倍にも山を作るので、真の音 f に対して f/3 や f/4 が候補に並ぶのは
+      // いつものことで、そちらは疑わなくてよい。逆に 1 位の整数倍が 2 位に迫っているなら、
+      // 1 位の方が幻（真の音は上）である疑いが残る。実測では、生活雑音の中の E4 の打鍵で
+      // f/3 の A2 が 5 窓続けて 1 位になり、2 位はずっと E4 だった。ここで合意させると、
+      // 本物の打鍵を音域外の A2 として確定させてしまう。
+      if (opts.pitchConsensusWindows > 0 && pitch && resolved &&
+          stats.rms >= sustainGate &&
+          pitch.clarity >= opts.claritySustain &&
+          inTuneWithin(pitch.frequency, opts.pitchConsensusTuningCents) &&
+          !isHarmonicMultiple(pitch.runnerUpFrequency, pitch.frequency)) {
+        vote = { midi: resolved.rawMidi, frequency: pitch.frequency };
+      }
+      record.votes = record.votes || [];
+      record.votes.push(vote);
+      // identity を満たした窓は音名つきで覚えておく。別の音がはっきり見えた直後は合意させない。
+      record.identifiedWindows = record.identifiedWindows || [];
+      if (inTuneNow) record.identifiedWindows.push({ midi: resolved.rawMidi, window: record.windows });
+      var consensus = 0;
+      if (vote) {
+        for (var v = record.votes.length - 1; v >= 0; v -= 1) {
+          var earlier = record.votes[v];
+          if (!earlier || earlier.midi !== vote.midi ||
+              Math.abs(centsBetween(earlier.frequency, vote.frequency)) > opts.pitchConsensusCents) break;
+          consensus += 1;
+        }
+        var contradicted = false;
+        for (var c = record.identifiedWindows.length - 1; c >= 0; c -= 1) {
+          var seen = record.identifiedWindows[c];
+          if (record.windows - seen.window >= CONSENSUS_CONTRA_WINDOWS) break;
+          if (seen.midi !== vote.midi) { contradicted = true; break; }
+        }
+        if (consensus >= opts.pitchConsensusWindows && !contradicted &&
+            (record.source !== "pitch_change" || resolved.effectiveInTargetRange) &&
+            roseSinceAttack(record, pitch.frequency)) {
+          finishPending(record, "resolved", null, endIndex, pitch, resolved, stats);
+          return;
+        }
+      }
+
+      if (!inTuneNow) {
         record.agreeMidi = null;
         record.agreeCount = 0;
+        // 合意が延長のあいだに成立しうる打鍵だけ、締切の延長に値する。
+        //
+        // 票が 1 つ立っただけで延ばしてはならない。延長は既存の受理規則にも窓を足すので、
+        // 雑音の attack が 2 窓ぶん余計に試され、その間にたまたま identity を満たして
+        // 通ってしまう（実測: 生活雑音の録音で、延長された 10 窓目に D#4 が通った）。
+        record.promising = consensus > 0 && consensus + consensusExtensionWindows >= opts.pitchConsensusWindows;
         return;
       }
-      // 1 窓目でも明らかに差が付いているときだけ即時受理する。
-      // 受理条件は通常の identity gate より厳しいので、受理範囲は広がらず確定時刻だけ早くなる。
-      if (pitch.margin >= opts.pitchFastAcceptMargin && pitch.octaveMargin >= opts.pitchFastAcceptOctaveMargin) {
+      record.promising = true;
+      // span ミリ秒前の推定と同じ高さに留まっているか。
+      //
+      // 基準を一つ決めて外れるたびに測り直す作りにすると、候補がオクターブ間で
+      // 揺れるたびに区間が積み上がらず、安定している打鍵まで締切へ落ちる。
+      // 途中の揺れは無視し、「いまの高さ」と「span 前の高さ」だけを比べる。
+      record.history.push({ index: endIndex, frequency: pitch.frequency });
+      var spanSamples = Math.round((opts.pitchStabilitySpanMs / 1000) * sampleRate);
+      var heldLongEnough = false;
+      for (var h = 0; h < record.history.length; h += 1) {
+        var past = record.history[h];
+        if (endIndex - past.index < spanSamples) break;
+        if (Math.abs(centsBetween(pitch.frequency, past.frequency)) <= opts.pitchAgreementCents) {
+          heldLongEnough = true;
+          break;
+        }
+      }
+
+      // 即時受理は 2 窓目以降にだけ許す。
+      //
+      // 1 窓目は attack から 85ms、まだ立ち上がりの過渡しか入っていない。実測では
+      // ビブラフォンやオルガンで、この窓の候補に正解音がそもそも現れず、部屋の低域
+      // (C3 付近) が大差で勝って確定していた。2 窓目以降では同じ take が正しく
+      // G4 を選んでいる。ここで確定を急ぐと、あとの窓が持っている答えを捨てる。
+      // 即時受理も、高さが保たれている区間を満たすまでは出さない。
+      // ただし雑音床に対して十分大きい打鍵は、落とすべき雑音がいないので確認を省く。
+      // 格子の真上で、連続する窓の推定がほとんど動かない打鍵。
+      record.steady = record.steady || [];
+      // 変わり目からの attack は、答えにする音がその発音で立ち上がったことを必ず確かめる。
+      // 状態機械は減衰の途中で倍音や別の候補へ移ることがあり、それを新しい発音として
+      // 答えにすると「鍵盤を押さえているだけで別の音名が出る」ことになる。
+      // 前から鳴っていた成分は、新しい音の証拠にしない。
+      // さらに、受理音域の外の音では確定させない。前の音と重なっているあいだ、混ざった音は
+      // 2 音に共通の低い周期（C4 と G4 なら C3）を持ち、それが揃って見える。そこで確定すると
+      // この attack は終わってしまい、重なりが解けた後の本当の音を答えられない。
+      var newlySounded = record.source !== "pitch_change" ||
+        (resolved.effectiveInTargetRange && roseSinceAttack(record, pitch.frequency));
+      if (pitch.clarity >= opts.pitchSteadyClarity && inTuneWithin(pitch.frequency, opts.pitchSteadyTuningCents)) {
+        record.steady.push({ midi: resolved.rawMidi, frequency: pitch.frequency, window: record.windows, rose: newlySounded });
+      } else {
+        record.steady = [];
+      }
+      var steady = false;
+      if (opts.pitchSteadyWindows > 0 && record.steady.length >= opts.pitchSteadyWindows) {
+        var recent = record.steady.slice(-opts.pitchSteadyWindows);
+        steady = recent[recent.length - 1].window - recent[0].window === opts.pitchSteadyWindows - 1;
+        for (var q = 0; steady && q < recent.length; q += 1) {
+          // 立ち上がりは揃った窓の全部で確かめる。うなりで 1 窓だけ持ち上がった音を通さない。
+          if (recent[q].midi !== resolved.rawMidi || !recent[q].rose ||
+              Math.abs(centsBetween(recent[q].frequency, pitch.frequency)) > opts.pitchSteadyCents) steady = false;
+        }
+      }
+      if (steady && newlySounded &&
+          pitch.margin >= opts.candidateMarginStart && pitch.octaveMargin >= opts.octaveMarginStart) {
+        finishPending(record, "resolved", null, endIndex, pitch, resolved, stats);
+        return;
+      }
+      // 変わり目からの attack は、揃いの良い打鍵（上）と合意だけで受理する。
+      // 大きさに頼る近道と 2 窓の一致は使わない。前の音が鳴り続けている混ざった音では、
+      // 2 窓だけなら鳴っている別の音やオクターブ違いでも揃ってしまう
+      // （ペダルを踏んだ旋律・間隔 300ms の実測で誤答 14 件 → 6 件。レガートの正答は変わらない）。
+      var strictOnly = record.source === "pitch_change";
+      if (!strictOnly && record.windows >= 2 && (heldLongEnough || loudEnough) && newlySounded &&
+          pitch.margin >= opts.pitchFastAcceptMargin && pitch.octaveMargin >= opts.pitchFastAcceptOctaveMargin) {
         finishPending(record, "resolved", null, endIndex, pitch, resolved, stats);
         return;
       }
@@ -1788,7 +2491,8 @@
         record.agreeMidi = resolved.rawMidi;
         record.agreeCount = 1;
       }
-      if (record.agreeCount >= opts.pitchAgreementWindows) {
+      if (record.agreeCount >= opts.pitchAgreementWindows && !heldLongEnough && !loudEnough) return;
+      if (!strictOnly && record.agreeCount >= opts.pitchAgreementWindows && newlySounded) {
         finishPending(record, "resolved", null, endIndex, pitch, resolved, stats);
       }
     }
@@ -1805,6 +2509,19 @@
           record.nextWindowEnd += pitchWindowHop;
         }
         // 締切を過ぎたら必ず 1 件確定させる。attack が terminal 無しで残ることはない。
+        // 締切の時点で直前の窓が答えの条件を満たしていたら、一度だけ延ばす。
+        // 何も見えていない打鍵は延ばさない。延ばすのは答えが出かけている打鍵だけである。
+        if (!record.resolved && nowIndex >= record.deadlineIndex && !record.extended &&
+            record.promising && opts.pitchDeadlineExtensionMs > 0) {
+          record.extended = true;
+          record.deadlineIndex += Math.round((opts.pitchDeadlineExtensionMs / 1000) * sampleRate);
+          while (!record.resolved &&
+                 record.nextWindowEnd <= nowIndex &&
+                 record.nextWindowEnd <= record.deadlineIndex) {
+            evaluatePendingWindow(record, record.nextWindowEnd);
+            record.nextWindowEnd += pitchWindowHop;
+          }
+        }
         if (!record.resolved && nowIndex >= record.deadlineIndex) {
           finishPending(record, "timeout", "deadline", record.deadlineIndex, null, null, null);
         }
@@ -1837,7 +2554,7 @@
         written += 1;
 
         if (attackDetector) {
-          var attack = attackDetector.pushSample(y);
+          var attack = attackDetector.pushSample(y, samples[i]);
           if (attack) startPending(attack);
           if (written % attackHop === 0) advancePending(written);
         }

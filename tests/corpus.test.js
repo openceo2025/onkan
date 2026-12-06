@@ -248,17 +248,47 @@ test("decodeWav round-trips the lab encoder", () => {
   const wav = core.encodeWav(samples, 44100);
   const decoded = corpus.decodeWav(Buffer.from(wav));
   assert.equal(decoded.sampleRate, 44100);
+  assert.equal(decoded.sample_format, "float32");
   assert.equal(decoded.samples.length, samples.length);
   for (let i = 0; i < samples.length; i += 1) {
-    assert.ok(Math.abs(decoded.samples[i] - samples[i]) < 1 / 32767 + 1e-6);
+    // float32 の往復なのでビット単位で一致する。
+    assert.equal(decoded.samples[i], samples[i]);
   }
 });
 
-test("decodeWav refuses a file that is not 16-bit PCM", () => {
+test("decodeWav still reads the 16-bit corpus format", () => {
+  // 外部コーパスは 16bit PCM のまま置いてある。lab を float32 にしても読めること。
+  const frames = 500;
+  const header = Buffer.alloc(44);
+  header.write("RIFF", 0, "ascii");
+  header.writeUInt32LE(36 + frames * 2, 4);
+  header.write("WAVE", 8, "ascii");
+  header.write("fmt ", 12, "ascii");
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(44100, 24);
+  header.writeUInt32LE(44100 * 2, 28);
+  header.writeUInt16LE(2, 32);
+  header.writeUInt16LE(16, 34);
+  header.write("data", 36, "ascii");
+  header.writeUInt32LE(frames * 2, 40);
+  const body = Buffer.alloc(frames * 2);
+  for (let i = 0; i < frames; i += 1) {
+    body.writeInt16LE(Math.round(Math.sin((2 * Math.PI * 440 * i) / 44100) * 0.5 * 32767), i * 2);
+  }
+
+  const decoded = corpus.decodeWav(Buffer.concat([header, body]));
+  assert.equal(decoded.sampleRate, 44100);
+  assert.equal(decoded.sample_format, "pcm16");
+  assert.equal(decoded.samples.length, frames);
+});
+
+test("decodeWav refuses a format it cannot read losslessly", () => {
   const bogus = Buffer.alloc(64);
   bogus.write("RIFF", 0, "ascii");
   bogus.write("WAVE", 8, "ascii");
-  assert.throws(() => corpus.decodeWav(bogus), /wav|fmt|pcm/i);
+  assert.throws(() => corpus.decodeWav(bogus), /wav|fmt|pcm|float/i);
 });
 
 // ---- 助走区間 ----

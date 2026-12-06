@@ -140,6 +140,11 @@ noise-onlyでは意図発音がないため、attackとacceptedの個数を時�
 - false attack/min = 意図発音なしのattack / 評価分数
 - false accepted/min = 意図発音なしのaccepted pitch / 評価分数
 
+false attack は**環境を分けて数える**。`attack` は「いま音が鳴った」だけを言う段であり、部屋で実際に鳴った音に反応するのは仕様どおりの動作である。実測では、静かな部屋の無音3分を2台同時に録ると、片方に出たattack 24件のうち22件がもう1台にも同じずれで出た（偶然の一致は3.3件）。約7回/分は部屋そのものの物音であって、検出器が作り出したものではない。
+
+- **合成negativeコーパス（無音・定常雑音・短い衝撃音）**: 意図発音が存在しないことが定義から保証されるので、false attack をそのまま合否に使う。
+- **実機の録音（部屋・生活雑音）**: false attack は記録する。ただし合否には使わない。同じ部屋を2台以上で同時に録れる場合は、他の端末にも同時刻に出たものを `corroborated`、片方にしか出ないものを `device_only` として内訳を必ず添える。`device_only` だけが端末側の現象であり、改善の対象はここである。内訳は `node scripts/measure_false_attacks.js <wav> <wav> ...` が出す（1本目を軸にし、ずれは一致が最大になる位置から求める）。実機で合否に使うのは false accepted の方とする。
+
 attack:
 
 - onset precision / recall / F1を±50ms、±30ms、±20msで出す。
@@ -184,10 +189,10 @@ C4〜E5の必須ピアノ群:
 - other error rate `<= 0.5%`
 - ambiguous rate `<= 3%`
 - no-output rate `<= 2%`
-- false attack `<= 0.1回/分`
-- false accepted `<= 0.05回/分`
+- false attack: 合成negativeコーパスで `<= 0.1回/分`。実機の部屋では記録のみとし、合否に使わない（理由と内訳の取り方は5章）。`device_only` の割合が端末間で大きく違う場合は端末の問題として別に扱う。
+- false accepted: 合成negativeコーパスと静かな部屋の無音で `<= 0.05回/分`。生活雑音（会話・テレビ・台所音が常時ある部屋）は記録のみとし、合否に使わない（2026-09-26 決定。かなりうるさくした実録音で 0.3〜0.6回/分を許容とした）。
 - captured PCM onset→attack effect schedule `p95 <= 50ms`
-- attack→pitch確定 `p95 <= 180ms`
+- attack→pitch確定 `p95 <= 180ms`（締切は 250ms、答えが出かけている打鍵に限り 300ms まで延ばす）
 - 8分音符のattack/accepted recall `>= 95%`
 - 16分音符のattack/accepted recall `>= 90%`
 - clipping accepted: 0件

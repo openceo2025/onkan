@@ -246,11 +246,54 @@ test("the worker records raw PCM so a replay can reproduce the live run", async 
 
   const recorded = fromWorker.find((e) => e.type === "recording");
   assert.ok(recorded, "the worker must return the recording it was asked for");
-  const samples = new Float32Array(recorded.samples);
+  // 書き出しは確保済みバッファをそのまま転送し、有効長だけ添える。
+  // 長さぶんのコピーをもう一本作ると、長い録音で端末の空きを二倍食う。
+  assert.equal(typeof recorded.sampleCount, "number");
+  const samples = new Float32Array(recorded.samples, 0, recorded.sampleCount);
   assert.equal(recorded.sampleRate, SAMPLE_RATE);
   // filter を通す前の生 PCM がそのまま返ること。加工すると再現性が壊れる。
   assert.equal(samples.length, pcm.length);
   for (let i = 0; i < pcm.length; i += 997) assert.equal(samples[i], pcm[i]);
+  // 録音先頭のストリーム位置。これが無いと後から WAV と take を突き合わせられない。
+  assert.equal(recorded.startSampleIndex, 0);
+});
+
+test("the recording reports where in the stream it started", async () => {
+  // 録音を途中から始めた場合、その位置がイベントの timestamp_ms と同じ原点で返ること。
+  // ここが壊れると、収録済みの録音が全部突き合わせ不能になる。
+  const fromWorker = [];
+  const worker = createWorkerFromSource((event) => fromWorker.push(event.data));
+
+  worker.postMessage({
+    type: "init",
+    sampleRate: SAMPLE_RATE,
+    enginePath: "/pitch-engine.js",
+    emitObservations: false,
+    options: { calibrationMs: 0 }
+  });
+  await flush();
+  await flush();
+
+  const pcm = renderNotes([{ startMs: 100, durationMs: 300, frequency: noteToFrequency("E4") }]);
+  const startAt = 128 * 20;
+  for (let offset = 0; offset < pcm.length; offset += 128) {
+    if (offset === startAt) {
+      worker.postMessage({ type: "record", enabled: true, maxSeconds: 5 });
+      await flush();
+    }
+    const block = pcm.slice(offset, Math.min(pcm.length, offset + 128));
+    worker.postMessage({ type: "pcm", startSampleIndex: offset, samples: block.buffer });
+    await flush();
+  }
+  worker.postMessage({ type: "export" });
+  await flush();
+  await flush();
+
+  const recorded = fromWorker.find((e) => e.type === "recording");
+  assert.equal(recorded.startSampleIndex, startAt);
+  assert.equal(recorded.sampleCount, pcm.length - startAt);
+  const samples = new Float32Array(recorded.samples, 0, recorded.sampleCount);
+  assert.equal(samples[0], pcm[startAt]);
 });
 
 // ---- 3. detector の capability 分岐 ----

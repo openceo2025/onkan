@@ -210,7 +210,7 @@ function evaluateTwoStage(sampleRate) {
   const latencies = terminals.map((event) => event.latencyMs);
   const correct = resolved.filter((event, index) => notes[index] && event.rawNote === notes[index].expected);
   const orphaned = attacks.filter((attack) => !terminals.some((t) => t.attack_id === attack.attack_id));
-  const deadline = OPTIONS.pitchDecisionDeadlineMs;
+  const deadline = OPTIONS.pitchDecisionDeadlineMs + (OPTIONS.pitchDeadlineExtensionMs || 0);
 
   return {
     sampleRate,
@@ -417,7 +417,7 @@ function main() {
     "",
     "## Two-stage detection (T-605)",
     "",
-    `Ascending C4-E5 sweep pushed through \`OnkanPitchEngine.createProcessor({ twoStage: true })\`. Decision deadline: ${OPTIONS.pitchDecisionDeadlineMs} ms after the attack.`,
+    `Ascending C4-E5 sweep pushed through \`OnkanPitchEngine.createProcessor({ twoStage: true })\`. Decision deadline: ${OPTIONS.pitchDecisionDeadlineMs} ms after the attack, extended once by ${OPTIONS.pitchDeadlineExtensionMs || 0} ms for strikes whose last window already met the acceptance gates.`,
     "",
     "| sample rate | attacks | orphaned attacks | max attack error | max terminal latency | over deadline | terminal note correct |",
     "|---|---:|---:|---:|---:|---:|---:|",

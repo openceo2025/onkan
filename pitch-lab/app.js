@@ -34,6 +34,14 @@
     unsubscribePitch: null,
     recording: false,
     recordedAudio: null,
+    recordBudgetSeconds: 0,
+    recordStartedAt: 0,
+    recordTimer: null,
+    // 実測中は端末に触らないので、画面が消えると出題が読めなくなる。
+    wakeLock: null,
+    // マイク開始・条件設定・キャリブレーションの間に出題が進んでしまうと、
+    // その分の take が演奏なしで消費される。明示的に開始するまで観測しない。
+    armed: false,
     // T-608: 直近の環境キャリブレーション結果。現在の MediaStream にしか属さない。
     calibrationResult: null,
     // T-608 実装順5: quick の収録と結果。永続化せず、セッション終了で捨てる。
@@ -135,7 +143,16 @@
     setText(els.targetNote, progress.expected_note);
     setText(els.instruction, progress.expected_note + " を1回弾いてください。");
     setText(els.progress, progress.position + " / " + progress.total + "、" + progress.repeat + "周目");
-    setText(els.sessionStatus, state.running ? "評価中" : "未開始");
+    setText(els.sessionStatus, !state.running ? "未開始" : (state.armed ? "評価中" : "待機"));
+  }
+
+  function resetAttackCard() {
+    if (!els.attackCard) return;
+    els.attackCard.className = "lab-card";
+    setText(els.attackState, "待機");
+    setText(els.attackId, null);
+    setText(els.attackTime, null);
+    setText(els.attackToPitch, null);
   }
 
   function resetPitchCard() {
@@ -232,6 +249,7 @@
   // ---- 検出器の購読 ----
 
   function handleEvent(event) {
+    if (!state.armed) return;
     if (!state.session || !state.running || state.session.isFinished()) return;
     pushEventLog(fixed(event.timestamp_ms, 0) + "ms " + event.type + " " + (event.raw_note || "-") + (event.answerable ? "" : " (rejected)"));
 
@@ -252,6 +270,7 @@
 
   // 第1段。音名を持たないので、ここでは時刻だけを見せる。
   function handleAttack(attack) {
+    if (!state.armed) return;
     if (!state.session || !state.running || state.session.isFinished()) return;
     pushEventLog(fixed(attack.timestamp_ms, 0) + "ms attack #" + attack.attack_id);
     state.session.observeAttack(attack);
@@ -264,6 +283,7 @@
 
   // 第2段。attack_id で第1段と結ぶ terminal pitch。
   function handleTerminalPitch(pitch) {
+    if (!state.armed) return;
     if (!state.session || !state.running || state.session.isFinished()) return;
     pushEventLog(
       fixed(pitch.timestamp_ms, 0) + "ms pitch #" + pitch.attack_id + " " +
@@ -278,7 +298,8 @@
 
   function handleFrame(frame) {
     if (!state.session || !state.running) return;
-    if (!state.session.isFinished()) state.session.observeFrame(frame);
+    // 開始前は観測だけ止め、表示は続ける。校正チップやレベルはマイク開始直後から要る。
+    if (state.armed && !state.session.isFinished()) state.session.observeFrame(frame);
 
     setText(els.diagState, frame.state);
     setText(els.diagReject, frame.reject_reason);
@@ -306,6 +327,28 @@
       environment: els.environment.value.trim(),
       device_label: els.deviceLabel.value.trim()
     };
+  }
+
+  // 出題を開始する。ここを押すまで、打鍵も物音も take へ入らない。
+  function armSession() {
+    startSession();
+    state.armed = true;
+    renderPrimaryButton();
+    renderTrial();
+    setNotice("");
+  }
+
+  function disarmSession() {
+    state.armed = false;
+    clearAutoAdvance();
+    renderPrimaryButton();
+  }
+
+  function renderPrimaryButton() {
+    if (!els.next) return;
+    els.next.innerHTML = state.armed
+      ? '次へ <kbd>Space</kbd>'
+      : 'テスト開始 <kbd>Space</kbd>';
   }
 
   function startSession() {
@@ -352,6 +395,32 @@
     };
   }
 
+  // ---- 画面のスリープ抑止 ----
+  //
+  // 出題ループは端末に触らずに進むので、放っておくと画面が消えて出題が見えなくなる。
+  // 取得できない端末でも計測自体は続くので、失敗しても診断ログに残すだけにする。
+
+  function requestWakeLock() {
+    if (state.wakeLock) return;
+    if (!navigator.wakeLock || typeof navigator.wakeLock.request !== "function") {
+      pushEventLog("wake lock 非対応の端末です");
+      return;
+    }
+    navigator.wakeLock.request("screen").then(function (sentinel) {
+      state.wakeLock = sentinel;
+      sentinel.addEventListener("release", function () { state.wakeLock = null; });
+    }).catch(function (err) {
+      pushEventLog("wake lock 取得失敗: " + err.message);
+    });
+  }
+
+  function releaseWakeLock() {
+    if (!state.wakeLock) return;
+    var sentinel = state.wakeLock;
+    state.wakeLock = null;
+    if (typeof sentinel.release === "function") sentinel.release().catch(function () {});
+  }
+
   // ---- マイク ----
 
   function startMic() {
@@ -375,10 +444,14 @@
       if (detector.onAttack) state.unsubscribeAttack = detector.onAttack(handleAttack);
       if (detector.onPitch) state.unsubscribePitch = detector.onPitch(handleTerminalPitch);
       renderCapability();
+      requestWakeLock();
       els.micToggle.textContent = "停止";
       setNotice(detector.getInputNotice());
       describeInputDevice();
       startSession();
+      disarmSession();
+      renderTrial();
+      setNotice("録音するならここで録音開始を押し、そのあと「テスト開始」を押してください。");
     }).catch(function (err) {
       els.micToggle.disabled = false;
       setNotice(err.message, "error");
@@ -419,20 +492,45 @@
     }
   }
 
+  // 録音上限に静かに到達すると、スイープの後半だけ音が無い WAV ができる。
+  // 残り時間をボタンへ出し、切れる前に気づけるようにする。
+  function renderRecordingClock() {
+    if (!state.recording) return;
+    var remaining = Math.max(0, state.recordBudgetSeconds - (Date.now() - state.recordStartedAt) / 1000);
+    var minutes = Math.floor(remaining / 60);
+    var seconds = Math.floor(remaining % 60);
+    els.recordAudio.textContent = "■ " + minutes + ":" + (seconds < 10 ? "0" : "") + seconds;
+    els.recordAudio.className = "btn btn-mini btn-recording" + (remaining <= 30 ? " btn-recording-low" : "");
+  }
+
+  function stopRecordingClock() {
+    if (state.recordTimer) {
+      window.clearInterval(state.recordTimer);
+      state.recordTimer = null;
+    }
+    els.recordAudio.className = "btn btn-ghost btn-mini";
+  }
+
   function toggleRecording() {
     if (!detector.startRecording || !detector.stopRecording) return;
     if (!state.recording) {
-      if (!detector.startRecording()) {
+      var trials = state.session ? state.session.getSequence().length : 0;
+      var budget = core.recordingBudgetSeconds(trials);
+      if (!detector.startRecording(budget)) {
         setNotice("録音を開始できませんでした。二段階検出が有効な場合のみ録音できます。", "error");
         return;
       }
       state.recording = true;
-      els.recordAudio.textContent = "録音停止";
+      state.recordBudgetSeconds = budget;
+      state.recordStartedAt = Date.now();
       els.exportWav.disabled = true;
-      setNotice("録音中です。生PCMのまま保持し、加工はしません。");
+      renderRecordingClock();
+      state.recordTimer = window.setInterval(renderRecordingClock, 1000);
+      setNotice("録音中です。生PCMのまま保持し、加工はしません。上限 " + Math.round(budget / 60) + " 分。");
       return;
     }
     state.recording = false;
+    stopRecordingClock();
     els.recordAudio.textContent = "録音開始";
     els.recordAudio.disabled = true;
     detector.stopRecording().then(function (recorded) {
@@ -443,13 +541,37 @@
       }
       state.recordedAudio = recorded;
       els.exportWav.disabled = false;
+      // 先に session へ結び付ける。JSONL を先に保存されても手掛かりが残るようにする。
+      attachRecordingToSession(null);
       setNotice(
         "録音を保持しました: " + (recorded.samples.length / recorded.sampleRate).toFixed(1) + "秒" +
-        (recorded.truncated ? "（上限で打ち切り）" : "") + "。WAV保存できます。"
+        (recorded.truncated ? "（上限で打ち切り。WAVは途中までです）" : "") + "。WAV保存できます。",
+        recorded.truncated ? "error" : ""
       );
     }).catch(function (err) {
       els.recordAudio.disabled = false;
       setNotice(err.message, "error");
+    });
+  }
+
+  // 検出器へ実際に渡した設定をセッションへ写す。校正済みで録った音を
+  // 未校正の設定で流し直すと、差が校正由来か変更由来か分けられなくなる。
+  function recordEngineOptions(options, source) {
+    if (!state.session) return;
+    state.session.setEngineOptions(options, source);
+    state.saved = false;
+  }
+
+  function attachRecordingToSession(fileName) {
+    if (!state.session || !state.recordedAudio) return;
+    var recorded = state.recordedAudio;
+    state.session.setRecording({
+      file_name: fileName,
+      sample_format: "float32",
+      sample_rate: recorded.sampleRate,
+      start_sample_index: recorded.startSampleIndex,
+      sample_count: recorded.samples.length,
+      truncated: recorded.truncated
     });
   }
 
@@ -458,8 +580,10 @@
     var recorded = state.recordedAudio;
     var buffer = core.encodeWav(recorded.samples, recorded.sampleRate);
     var name = core.buildRecordingFileName(state.session.getSessionRecord(), recorded.sampleRate);
+    attachRecordingToSession(name);
     download(name, buffer, "audio/wav");
-    setNotice("WAVを保存しました: " + name);
+    state.saved = false;
+    setNotice("WAVを保存しました: " + name + "。JSONLも保存し直してください。");
   }
 
   function stopMic() {
@@ -474,6 +598,8 @@
     state.unsubscribeAttack = null;
     state.unsubscribePitch = null;
     state.recording = false;
+    disarmSession();
+    releaseWakeLock();
     els.micToggle.textContent = "マイク開始";
     setText(els.sessionStatus, state.saved ? "保存済み" : "停止");
     els.calibrationState.textContent = "校正: -";
@@ -485,6 +611,13 @@
   //
   // 測るのは環境音だけで、期待音も演奏も要求しない。
   // 結果は現在の MediaStream にしか結び付かないので、保存も送信もしない。
+
+  // 音が混ざっただけで計測自体は成立している場合の文面。やり直すかどうかを尋ねる。
+  var CALIB_CONTAMINATION_MESSAGES = {
+    impulse_during_quiet: "静かにする区間に物音が入りました。",
+    voice_or_movement_during_quiet: "静かにする区間に会話か動きが入りました。",
+    not_enough_valid_silence: "静かな区間が短く、環境音を測れた時間が足りていません。"
+  };
 
   var CALIB_RETRY_MESSAGES = {
     recording_incomplete: "録音が5秒に届きませんでした。もう一度お試しください。",
@@ -589,8 +722,23 @@
         run.pushSamples(recording.samples);
         var evaluation = run.evaluate();
         renderCalibResult(evaluation);
-        if (!evaluation.ok) {
+        if (!evaluation.ok && !evaluation.recoverable) {
           setCalibStatus(CALIB_RETRY_MESSAGES[evaluation.reason] || ("再試行が必要です: " + evaluation.reason), "error");
+          return;
+        }
+        if (!evaluation.ok) {
+          // 物音や声が入っても計測は完走している。捨てるかどうかは利用者が決める。
+          var retry = window.confirm(
+            (CALIB_CONTAMINATION_MESSAGES[evaluation.reason] || "計測中に想定外の音が入りました。")
+            + "\n\nOK: もう一度やり直す\nキャンセル: この結果のまま使う"
+          );
+          if (retry) {
+            setCalibStatus("やり直してください。もう一度「開始」を押してください。");
+            return;
+          }
+          state.calibrationResult = { run: run, evaluation: evaluation };
+          els.calibApply.disabled = false;
+          setCalibStatus("音が入ったまま採用します。検出はやや慎重寄りになります。", "warn");
           return;
         }
         state.calibrationResult = { run: run, evaluation: evaluation };
@@ -612,6 +760,7 @@
       null
     );
     detector.applyCalibration(applied.options);
+    recordEngineOptions(applied.options, "environment_calibration");
     els.calibClear.disabled = false;
     var pending = applied.pending.length ? "（未反映: " + applied.pending.join(", ") + "）" : "";
     setCalibStatus("環境補正を適用しました: " + applied.applied.join(", ") + pending, "ok");
@@ -620,6 +769,7 @@
 
   function clearEnvironmentCalibration() {
     detector.clearCalibration();
+    recordEngineOptions(null);
     els.calibClear.disabled = true;
     setCalibStatus("環境補正を外し、共通の検出器へ戻しました。");
     pushEventLog("environment calibration cleared");
@@ -786,6 +936,7 @@
   function applyQuickCalibration() {
     if (!state.quickResult || !state.quickResult.ok) return;
     detector.applyCalibration(state.quickResult.appliedOptions.options);
+    recordEngineOptions(state.quickResult.appliedOptions.options, "quick_timbre_calibration");
     els.calibClear.disabled = false;
     els.quickApply.disabled = true;
     var pending = state.quickResult.appliedOptions.pending;
@@ -1128,6 +1279,7 @@
         window.OnkanPitchEngine.getDefaults(), environmentProfileForComparison(), evidenced
       );
       detector.applyCalibration(applied.options);
+      recordEngineOptions(applied.options, "timbre_profile:" + evidenced.profile_id);
       els.calibClear.disabled = false;
       els.holdoutActivate.disabled = true;
       setHoldoutStatus("保存して有効化しました: " + applied.applied.join(", "), "ok");
@@ -1158,6 +1310,7 @@
         remove.addEventListener("click", function () {
           store.remove(row.profile.profile_id).then(function () {
             detector.clearCalibration();
+            recordEngineOptions(null);
             refreshProfileList();
           });
         });
@@ -1173,6 +1326,7 @@
     if (!store) return;
     var activeId = store.activeProfileId();
     detector.clearCalibration();
+    recordEngineOptions(null);
     if (!activeId) {
       setText(els.profileStatus, "有効なプロファイルはありません。共通の検出器のままです。");
       return;
@@ -1187,6 +1341,7 @@
     var store = profileStore();
     if (!store) return;
     detector.clearCalibration();
+    recordEngineOptions(null);
     writeSnapshot(FULL_SNAPSHOT_KEY, null);
     writeSnapshot(HOLDOUT_SNAPSHOT_KEY, null);
     store.clearAll().then(function () {
@@ -1246,7 +1401,15 @@
       if (state.running) stopMic(); else startMic();
     });
 
-    els.next.addEventListener("click", advance);
+    els.next.addEventListener("click", function () {
+      if (!state.armed) {
+        armSession();
+        // マイクが無くても開始は妨げない。手送りで譜面を確認したい場合がある。
+        if (!state.running) setNotice("マイクが開始されていません。検出は動きません。", "error");
+        return;
+      }
+      advance();
+    });
     els.noOutput.addEventListener("click", function () {
       commitWith(function () { return state.session.markNoOutput(); });
     });
@@ -1265,10 +1428,18 @@
     els.undo.addEventListener("click", function () {
       if (!state.session) return;
       clearAutoAdvance();
-      var undone = state.session.undo();
-      state.session.beginTake(now());
+      var result = state.session.stepBack();
       resetPitchCard();
-      setNotice(undone ? "未確定の操作を戻しました。" : "確定済みのtakeは戻せません。");
+      resetAttackCard();
+      if (result.undone === "take") {
+        setNotice("一つ前の出題へ戻りました。前の結果は診断takeとして残します。");
+      } else if (result.undone === "draft") {
+        setNotice("未確定の操作を戻しました。");
+      } else {
+        setNotice("これ以上は戻れません。");
+      }
+      renderScore();
+      renderTrial();
     });
     els.save.addEventListener("click", saveSession);
     els.recordAudio.addEventListener("click", toggleRecording);
@@ -1312,10 +1483,16 @@
       els.settings.hidden = true;
       els.settingsToggle.setAttribute("aria-expanded", "false");
       startSession();
-      setNotice("新しい条件でセッションを作り直しました。");
+      disarmSession();
+      renderTrial();
     });
     els.autoAdvance.addEventListener("change", function () {
       state.autoAdvance = els.autoAdvance.checked;
+    });
+
+    // wake lock はタブを離れると解放される。戻ってきたら計測中だけ取り直す。
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "visible" && state.running) requestWakeLock();
     });
 
     document.addEventListener("keydown", function (ev) {
@@ -1323,7 +1500,8 @@
       if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
       if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
       var key = ev.key.toLowerCase();
-      if (ev.code === "Space" || key === " ") { ev.preventDefault(); advance(); return; }
+      // Space は主ボタンと同じ役。開始前は開始、開始後は次へ。
+      if (ev.code === "Space" || key === " ") { ev.preventDefault(); els.next.click(); return; }
       if (key === "r") { ev.preventDefault(); els.retry.click(); return; }
       if (key === "n") { ev.preventDefault(); els.noOutput.click(); return; }
       if (key === "x") { ev.preventDefault(); els.invalid.click(); return; }
@@ -1464,6 +1642,7 @@
 
     bindControls();
     startSession();
+    disarmSession();
     resetPitchCard();
   }
 

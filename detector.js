@@ -82,7 +82,11 @@
       octaveShift: tuning.octave,
       noiseFactorStart: 3.2 - 1.6 * s,
       noiseFactorSustain: 1.75 - 0.60 * s,
-      rmsAbsoluteMin: 0.0030 - 0.0024 * s,
+      // 絶対の下限は端末の録音レベルに依存するので、既定の感度 (50) で engine の既定と揃える。
+      // 0.0018 のままだと、録音レベルの低い端末 (R5G) で音名がはっきり取れているのに
+      // 減衰の途中でゲートを割って timeout していた（実録音で R5G の timeout 192 → 65）。
+      // 雑音への備えは雑音床に対する倍率 (noiseFactorStart) が受け持つ。
+      rmsAbsoluteMin: 0.0014 - 0.0012 * s,
       // 音の長さは表示 FPS に依存しないミリ秒値へ変換する。
       onsetConfirmMs: Math.round(22 + 40 * len),
       pendingGraceMs: Math.round(32 + 56 * len),
@@ -405,6 +409,9 @@
     return {
       type: "attack",
       attack_id: ev.attack_id,
+      // "energy" は音量の立ち上がり、"pitch_change" は前の音が鳴り終わらないうちに
+      // 音名が変わったことから立てた attack（レガート）。後者は発音から 100ms ほど遅れて届く。
+      source: ev.source || "energy",
       sample_index: ev.sample_index,
       timestamp_ms: ev.timestamp_ms,
       rms: round(ev.rms || 0, 5),
@@ -422,6 +429,7 @@
     var payload = toEventPayload(ev);
     payload.type = "pitch";
     payload.attack_id = ev.attack_id;
+    payload.attack_source = ev.attackSource || "energy";
     payload.status = ev.status;
     payload.reject_reason = ev.rejectReason || null;
     payload.legacy_type = ev.legacyType || null;
@@ -484,7 +492,12 @@
           state.recordingResolve({
             sampleRate: ev.sampleRate,
             truncated: !!ev.truncated,
-            samples: new Float32Array(ev.samples)
+            // 録音先頭のストリーム位置。イベントの timestamp_ms と同じ原点なので、
+            // 後から WAV の中の位置と take を突き合わせられる。
+            startSampleIndex: typeof ev.startSampleIndex === "number" ? ev.startSampleIndex : null,
+            samples: typeof ev.sampleCount === "number"
+              ? new Float32Array(ev.samples, 0, ev.sampleCount)
+              : new Float32Array(ev.samples)
           });
           state.recordingResolve = null;
         }

@@ -283,23 +283,37 @@ function decodeWav(buffer) {
   }
 
   if (!fmt) throw new Error("wav has no fmt chunk");
-  if (fmt.format !== 1 || fmt.bitsPerSample !== 16) {
-    throw new Error(`wav must be 16-bit pcm, got format ${fmt.format} / ${fmt.bitsPerSample} bit`);
+  // 16bit PCM は外部コーパス、32bit float は lab の録音 export。両方読めないと
+  // 同じレポートで外部音源と自前録音を並べられない。
+  const isPcm16 = fmt.format === 1 && fmt.bitsPerSample === 16;
+  const isFloat32 = fmt.format === 3 && fmt.bitsPerSample === 32;
+  if (!isPcm16 && !isFloat32) {
+    throw new Error(
+      `wav must be 16-bit pcm or 32-bit float, got format ${fmt.format} / ${fmt.bitsPerSample} bit`
+    );
   }
   if (dataStart < 0) throw new Error("wav has no data chunk");
 
+  const bytesPerSample = isFloat32 ? 4 : 2;
   const channels = Math.max(1, fmt.channels);
-  const frames = Math.floor(dataLength / 2 / channels);
+  const frames = Math.floor(dataLength / bytesPerSample / channels);
   const samples = new Float32Array(frames);
   for (let i = 0; i < frames; i += 1) {
     // 複数chはmonoへ落とす。位相の違う2本を足すと弱い基音がさらに消えるので平均を取る。
     let sum = 0;
     for (let c = 0; c < channels; c += 1) {
-      sum += buffer.readInt16LE(dataStart + (i * channels + c) * 2) / 32768;
+      const at = dataStart + (i * channels + c) * bytesPerSample;
+      sum += isFloat32 ? buffer.readFloatLE(at) : buffer.readInt16LE(at) / 32768;
     }
     samples[i] = sum / channels;
   }
-  return { sampleRate: fmt.sampleRate, channels: channels, samples: samples };
+  return {
+    sampleRate: fmt.sampleRate,
+    channels: channels,
+    bits_per_sample: fmt.bitsPerSample,
+    sample_format: isFloat32 ? "float32" : "pcm16",
+    samples: samples
+  };
 }
 
 // ---------------------------------------------------------------------------

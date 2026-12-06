@@ -1377,7 +1377,7 @@
     function evaluate() {
       attempts += 1;
       if (written < totalSamples) {
-        return { ok: false, retry: true, reason: "recording_incomplete", features: null };
+        return { ok: false, retry: true, recoverable: false, reason: "recording_incomplete", features: null };
       }
       var quietSamples = Math.round((ENVIRONMENT_PHASES[0].ms / 1000) * sampleRate);
       var quiet = analyseEnvironment({
@@ -1395,13 +1395,22 @@
       if (whole.features.valid_silence_ms < MIN_VALID_SILENCE_MS) reasons.push("not_enough_valid_silence");
 
       if (reasons.length) {
+        // 生活音や人の声が一度入っただけで計測を捨てると、家庭環境では終わらない。
+        // 判定は落としたまま、使える調整値は作って採否を呼び出し側に委ねる。
+        // 有効な静音がゼロのときだけ noise floor を作れないので回復不能にする。
+        var recoverable = whole.features.valid_silence_ms > 0;
         return {
           ok: false,
           retry: true,
+          recoverable: recoverable,
           reason: reasons[0],
           reasons: reasons,
           features: whole.features,
-          quiet_spread_db: spread
+          quiet_features: quiet.features,
+          quiet_spread_db: spread,
+          adjustments: recoverable
+            ? deriveEnvironmentAdjustments(quiet.features, { durationMs: ENVIRONMENT_PHASES[0].ms })
+            : null
         };
       }
 
