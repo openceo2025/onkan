@@ -1,841 +1,1375 @@
-(function () {
-  const ACCOUNT_KEY = "onkan_account";
-  const NATURAL_NOTES = ["C4", "D4", "E4", "F4", "G4", "A4", "B4", "C5", "D5", "E5"];
-  const NOTE_DISPLAY = {
-    C4: "ド",
-    "C#4": "ド#",
-    D4: "レ",
-    "D#4": "レ#",
-    E4: "ミ",
-    F4: "ファ",
-    "F#4": "ファ#",
-    G4: "ソ",
-    "G#4": "ソ#",
-    A4: "ラ",
-    "A#4": "ラ#",
-    B4: "シ",
-    C5: "高ド",
-    "C#5": "高ド#",
-    D5: "高レ",
-    "D#5": "高レ#",
-    E5: "高ミ"
-  };
-  const PIANO_KEYS = [
-    { note: "C4", label: "C", code: "KeyA", hint: "A", audio: "040.wav" },
-    { note: "C#4", label: "C#", code: "KeyW", hint: "W", audio: "041.wav", sharp: true, left: 7 },
-    { note: "D4", label: "D", code: "KeyS", hint: "S", audio: "042.wav" },
-    { note: "D#4", label: "D#", code: "KeyE", hint: "E", audio: "043.wav", sharp: true, left: 17 },
-    { note: "E4", label: "E", code: "KeyD", hint: "D", audio: "044.wav" },
-    { note: "F4", label: "F", code: "KeyF", hint: "F", audio: "045.wav" },
-    { note: "F#4", label: "F#", code: "KeyT", hint: "T", audio: "046.wav", sharp: true, left: 37 },
-    { note: "G4", label: "G", code: "KeyG", hint: "G", audio: "047.wav" },
-    { note: "G#4", label: "G#", code: "KeyY", hint: "Y", audio: "048.wav", sharp: true, left: 47 },
-    { note: "A4", label: "A", code: "KeyH", hint: "H", audio: "049.wav" },
-    { note: "A#4", label: "A#", code: "KeyU", hint: "U", audio: "050.wav", sharp: true, left: 57 },
-    { note: "B4", label: "B", code: "KeyJ", hint: "J", audio: "051.wav" },
-    { note: "C5", label: "C", code: "KeyK", hint: "K", audio: "052.wav" },
-    { note: "C#5", label: "C#", code: "KeyO", hint: "O", audio: "053.wav", sharp: true, left: 77 },
-    { note: "D5", label: "D", code: "KeyL", hint: "L", audio: "054.wav" },
-    { note: "D#5", label: "D#", code: "KeyP", hint: "P", audio: "055.wav", sharp: true, left: 87 },
-    { note: "E5", label: "E", code: "Semicolon", hint: ";", audio: "056.wav" }
-  ];
-  // Note-head tops: centre of note-head sits on line / in space.
-  // Staff lines at 148/124/100/76/52px (E4→F5, 24px apart).
-  // Note-head height 21px → centre = top + 10.5px.
-  const NOTE_TOP = {
-    C4: 162,  // ledger line below
-    D4: 150,  // below bottom line
-    E4: 138,  // line-1 (E4 = 148)
-    F4: 126,  // space 1 (136)
-    G4: 114,  // line-2 (G4 = 124) ← ト音
-    A4: 102,  // space 2 (112)
-    B4: 90,   // line-3 (B4 = 100)
-    C5: 78,   // space 3 (88)
-    D5: 66,   // line-4 (D5 = 76)
-    E5: 54    // space 4 (64)
-  };
+// Onkan — 読譜手帳
+//
+// 画面は 6 つ。ようこそ / 生徒の手帳 / 練習 / 結果 / 先生のノート / 生徒ごとの記録。
+// 練習は紙の楽譜を読むことそのもの。音符は流れてこない。1 ページ（1 小節）を
+// 左から右へ読み、読み終えたらページをめくる。正解には先生の赤ペンの丸、
+// 読み違えにはレ点と「どこを弾いたか」を薄く書き添える。
 
-  const state = {
-    account: null,
-    students: [],
-    assignments: [],
-    results: [],
-    progress: null,
-    training: null,
-    lastTrainingConfig: null,
-    micUnsubscribe: null,
-    attackUnsubscribe: null,
-    pitchUnsubscribe: null,
-    noticeTimer: null,
-    audio: new Map()
-  };
-  const els = {};
+import { engrave, engraveBars, ghostHead, redCircle, redTick, el as svgEl } from "./ui/notation.js";
+import { hanamaru, stamp, sticker, STICKERS, stickerById, drawSticker } from "./ui/marks.js";
+import {
+  STEPS, STAMPS_TO_CLEAR, STAMP_ACCURACY, stepById, stepStatus, currentStep,
+  notesForRange, buildSession, noteLabel, ALL_NOTES, NATURALS
+} from "./ui/curriculum.js";
+import { createKeyboard, keyForCode, playNote, preloadSamples, audioContext } from "./ui/piano.js";
+import { loadProgress, saveProgress, recordAnswer, todayKey, streakDays } from "./ui/store.js";
+import { SONGS, songById, songPages, parseScore, durationOf } from "./ui/songs.js";
 
-  function q(id) {
-    return document.getElementById(id);
-  }
+const ACCOUNT_KEY = "onkan_account";
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  function create(tag, className, text) {
-    const node = document.createElement(tag);
-    if (className) node.className = className;
-    if (typeof text === "string") node.textContent = text;
-    return node;
-  }
+const app = {
+  account: null,
+  progress: null,
+  practice: null,
+  mic: { on: false, subs: [], log: [], level: null },
+  lastConfig: null
+};
 
-  function accountHeaders() {
-    return state.account ? { "X-Account-Id": state.account.account_id } : {};
-  }
+// ---------------------------------------------------------------------------
+// 小さな道具
+// ---------------------------------------------------------------------------
 
-  async function api(path, options = {}) {
-    const headers = { ...accountHeaders(), ...(options.headers || {}) };
-    if (options.body) headers["Content-Type"] = "application/json";
-    const response = await fetch(`/api/v1${path}`, {
-      method: options.method || "GET",
-      headers,
-      body: options.body ? JSON.stringify(options.body) : undefined
-    });
-    const payload = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      throw new Error(payload?.error?.message || `${response.status} error`);
-    }
-    return payload;
-  }
-
-  function setNotice(message = "", type = "") {
-    if (!els.appNotice) return;
-    if (state.noticeTimer) {
-      window.clearTimeout(state.noticeTimer);
-      state.noticeTimer = null;
-    }
-    els.appNotice.textContent = message;
-    els.appNotice.className = `app-notice${message ? " visible" : ""}${type ? ` ${type}` : ""}`;
-    if (message && type === "success") {
-      state.noticeTimer = window.setTimeout(() => setNotice(), 3200);
+function h(tag, props, ...children) {
+  const node = document.createElement(tag);
+  if (props) {
+    for (const [k, v] of Object.entries(props)) {
+      if (v === undefined || v === null || v === false) continue;
+      if (k === "class") node.className = v;
+      else if (k === "style" && typeof v === "object") Object.assign(node.style, v);
+      else if (k.startsWith("on") && typeof v === "function") node.addEventListener(k.slice(2).toLowerCase(), v);
+      else if (k === "html") node.innerHTML = v;
+      else node.setAttribute(k, v === true ? "" : String(v));
     }
   }
-
-  async function runAction(action, failureMessage) {
-    try {
-      setNotice();
-      await action();
-    } catch (err) {
-      setNotice(`${failureMessage}: ${err.message}`, "error");
-    }
+  for (const c of children.flat()) {
+    if (c === null || c === undefined || c === false) continue;
+    node.appendChild(typeof c === "string" || typeof c === "number" ? document.createTextNode(String(c)) : c);
   }
+  return node;
+}
 
-  function show(screenId) {
-    document.querySelectorAll(".screen").forEach((screen) => {
-      screen.classList.toggle("active", screen.id === screenId);
-    });
-    document.body.classList.toggle("training-active", screenId === "training-screen");
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  }
+const $ = (id) => document.getElementById(id);
+const view = () => $("view");
 
-  function setRolePanel() {
-    const isTeacher = state.account.role === "teacher";
-    els.teacherPanel.classList.toggle("active", isTeacher);
-    els.studentPanel.classList.toggle("active", !isTeacher);
-    els.roleLabel.textContent = isTeacher ? "Teacher Account" : "Student Account";
-    els.accountName.textContent = `${state.account.name}さん`;
-    els.dashboardMessage.textContent = isTeacher
-      ? "生徒の練習記録を見ながら、次のレッスンにつながる課題を作成できます。"
-      : "課題に取り組み、楽譜から鍵盤を見つける速さを少しずつ育てましょう。";
-  }
+function toast(message, tone = "") {
+  const t = $("toast");
+  t.textContent = message;
+  t.className = `toast show ${tone}`;
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => { t.className = "toast"; }, 3200);
+}
 
-  async function login(role) {
-    const { account } = await api("/auth/demo-login", { method: "POST", body: { role } });
-    state.account = account;
-    localStorage.setItem(ACCOUNT_KEY, JSON.stringify(account));
-    await loadDashboard();
-  }
-
-  async function restoreAccount() {
-    const saved = localStorage.getItem(ACCOUNT_KEY);
-    if (!saved) return false;
-    try {
-      state.account = JSON.parse(saved);
-      const { account } = await api("/me");
-      state.account = account;
-      localStorage.setItem(ACCOUNT_KEY, JSON.stringify(account));
-      return true;
-    } catch {
-      localStorage.removeItem(ACCOUNT_KEY);
-      state.account = null;
-      return false;
-    }
-  }
-
-  async function logout() {
-    stopMic();
-    localStorage.removeItem(ACCOUNT_KEY);
-    state.account = null;
-    state.training = null;
-    state.lastTrainingConfig = null;
-    setNotice();
-    show("login-screen");
-  }
-
-  async function loadDashboard() {
-    if (!state.account) return;
-    stopMic();
-    setRolePanel();
-    if (state.account.role === "teacher") {
-      const [{ students }, { assignments }] = await Promise.all([api("/students"), api("/assignments")]);
-      state.students = students;
-      state.assignments = assignments;
-      renderStudents();
-      renderAssignmentStudents();
-      await loadTeacherProgress();
-    } else {
-      const [{ assignments }, { results }, { progress }] = await Promise.all([
-        api("/assignments"),
-        api("/training-results"),
-        api("/progress")
-      ]);
-      state.assignments = assignments;
-      state.results = results;
-      state.progress = progress;
-      renderStudentDashboard();
-    }
-    show("dashboard-screen");
-  }
-
-  function renderStudents() {
-    const fragment = document.createDocumentFragment();
-    if (state.students.length === 0) {
-      fragment.appendChild(create("div", "empty-state", "まだ生徒が登録されていません。"));
-    } else {
-      state.students.forEach((student) => {
-        const item = create("div", "list-item student-item");
-        const avatar = create("span", "student-avatar", Array.from(student.name || "生")[0] || "生");
-        const body = create("div");
-        body.appendChild(create("strong", "item-title", student.name));
-        body.appendChild(create("span", "meta", `${student.level} / ${student.email || "メール未設定"}`));
-        item.append(avatar, body);
-        fragment.appendChild(item);
-      });
-    }
-    els.studentList.replaceChildren(fragment);
-  }
-
-  function renderAssignmentStudents() {
-    [els.assignmentStudent, els.progressStudent].forEach((select) => {
-      const fragment = document.createDocumentFragment();
-      state.students.forEach((student) => {
-        const option = document.createElement("option");
-        option.value = student.student_id;
-        option.textContent = student.name;
-        fragment.appendChild(option);
-      });
-      select.replaceChildren(fragment);
-      select.disabled = state.students.length === 0;
-    });
-    els.assignmentSubmit.disabled = state.students.length === 0;
-  }
-
-  async function loadTeacherProgress() {
-    const studentId = els.progressStudent.value || state.students[0]?.student_id;
-    if (!studentId) {
-      renderProgress(els.teacherProgress, {});
-      renderHistory(els.teacherHistory, []);
-      return;
-    }
-    const [{ results }, { progress }] = await Promise.all([
-      api(`/training-results?student_id=${encodeURIComponent(studentId)}`),
-      api(`/progress?student_id=${encodeURIComponent(studentId)}`)
-    ]);
-    renderProgress(els.teacherProgress, progress);
-    renderHistory(els.teacherHistory, results);
-  }
-
-  function renderStudentDashboard() {
-    const fragment = document.createDocumentFragment();
-    if (state.assignments.length === 0) {
-      const empty = create("div", "empty-state", "現在の課題はありません。自由練習に取り組めます。");
-      fragment.appendChild(empty);
-    } else {
-      state.assignments.forEach((assignment) => {
-        const completed = state.results.filter((result) => result.assignment_id === assignment.assignment_id).length;
-        const target = Math.max(1, Number(assignment.target_sessions || 1));
-        const card = create("article", "assignment-card");
-        const title = create("h3", "", assignment.title);
-        const meta = create("span", "meta", `${assignment.note_range} / 目標 ${target} 回 / 完了 ${completed} 回`);
-        const progress = create("div", "assignment-progress");
-        const bar = create("span");
-        bar.style.width = `${Math.min(100, Math.round((completed / target) * 100))}%`;
-        progress.appendChild(bar);
-        const button = create("button", "btn secondary", "この課題を練習");
-        button.type = "button";
-        button.addEventListener("click", () => startTraining(assignment));
-        card.append(title, meta, progress, button);
-        fragment.appendChild(card);
-      });
-    }
-    els.studentAssignments.replaceChildren(fragment);
-    renderProgress(els.studentProgress, state.progress);
-    renderHistory(els.studentHistory, state.results);
-  }
-
-  function renderProgress(target, progressPayload) {
-    const progress = progressPayload?.progress || progressPayload || {};
-    const weak = (progress.weak_notes || []).map((item) => item.note).join(", ") || "なし";
-    const metrics = [
-      ["練習回数", String(progress.sessions || 0)],
-      ["平均正答率", `${Math.round((progress.average_accuracy || 0) * 100)}%`],
-      ["平均反応", `${progress.average_reaction_ms || 0}ms`],
-      ["苦手音", weak]
-    ];
-    const fragment = document.createDocumentFragment();
-    metrics.forEach(([label, value]) => {
-      const card = create("div", "metric-card");
-      card.append(create("span", "", label), create("strong", "", value));
-      fragment.appendChild(card);
-    });
-    target.replaceChildren(fragment);
-  }
-
-  function formatDate(value) {
-    if (!value) return "-";
-    return new Date(value).toLocaleString("ja-JP", {
-      year: "numeric",
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit"
-    });
-  }
-
-  function renderHistory(target, results) {
-    const fragment = document.createDocumentFragment();
-    if (!results.length) {
-      fragment.appendChild(create("div", "empty-state", "まだ練習履歴がありません。"));
-    } else {
-      results.slice(0, 8).forEach((result) => {
-        const item = create("div", "history-item");
-        const date = create("span", "history-date", formatDate(result.created_at));
-        const summary = create("div", "history-summary");
-        summary.append(
-          create("strong", "", `${Math.round(result.accuracy * 100)}%`),
-          create("span", "", `${result.correct_count}/${result.total_questions} 正解`),
-          create("span", "", `平均 ${result.average_reaction_ms}ms`)
-        );
-        item.append(date, summary);
-        fragment.appendChild(item);
-      });
-    }
-    target.replaceChildren(fragment);
-  }
-
-  async function addStudent(event) {
-    event.preventDefault();
-    const name = els.studentName.value.trim();
-    if (!name) return;
-    await api("/students", {
-      method: "POST",
-      body: {
-        name,
-        email: els.studentEmail.value.trim(),
-        level: els.studentLevel.value
-      }
-    });
-    els.studentForm.reset();
-    setNotice("生徒を追加しました。", "success");
-    await loadDashboard();
-  }
-
-  async function saveAssignment(event) {
-    event.preventDefault();
-    if (!els.assignmentStudent.value) {
-      setNotice("課題を作成する生徒を先に追加してください。", "error");
-      return;
-    }
-    await api("/assignments", {
-      method: "POST",
-      body: {
-        student_id: els.assignmentStudent.value,
-        title: els.assignmentTitle.value.trim(),
-        note_range: els.assignmentRange.value,
-        target_sessions: Math.max(1, Number(els.assignmentTarget.value || 1))
-      }
-    });
-    setNotice("課題を保存しました。", "success");
-    await loadDashboard();
-  }
-
-  function notesForRange(range) {
-    const [start, end] = String(range || "").split("-");
-    const startIndex = NATURAL_NOTES.indexOf(start);
-    const endIndex = NATURAL_NOTES.indexOf(end);
-    if (startIndex < 0 || endIndex < startIndex) return NATURAL_NOTES.slice();
-    return NATURAL_NOTES.slice(startIndex, endIndex + 1);
-  }
-
-  function makeQuestion() {
-    if (!state.training) return;
-    const candidates = state.training.notes;
-    const previous = state.training.current;
-    let note = candidates[Math.floor(Math.random() * candidates.length)];
-    if (candidates.length > 1) {
-      while (note === previous) {
-        note = candidates[Math.floor(Math.random() * candidates.length)];
-      }
-    }
-    state.training.current = note;
-    state.training.startedAt = performance.now();
-    els.questionNote.textContent = note;
-    els.questionNumber.textContent = `第 ${state.training.index + 1} 問`;
-    els.noteDot.style.top = `${NOTE_TOP[note] ?? NOTE_TOP.G4}px`;
-    els.noteDot.className = `note-marker${note === "C4" ? " ledger" : ""}`;
-    els.trainingFeedback.className = "feedback";
-    els.trainingFeedback.textContent = "表示された音を鍵盤で押してください。";
-  }
-
-  function startTraining(assignment = null) {
-    const range = assignment?.note_range || "C4-E5";
-    state.lastTrainingConfig = assignment || null;
-    state.training = {
-      assignment,
-      notes: notesForRange(range),
-      total: 12,
-      index: 0,
-      correct: 0,
-      misses: [],
-      reactions: [],
-      current: "",
-      awaitingNext: false,
-      finishing: false
-    };
-    els.trainingContext.textContent = assignment ? `${assignment.title} / ${range}` : `自由練習 / ${range}`;
-    els.correctCount.textContent = "0";
-    els.questionCount.textContent = "0";
-    els.trainingProgressBar.style.width = "0%";
-    els.noteDisplay.textContent = "-";
-    els.nowPlaying.textContent = "-";
-    els.enableMic.disabled = false;
-    els.enableMic.textContent = "実ピアノのマイク判定を有効化";
-    els.micStatus.textContent = "画面鍵盤とパソコンのキー入力は、すぐに使えます。";
-    show("training-screen");
-    // Auto-collapse input monitor on mobile
-    if (window.innerWidth <= 700) {
-      els.inputMonitor.classList.add("collapsed");
-      els.monitorToggle.setAttribute("aria-expanded", "false");
-      els.monitorToggle.querySelector(".toggle-icon").textContent = "▼";
-    } else {
-      els.inputMonitor.classList.remove("collapsed");
-      els.monitorToggle.setAttribute("aria-expanded", "true");
-      els.monitorToggle.querySelector(".toggle-icon").textContent = "▲";
-    }
-    makeQuestion();
-  }
-
-  function updateTrainingProgress() {
-    if (!state.training) return;
-    els.correctCount.textContent = String(state.training.correct);
-    els.questionCount.textContent = String(state.training.index);
-    els.trainingProgressBar.style.width = `${Math.round((state.training.index / state.training.total) * 100)}%`;
-  }
-
-  function answer(note) {
-    if (!state.training?.current || state.training.awaitingNext || state.training.finishing) return;
-    state.training.awaitingNext = true;
-    const expected = state.training.current;
-    const ok = note === expected;
-    const reaction = Math.round(performance.now() - state.training.startedAt);
-    state.training.reactions.push(reaction);
-    if (ok) {
-      state.training.correct += 1;
-      els.trainingFeedback.className = "feedback success";
-      els.trainingFeedback.textContent = "正解です。次の音へ進みます。";
-      els.noteDot.classList.add("clear");
-    } else {
-      state.training.misses.push(expected);
-      els.trainingFeedback.className = "feedback error";
-      els.trainingFeedback.textContent = `違います。正解は ${NOTE_DISPLAY[expected]}（${expected}）です。`;
-      els.noteDot.classList.add("miss");
-    }
-    state.training.index += 1;
-    updateTrainingProgress();
-    flashKey(note, ok);
-    if (state.training.index >= state.training.total) {
-      window.setTimeout(() => finishTraining(), 650);
-    } else {
-      window.setTimeout(() => {
-        if (!state.training) return;
-        state.training.awaitingNext = false;
-        makeQuestion();
-      }, 650);
-    }
-  }
-
-  function flashKey(note, ok) {
-    document.querySelectorAll(".key").forEach((key) => key.classList.remove("correct", "wrong"));
-    const key = document.querySelector(`[data-note="${note}"]`);
-    if (key) key.classList.add(ok ? "correct" : "wrong");
-    window.setTimeout(() => key?.classList.remove("correct", "wrong"), 420);
-  }
-
-  function renderKeyboard() {
-    const fragment = document.createDocumentFragment();
-    PIANO_KEYS.forEach((keyDef) => {
-      const button = create("button", `key${keyDef.sharp ? " sharp" : ""}`);
-      button.dataset.note = keyDef.note;
-      button.dataset.code = keyDef.code;
-      button.type = "button";
-      button.setAttribute("aria-label", `${keyDef.note}、${keyDef.hint}キー`);
-      if (keyDef.sharp) button.style.left = `${keyDef.left}%`;
-      button.append(create("span", "key-label", keyDef.label), create("span", "key-hint", keyDef.hint));
-      button.addEventListener("click", () => playPianoKey(keyDef));
-      fragment.appendChild(button);
-    });
-    els.keyboard.replaceChildren(fragment);
-  }
-
-  function getAudio(keyDef) {
-    if (!state.audio.has(keyDef.note)) {
-      const audio = new Audio(`./wav/${keyDef.audio}`);
-      audio.preload = "auto";
-      state.audio.set(keyDef.note, audio);
-    }
-    return state.audio.get(keyDef.note);
-  }
-
-  function playPianoKey(keyDef) {
-    const key = document.querySelector(`[data-code="${keyDef.code}"]`);
-    key?.classList.add("playing");
-    els.nowPlaying.textContent = NOTE_DISPLAY[keyDef.note] || keyDef.label;
-    const audio = getAudio(keyDef);
-    audio.currentTime = 0;
-    audio.play().catch(() => {});
-    window.setTimeout(() => key?.classList.remove("playing"), 150);
-    answer(keyDef.note);
-  }
-
-  function buildSummary(training) {
-    const total = training.index;
-    const averageReaction = training.reactions.length
-      ? Math.round(training.reactions.reduce((sum, value) => sum + value, 0) / training.reactions.length)
-      : 0;
-    const weakNotes = [...new Set(training.misses)];
-    return {
-      assignment: training.assignment,
-      total,
-      correct: training.correct,
-      accuracy: total > 0 ? Number((training.correct / total).toFixed(3)) : 0,
-      averageReaction,
-      missedNotes: training.misses.slice(),
-      weakNotes
-    };
-  }
-
-  async function finishTraining() {
-    if (!state.training || state.training.finishing) return;
-    state.training.finishing = true;
-    const summary = buildSummary(state.training);
-    if (summary.total === 0) {
-      state.training = null;
-      stopMic();
-      setNotice("回答がなかったため、記録は保存しませんでした。", "success");
-      await loadDashboard();
-      return;
-    }
-    try {
-      await api("/training-results", {
-        method: "POST",
-        body: {
-          assignment_id: summary.assignment?.assignment_id || "",
-          mode: "random_notes",
-          total_questions: summary.total,
-          correct_count: summary.correct,
-          accuracy: summary.accuracy,
-          average_reaction_ms: summary.averageReaction,
-          missed_notes: summary.missedNotes,
-          weak_notes: summary.weakNotes
-        }
-      });
-    } catch (err) {
-      state.training.finishing = false;
-      setNotice(`練習結果を保存できませんでした: ${err.message}`, "error");
-      return;
-    }
-    state.training = null;
-    stopMic();
-    renderTrainingResult(summary);
-    show("training-result-screen");
-  }
-
-  function renderTrainingResult(summary) {
-    const accuracyPercent = Math.round(summary.accuracy * 100);
-    els.resultAccuracy.textContent = `${accuracyPercent}%`;
-    els.resultCorrect.textContent = `${summary.correct} / ${summary.total}`;
-    els.resultReaction.textContent = `${summary.averageReaction}ms`;
-    els.resultWeakNotes.textContent = summary.weakNotes.length ? summary.weakNotes.join(", ") : "なし";
-    if (accuracyPercent >= 90) {
-      els.resultMessage.textContent = "譜表から鍵盤まで、よく迷わず見つけられました。";
-    } else if (accuracyPercent >= 70) {
-      els.resultMessage.textContent = "安定して読めています。見直す音をもう一度確認しましょう。";
-    } else {
-      els.resultMessage.textContent = "苦手な音が見えてきました。同じ音域をゆっくり繰り返しましょう。";
-    }
-  }
-
-  async function enableMic() {
-    els.micStatus.textContent = "マイク許可後、周囲を静かにして約1秒お待ちください。環境音を測定します。";
-    els.enableMic.disabled = true;
-    try {
-      if (!window.onkanPitchDetector) {
-        throw new Error("マイク判定モジュールを読み込めませんでした。");
-      }
-      window.onkanPitchDetector.attachVisualizer(els.eq, els.noteDisplay);
-      const initialized = await window.onkanPitchDetector.init();
-      if (!initialized) throw new Error("マイクの初期化が中断されました。");
-      await window.onkanPitchDetector.resume();
-      unsubscribeMic();
-      state.micUnsubscribe = window.onkanPitchDetector.onDetection((payload) => {
-        // 受理条件はエンジン側のゲートを正本にする。ここで別の固定 margin を持たない。
-        // クリッピング中は二重に防ぐ意味でここでも回答しない。
-        if (!payload || payload.clipping) return;
-        els.noteDisplay.textContent = payload.display || payload.note;
-        answer(payload.note);
-      });
-      subscribeTwoStage();
-      els.enableMic.textContent = "マイク判定は有効です";
-      const inputNotice = window.onkanPitchDetector.getInputNotice?.();
-      els.micStatus.textContent = inputNotice
-        ? `判定を開始しました。${inputNotice}`
-        : "判定を開始しました。表示された音符を実ピアノで弾いてください。";
-    } catch (err) {
-      els.enableMic.disabled = false;
-      els.enableMic.textContent = "実ピアノのマイク判定を有効化";
-      els.micStatus.textContent = `マイクを使えません: ${err.message}`;
-    }
-  }
-
-  // ---- T-605: 二段階フィードバック ----
-  //
-  // 第1段 (attack) は音が鳴った瞬間に点ける。音名はまだ分からないので「鳴った」だけ出す。
-  // 第2段 (pitch) が届いてから正誤を出す。二つを一度にまとめると、
-  // 体感レスポンスが音程確定の待ち時間に引きずられる。
-
-  function setStage(card, valueEl, stageState, text) {
-    if (!card || !valueEl) return;
-    card.dataset.state = stageState;
-    valueEl.textContent = text;
-  }
-
-  function showCapabilityNotice() {
-    const capability = window.onkanPitchDetector?.getCapability?.();
-    if (!els.capabilityNotice) return capability;
-    if (!capability || capability.mode === "full") {
-      els.capabilityNotice.hidden = true;
-      els.capabilityNotice.textContent = "";
-    } else {
-      // 二段階が使えないことを黙って隠さない。タイミング判定は出さない。
-      els.capabilityNotice.hidden = false;
-      els.capabilityNotice.textContent = capability.message
-        || "この端末ではタイミング判定を使えません。音程のみで判定します。";
-    }
-    return capability;
-  }
-
-  function subscribeTwoStage() {
-    const detector = window.onkanPitchDetector;
-    const capability = showCapabilityNotice();
-    if (!capability || !capability.twoStage || !detector?.onAttack || !detector?.onPitch) {
-      if (els.twoStageFeedback) els.twoStageFeedback.hidden = true;
-      return;
-    }
-    if (els.twoStageFeedback) els.twoStageFeedback.hidden = false;
-
-    state.attackUnsubscribe = detector.onAttack((attack) => {
-      setStage(els.stageAttack, els.stageAttackValue, attack.clipping ? "miss" : "hit",
-        attack.clipping ? "入力大" : "鳴った");
-      setStage(els.stagePitch, els.stagePitchValue, "waiting", "判定中…");
-    });
-
-    state.pitchUnsubscribe = detector.onPitch((pitch) => {
-      if (pitch.status !== "resolved") {
-        setStage(els.stagePitch, els.stagePitchValue, "miss",
-          pitch.reject_reason === "clipped" ? "入力大" : "判定保留");
-        return;
-      }
-      // onPitch は detector 側で onDetection より先に配られる。
-      // よって answer() が次の問題へ進める前の、この発音に対応する出題音が読める。
-      const expected = state.training?.current;
-      const correct = expected ? pitch.effective_note === expected : null;
-      setStage(els.stagePitch, els.stagePitchValue, correct === false ? "miss" : "hit",
-        pitch.display || pitch.effective_note || "-");
-    });
-  }
-
-  function unsubscribeMic() {
-    if (state.micUnsubscribe) {
-      state.micUnsubscribe();
-      state.micUnsubscribe = null;
-    }
-    if (state.attackUnsubscribe) {
-      state.attackUnsubscribe();
-      state.attackUnsubscribe = null;
-    }
-    if (state.pitchUnsubscribe) {
-      state.pitchUnsubscribe();
-      state.pitchUnsubscribe = null;
-    }
-  }
-
-  function noteLengthLabel(value) {
-    if (value <= 15) return "短い（速い連打）";
-    if (value <= 55) return "標準（16分音符）";
-    return "長い（持続音向け）";
-  }
-
-  function updateTuningLabels(tuning) {
-    els.tuneSensitivityValue.textContent = String(tuning.sensitivity);
-    els.tuneNoteLengthValue.textContent = noteLengthLabel(tuning.noteLength);
-  }
-
-  function syncTuningControls() {
-    const tuning = window.onkanPitchDetector?.getTuning?.();
-    if (!tuning) return;
-    els.tuneOctave.value = String(tuning.octave);
-    els.tuneSensitivity.value = String(tuning.sensitivity);
-    els.tuneNoteLength.value = String(tuning.noteLength);
-    updateTuningLabels(tuning);
-  }
-
-  function applyTuning() {
-    const applied = window.onkanPitchDetector?.setTuning?.({
-      octave: Number(els.tuneOctave.value),
-      sensitivity: Number(els.tuneSensitivity.value),
-      noteLength: Number(els.tuneNoteLength.value)
-    });
-    if (applied) updateTuningLabels(applied);
-  }
-
-  function stopMic() {
-    unsubscribeMic();
-    const stopResult = window.onkanPitchDetector?.stop?.();
-    if (stopResult?.catch) stopResult.catch(() => {});
-    if (els.noteDisplay) els.noteDisplay.textContent = "-";
-    if (els.twoStageFeedback) els.twoStageFeedback.hidden = true;
-    setStage(els.stageAttack, els.stageAttackValue, "idle", "-");
-    setStage(els.stagePitch, els.stagePitchValue, "idle", "-");
-  }
-
-  function isTypingTarget(target) {
-    return target instanceof HTMLInputElement
-      || target instanceof HTMLSelectElement
-      || target instanceof HTMLTextAreaElement
-      || target instanceof HTMLButtonElement;
-  }
-
-  function cacheElements() {
-    Object.assign(els, {
-      appNotice: q("app-notice"),
-      loginTeacher: q("login-teacher"),
-      loginStudent: q("login-student"),
-      logout: q("logout"),
-      roleLabel: q("role-label"),
-      accountName: q("account-name"),
-      dashboardMessage: q("dashboard-message"),
-      teacherPanel: q("teacher-panel"),
-      studentPanel: q("student-panel"),
-      studentForm: q("student-form"),
-      studentName: q("student-name"),
-      studentEmail: q("student-email"),
-      studentLevel: q("student-level"),
-      studentList: q("student-list"),
-      assignmentForm: q("assignment-form"),
-      assignmentStudent: q("assignment-student"),
-      assignmentTitle: q("assignment-title"),
-      assignmentRange: q("assignment-range"),
-      assignmentTarget: q("assignment-target"),
-      progressStudent: q("progress-student"),
-      teacherProgress: q("teacher-progress"),
-      teacherHistory: q("teacher-history"),
-      studentAssignments: q("student-assignments"),
-      studentProgress: q("student-progress"),
-      studentHistory: q("student-history"),
-      startTraining: q("start-training"),
-      trainingContext: q("training-context"),
-      questionNote: q("question-note"),
-      questionNumber: q("question-number"),
-      noteDot: q("note-dot"),
-      correctCount: q("correct-count"),
-      questionCount: q("question-count"),
-      trainingProgressBar: q("training-progress-bar"),
-      trainingFeedback: q("training-feedback"),
-      nowPlaying: q("nowplaying"),
-      keyboard: q("keyboard"),
-      eq: q("eq"),
-      noteDisplay: q("note-display"),
-      finishTraining: q("finish-training"),
-      enableMic: q("enable-mic"),
-      micStatus: q("mic-status"),
-      twoStageFeedback: q("two-stage-feedback"),
-      stageAttack: q("stage-attack"),
-      stageAttackValue: q("stage-attack-value"),
-      stagePitch: q("stage-pitch"),
-      stagePitchValue: q("stage-pitch-value"),
-      capabilityNotice: q("capability-notice"),
-      tuneOctave: q("tune-octave"),
-      tuneSensitivity: q("tune-sensitivity"),
-      tuneSensitivityValue: q("tune-sensitivity-value"),
-      tuneNoteLength: q("tune-note-length"),
-      tuneNoteLengthValue: q("tune-note-length-value"),
-      monitorToggle: q("monitor-toggle"),
-      inputMonitor: q("input-monitor"),
-      resultMessage: q("result-message"),
-      resultAccuracy: q("result-accuracy"),
-      resultCorrect: q("result-correct"),
-      resultReaction: q("result-reaction"),
-      resultWeakNotes: q("result-weak-notes"),
-      retryTraining: q("retry-training"),
-      resultDashboard: q("result-dashboard")
-    });
-    els.assignmentSubmit = els.assignmentForm.querySelector('button[type="submit"]');
-  }
-
-  function bindEvents() {
-    els.loginTeacher.addEventListener("click", () => runAction(() => login("teacher"), "ログインできませんでした"));
-    els.loginStudent.addEventListener("click", () => runAction(() => login("student"), "ログインできませんでした"));
-    els.logout.addEventListener("click", () => runAction(logout, "ログアウトできませんでした"));
-    els.studentForm.addEventListener("submit", (event) => runAction(() => addStudent(event), "生徒を追加できませんでした"));
-    els.assignmentForm.addEventListener("submit", (event) => runAction(() => saveAssignment(event), "課題を保存できませんでした"));
-    els.progressStudent.addEventListener("change", () => runAction(loadTeacherProgress, "進捗を読み込めませんでした"));
-    els.startTraining.addEventListener("click", () => startTraining(null));
-    els.finishTraining.addEventListener("click", () => runAction(finishTraining, "練習を終了できませんでした"));
-    els.enableMic.addEventListener("click", enableMic);
-    els.tuneOctave.addEventListener("change", applyTuning);
-    els.tuneSensitivity.addEventListener("input", applyTuning);
-    els.tuneNoteLength.addEventListener("input", applyTuning);
-    els.retryTraining.addEventListener("click", () => startTraining(state.lastTrainingConfig));
-    els.resultDashboard.addEventListener("click", () => runAction(loadDashboard, "ダッシュボードを読み込めませんでした"));
-    els.monitorToggle.addEventListener("click", () => {
-      const collapsed = els.inputMonitor.classList.toggle("collapsed");
-      els.monitorToggle.setAttribute("aria-expanded", String(!collapsed));
-      els.monitorToggle.querySelector(".toggle-icon").textContent = collapsed ? "▼" : "▲";
-    });
-    window.addEventListener("keydown", (event) => {
-      if (!state.training || event.repeat || isTypingTarget(event.target)) return;
-      const keyDef = PIANO_KEYS.find((item) => item.code === event.code);
-      if (!keyDef) return;
-      event.preventDefault();
-      playPianoKey(keyDef);
-    });
-  }
-
-  async function bootstrap() {
-    cacheElements();
-    bindEvents();
-    renderKeyboard();
-    syncTuningControls();
-    const restored = await restoreAccount();
-    if (restored) {
-      await loadDashboard();
-    }
-  }
-
-  window.addEventListener("DOMContentLoaded", () => {
-    runAction(bootstrap, "画面を初期化できませんでした");
+async function api(path, options = {}) {
+  const headers = { ...(app.account ? { "X-Account-Id": app.account.account_id } : {}) };
+  if (options.body) headers["Content-Type"] = "application/json";
+  const res = await fetch(`/api/v1${path}`, {
+    method: options.method || "GET",
+    headers,
+    body: options.body ? JSON.stringify(options.body) : undefined
   });
-})();
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(payload?.error?.message || `${res.status}`);
+  return payload;
+}
+
+function saveLocal() {
+  if (app.account) saveProgress(app.account.account_id, app.progress);
+}
+
+function labelStyle() {
+  return app.progress?.settings?.names === "abc" ? "abc" : "doremi";
+}
+
+function formatDay(value) {
+  if (!value) return "";
+  return new Date(value).toLocaleDateString("ja-JP", { month: "long", day: "numeric", weekday: "short" });
+}
+
+function pct(x) {
+  return `${Math.round((x || 0) * 100)}`;
+}
+
+function secondsLabel(ms) {
+  if (!ms) return "—";
+  return `${(ms / 1000).toFixed(1)}`;
+}
+
+function setScreen(name) {
+  document.body.dataset.screen = name;
+  const tb = $("topbar");
+  tb.hidden = name === "welcome" || name === "practice";
+  window.scrollTo({ top: 0 });
+  view().focus({ preventScroll: true });
+}
+
+function engraveInto(container, items, options) {
+  const score = engrave(items, options);
+  container.replaceChildren(score.svg);
+  return score;
+}
+
+/** 音符を並べた小さな譜表（全音符、拍子なし）。見直す音や図鑑に使う。 */
+function noteChart(notes, { onTap, classify } = {}) {
+  const wrap = h("div", { class: "note-chart" });
+  if (!notes.length) return wrap;
+  const score = engraveInto(wrap, notes.map((note) => ({ note, kind: "whole" })), { barline: "final", spacing: 3.6, space: 9 });
+  score.notes.forEach((n) => {
+    const cls = classify ? classify(n.note) : "";
+    if (cls) n.g.classList.add(cls);
+    if (onTap) {
+      n.g.classList.add("tappable");
+      n.g.setAttribute("tabindex", "0");
+      n.g.setAttribute("role", "button");
+      n.g.setAttribute("aria-label", noteLabel(n.note, labelStyle()));
+      n.g.addEventListener("click", () => onTap(n.note, n.g));
+      n.g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onTap(n.note, n.g); } });
+    }
+  });
+  const names = h("div", { class: "note-chart-names" }, notes.map((note) => h("span", null, noteLabel(note, labelStyle()))));
+  wrap.appendChild(names);
+  return wrap;
+}
+
+function stampSlots(filled, total) {
+  return h("div", { class: "stamp-slots", "aria-label": `スタンプ ${filled}/${total}` },
+    Array.from({ length: total }, (_, i) => {
+      const slot = h("span", { class: `stamp-slot${i < filled ? " filled" : ""}` });
+      if (i < filled) slot.appendChild(hanamaru(40, { animate: false, petals: 6 }));
+      return slot;
+    }));
+}
+
+// ---------------------------------------------------------------------------
+// アカウント
+// ---------------------------------------------------------------------------
+
+async function login(role) {
+  const { account } = await api("/auth/demo-login", { method: "POST", body: { role } });
+  setAccount(account);
+  await route();
+}
+
+function setAccount(account) {
+  app.account = account;
+  localStorage.setItem(ACCOUNT_KEY, JSON.stringify(account));
+  app.progress = loadProgress(account.account_id);
+  $("whoami").textContent = `${account.name}${account.role === "teacher" ? " 先生" : " さん"}`;
+  renderNav();
+}
+
+async function restore() {
+  const saved = localStorage.getItem(ACCOUNT_KEY);
+  if (!saved) return false;
+  try {
+    app.account = JSON.parse(saved);
+    const { account } = await api("/me");
+    setAccount(account);
+    return true;
+  } catch {
+    localStorage.removeItem(ACCOUNT_KEY);
+    app.account = null;
+    return false;
+  }
+}
+
+function logout() {
+  stopMic();
+  localStorage.removeItem(ACCOUNT_KEY);
+  app.account = null;
+  app.progress = null;
+  $("settings-sheet").close();
+  renderWelcome();
+}
+
+function renderNav() {
+  const nav = $("topnav");
+  if (!app.account) return nav.replaceChildren();
+  const items = app.account.role === "teacher"
+    ? [["teacher", "先生のノート"]]
+    : [["home", "手帳"], ["map", "読譜の道"], ["book", "音の図鑑"]];
+  nav.replaceChildren(...items.map(([id, label]) =>
+    h("button", { type: "button", class: "navlink", "data-target": id, onClick: () => goNav(id) }, label)));
+}
+
+function goNav(id) {
+  if (id === "teacher") return renderTeacher();
+  renderHome().then(() => {
+    const target = document.querySelector(`[data-section="${id}"]`);
+    if (target && id !== "home") target.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
+  });
+}
+
+async function route() {
+  if (!app.account) return renderWelcome();
+  if (app.account.role === "teacher") return renderTeacher();
+  return renderHome();
+}
+
+// ---------------------------------------------------------------------------
+// ようこそ
+// ---------------------------------------------------------------------------
+
+function renderWelcome() {
+  setScreen("welcome");
+  const stage = h("div", { class: "welcome-score paper" });
+  const melody = ["E4", "G4", "C5", "B4", "A4", "F4", "D4", "C4"];
+  const score = engraveInto(stage, melody.map((note) => ({ note, kind: "quarter" })), { time: "4/4", barline: "final", spacing: 3.9 });
+  score.notes.forEach((n, i) => {
+    n.g.classList.add("ink-in");
+    n.g.style.animationDelay = `${0.35 + i * 0.22}s`;
+  });
+  const mark = hanamaru(140, { petals: 7 });
+  mark.classList.add("welcome-hanamaru");
+  stage.appendChild(mark);
+
+  const hero = h("section", { class: "welcome" },
+    h("div", { class: "welcome-copy" },
+      h("p", { class: "eyebrow" }, "ピアノ教室の読譜を、毎日五分の手帳に"),
+      h("h1", { class: "welcome-title" }, "楽譜が、", h("br"), "読める。"),
+      h("p", { class: "welcome-lead" },
+        "紙の楽譜と同じ約束で彫った譜面を、左から右へ読んで、あなたのピアノで答えます。",
+        "正解には先生の赤ペンの丸。よく読めた日には、はなまる。"),
+      h("div", { class: "welcome-actions" },
+        h("button", { class: "btn primary big", type: "button", onClick: () => login("student").catch((e) => toast(`はじめられませんでした: ${e.message}`, "bad")) },
+          "生徒としてはじめる"),
+        h("button", { class: "btn ghost big", type: "button", onClick: () => login("teacher").catch((e) => toast(`はじめられませんでした: ${e.message}`, "bad")) },
+          "先生として入る")),
+      h("p", { class: "fineprint" }, "いまは体験版です。デモのアカウントで入ります。")),
+    h("div", { class: "welcome-visual" }, stage));
+
+  const features = h("section", { class: "welcome-features" },
+    feature("\u{1D11E}", "紙と同じ譜面", "符頭の傾き、符幹の長さ、加線の幅まで、印刷された楽譜の約束どおりに描きます。音符を記号として軽く扱いません。"),
+    feature("♪", "本物のピアノで答える", "マイクがあなたのピアノの音を聴き分けます。画面の鍵盤やパソコンのキーでも答えられます。"),
+    feature("\u{1D110}", "先生と手帳でつながる", "先生が出した宿題に、スタンプが一つずつ押されていきます。苦手な音も先生に届きます。"));
+
+  view().replaceChildren(hero, features);
+}
+
+function feature(glyph, title, text) {
+  return h("article", { class: "feature" },
+    h("span", { class: "feature-glyph", "aria-hidden": "true" }, glyph),
+    h("h2", null, title),
+    h("p", null, text));
+}
+
+// ---------------------------------------------------------------------------
+// 生徒の手帳
+// ---------------------------------------------------------------------------
+
+async function renderHome() {
+  setScreen("home");
+  const skeleton = h("div", { class: "loading-note" }, "手帳を開いています…");
+  view().replaceChildren(skeleton);
+  let assignments = [];
+  let results = [];
+  try {
+    [{ assignments }, { results }] = await Promise.all([api("/assignments"), api("/training-results")]);
+  } catch (e) {
+    toast(`記録を読み込めませんでした: ${e.message}`, "bad");
+  }
+  const p = app.progress;
+  const step = currentStep(p);
+  const st = stepStatus(p, step);
+  const streak = streakDays(p);
+
+  // ---- 今日のレッスン ----
+  const preview = h("div", { class: "lesson-preview paper" });
+  engraveInto(preview, step.notes.filter((n, i, a) => a.length <= 10 || !n.includes("#") || i % 2 === 0).slice(0, 10)
+    .map((note) => ({ note, kind: "whole" })), { barline: "final", spacing: 3.2, space: 13 });
+
+  const today = h("section", { class: "today card-lift", "data-section": "home" },
+    h("div", { class: "today-head" },
+      h("p", { class: "eyebrow" }, `${formatDay(new Date())}　今日のレッスン`),
+      h("div", { class: "streak", title: "続けて練習した日数" },
+        h("span", { class: "streak-num" }, String(streak)),
+        h("span", { class: "streak-unit" }, "日れんぞく"),
+        weekDots(p))),
+    h("div", { class: "today-body" },
+      h("div", { class: "today-copy" },
+        h("span", { class: "step-no" }, `ステップ ${step.no}`),
+        h("h1", { class: "today-title" }, step.title),
+        h("p", { class: "today-lead" }, step.lead),
+        h("div", { class: "today-stamps" }, stampSlots(Math.min(st.stamps || 0, STAMPS_TO_CLEAR), STAMPS_TO_CLEAR),
+          h("span", { class: "stamps-caption" }, `正解率 ${Math.round(STAMP_ACCURACY * 100)}% 以上でスタンプ。${STAMPS_TO_CLEAR} つで次のステップへ`)),
+        h("div", { class: "today-actions" },
+          h("button", { class: "btn primary big", type: "button", onClick: () => startPractice(configForStep(step)) }, "レッスンをはじめる"),
+          weakCount(p) >= 2 ? h("button", { class: "btn ghost", type: "button", onClick: () => startPractice(configForWeak()) }, "苦手な音だけ") : null)),
+      preview),
+    h("p", { class: "today-tip" }, h("span", { class: "tip-mark" }, "先生のひとこと"), step.tip));
+
+  // ---- 宿題 ----
+  const hw = h("section", { class: "homework", "data-section": "homework" },
+    sectionHead("先生からの宿題", assignments.length ? `${assignments.length} つ` : ""),
+    assignments.length
+      ? h("div", { class: "hw-grid" }, assignments.map((a) => homeworkCard(a, results)))
+      : h("p", { class: "empty" }, "いまは宿題がありません。ステップのレッスンを進めましょう。"));
+
+  // ---- 読譜の道 ----
+  const map = h("section", { class: "path", "data-section": "map" },
+    sectionHead("読譜の道", `${STEPS.filter((s) => stepStatus(p, s).cleared).length} / ${STEPS.length} ステップ`),
+    h("ol", { class: "path-list" }, STEPS.map((s) => pathItem(s))));
+
+  // ---- 曲で読む ----
+  const songs = h("section", { class: "songs", "data-section": "songs" },
+    sectionHead("曲で読む", `${SONGS.filter((s) => songRecord(s.id).best >= 0.9).length} / ${SONGS.length} 曲はなまる`),
+    h("p", { class: "songs-lead" }, "誰もが知っている曲の旋律を、楽譜のとおりに読みます。音符の長さもよく見て。曲はみな、作曲者の没後 70 年を過ぎたものと、昔から歌い継がれてきた民謡です。"),
+    h("div", { class: "song-grid" }, SONGS.map((s) => songCard(s))));
+
+  // ---- 音の図鑑 ----
+  const book = h("section", { class: "notebook", "data-section": "book" },
+    sectionHead("音の図鑑", "音符をさわると音が鳴ります"),
+    masteryChart(p),
+    h("div", { class: "legend" },
+      h("span", { class: "lg unseen" }, "まだ"), h("span", { class: "lg learning" }, "練習中"), h("span", { class: "lg known" }, "読める"), h("span", { class: "lg fluent" }, "すらすら")));
+
+  // ---- シール帳 ----
+  const owned = p.stickers.map((s) => s.id);
+  const book2 = h("section", { class: "stickers-book", "data-section": "stickers" },
+    sectionHead("シール帳", `${new Set(owned).size} / ${STICKERS.length} しゅるい`),
+    h("div", { class: "sticker-grid" }, STICKERS.map((s) => {
+      const count = owned.filter((id) => id === s.id).length;
+      return h("div", { class: "sticker-cell" }, sticker(s, { size: 64, earned: count > 0 }),
+        count ? h("span", { class: "sticker-name" }, s.name) : null, count > 1 ? h("span", { class: "sticker-count" }, `×${count}`) : null);
+    })));
+
+  // ---- 記録 ----
+  const log = h("section", { class: "log", "data-section": "log" },
+    sectionHead("練習の記録", results.length ? `${results.length} 回` : ""),
+    results.length ? historyList(results.slice(0, 8)) : h("p", { class: "empty" }, "最初のレッスンが終わると、ここに記録されます。"));
+
+  view().replaceChildren(h("div", { class: "home" }, today, hw, map, songs, h("div", { class: "home-pair" }, book, book2), log));
+}
+
+function sectionHead(title, meta) {
+  return h("header", { class: "section-head" }, h("h2", null, title), meta ? h("span", { class: "section-meta" }, meta) : null);
+}
+
+function weekDots(p) {
+  const days = [];
+  const d = new Date();
+  for (let i = 6; i >= 0; i -= 1) {
+    const x = new Date(d);
+    x.setDate(d.getDate() - i);
+    days.push(x);
+  }
+  const names = ["日", "月", "火", "水", "木", "金", "土"];
+  return h("div", { class: "week" }, days.map((x) => h("span", {
+    class: `day${p.days[todayKey(x)] ? " done" : ""}${todayKey(x) === todayKey() ? " is-today" : ""}`,
+    title: x.toLocaleDateString("ja-JP")
+  }, names[x.getDay()])));
+}
+
+function weakNotes(p, limit = 6) {
+  return Object.entries(p.noteStats)
+    .filter(([, s]) => s.n >= 2 && s.ok / s.n < 0.8)
+    .sort((a, b) => a[1].ok / a[1].n - b[1].ok / b[1].n)
+    .slice(0, limit)
+    .map(([note]) => note);
+}
+
+function weakCount(p) {
+  return weakNotes(p).length;
+}
+
+function homeworkCard(a, results) {
+  const done = results.filter((r) => r.assignment_id === a.assignment_id).length;
+  const target = Math.max(1, Number(a.target_sessions || 1));
+  const cfg = configForAssignment(a);
+  const chart = h("div", { class: "hw-range" });
+  const ends = cfg.notes.length > 1 ? [cfg.notes[0], cfg.notes[cfg.notes.length - 1]] : cfg.notes;
+  engraveInto(chart, ends.map((note) => ({ note, kind: "whole" })), { barline: "none", spacing: 3, space: 6 });
+  return h("article", { class: `hw-card${done >= target ? " complete" : ""}` },
+    h("div", { class: "hw-top" },
+      h("span", { class: "hw-badge" }, cfg.mode === "measure" ? "小節で読む" : "一音ずつ"),
+      done >= target ? h("span", { class: "hw-done" }, "できました") : null),
+    h("h3", null, a.title),
+    h("div", { class: "hw-mid" }, chart, h("p", { class: "hw-range-text" }, `${noteLabel(ends[0], labelStyle())} 〜 ${noteLabel(ends[ends.length - 1], labelStyle())}`)),
+    stampSlots(Math.min(done, target), target),
+    h("button", { class: "btn secondary", type: "button", onClick: () => startPractice(cfg) }, done >= target ? "もう一度" : "この宿題をする"));
+}
+
+function songRecord(id) {
+  const songs = app.progress.songs || {};
+  return songs[id] || { best: 0, plays: 0 };
+}
+
+function songCard(s) {
+  const rec = songRecord(s.id);
+  const preview = h("div", { class: "song-preview" });
+  const bars = songPages(s, 1)[0];
+  preview.appendChild(engraveBars(bars, { time: s.time, key: s.key, final: false, space: 6 }).svg);
+  const grade = rec.plays ? (rec.best >= 0.9 ? "はなまる" : rec.best >= 0.75 ? "よくできました" : "がんばりました") : null;
+  return h("button", { type: "button", class: `song-card${rec.best >= 0.9 ? " done" : ""}`, onClick: () => startPractice(configForSong(s)) },
+    h("span", { class: "song-level", "aria-label": `むずかしさ ${s.level}` }, Array.from({ length: 5 }, (_, i) => h("span", { class: i < s.level ? "on" : "" }))),
+    h("strong", { class: "song-title" }, s.title),
+    h("span", { class: "song-origin" }, s.origin),
+    preview,
+    h("span", { class: "song-foot" },
+      h("span", null, `${songNotesCount(s)} 音`),
+      grade ? h("span", { class: `song-grade g-${rec.best >= 0.9 ? "a" : rec.best >= 0.75 ? "b" : "c"}` }, grade) : h("span", { class: "song-new" }, "まだ")));
+}
+
+function songNotesCount(s) {
+  return parseScore(s.score).flat().filter((i) => !i.rest).length;
+}
+
+function pathItem(s) {
+  const st = stepStatus(app.progress, s);
+  const cls = st.cleared ? "cleared" : st.unlocked ? "open" : "locked";
+  return h("li", { class: `path-item ${cls}` },
+    h("button", {
+      type: "button", class: "path-node", disabled: !st.unlocked,
+      onClick: () => startPractice(configForStep(s)),
+      "aria-label": `ステップ${s.no} ${s.title}${st.cleared ? "（クリア）" : st.unlocked ? "" : "（まだ）"}`
+    },
+      h("span", { class: "path-no" }, st.cleared ? "✓" : String(s.no)),
+      h("span", { class: "path-text" }, h("strong", null, s.title), h("small", null, s.lead)),
+      h("span", { class: "path-mode" }, s.mode === "measure" ? "小節" : "一音"),
+      st.unlocked ? h("span", { class: "path-stamps" }, `${Math.min(st.stamps || 0, STAMPS_TO_CLEAR)}/${STAMPS_TO_CLEAR}`) : h("span", { class: "path-lock", "aria-hidden": "true" }, "\u{1F512}")));
+}
+
+function mastery(p, note) {
+  const s = p.noteStats[note];
+  if (!s || s.n === 0) return "unseen";
+  const acc = s.ok / s.n;
+  const avg = s.ok ? s.ms / s.ok : 9999;
+  if (s.n >= 4 && acc >= 0.95 && avg < 1500) return "fluent";
+  if (acc >= 0.85) return "known";
+  return "learning";
+}
+
+function masteryChart(p) {
+  return noteChart(ALL_NOTES, {
+    classify: (note) => `m-${mastery(p, note)}`,
+    onTap: (note, g) => {
+      audioContext();
+      preloadSamples().then(() => playNote(note));
+      g.classList.remove("pulse");
+      void g.getBBox();
+      g.classList.add("pulse");
+    }
+  });
+}
+
+function historyList(results) {
+  return h("ul", { class: "history" }, results.map((r) => {
+    const acc = Number(r.accuracy || 0);
+    const grade = acc >= 0.9 ? "はなまる" : acc >= 0.75 ? "よくできました" : "がんばりました";
+    return h("li", { class: "history-row" },
+      h("span", { class: "history-date" }, formatDay(r.created_at)),
+      h("span", { class: `history-grade g-${acc >= 0.9 ? "a" : acc >= 0.75 ? "b" : "c"}` }, grade),
+      h("span", { class: "history-num" }, `${pct(acc)}%`),
+      h("span", { class: "history-sub" }, `${r.correct_count}/${r.total_questions}問`),
+      h("span", { class: "history-sub" }, `1音 ${secondsLabel(r.average_reaction_ms)} 秒`));
+  }));
+}
+
+// ---------------------------------------------------------------------------
+// 出題の設定
+// ---------------------------------------------------------------------------
+
+function configForStep(step) {
+  return { kind: "step", stepId: step.id, title: `ステップ ${step.no}　${step.title}`, notes: step.notes, mode: step.mode, motion: step.motion, sharpBias: step.sharpBias };
+}
+
+function configForAssignment(a) {
+  const mode = String(a.mode || "single");
+  const sharps = mode.endsWith("_sharps");
+  return {
+    kind: "assignment",
+    assignmentId: a.assignment_id,
+    title: a.title,
+    notes: notesForRange(a.note_range, sharps),
+    mode: mode.startsWith("measure") ? "measure" : "single",
+    motion: mode.startsWith("measure") ? "mixed" : undefined,
+    sharpBias: sharps ? 0.2 : 0
+  };
+}
+
+function configForSong(song) {
+  return { kind: "song", songId: song.id, title: song.title, mode: "song" };
+}
+
+function configForWeak(notes) {
+  const list = notes && notes.length ? notes : weakNotes(app.progress);
+  return { kind: "weak", title: "苦手な音だけ", notes: list.length ? list : NATURALS, mode: "single", count: Math.max(8, list.length * 3) };
+}
+
+// ---------------------------------------------------------------------------
+// 練習
+// ---------------------------------------------------------------------------
+
+function startPractice(config) {
+  audioContext();
+  preloadSamples();
+  app.lastConfig = config;
+  const song = config.kind === "song" ? songById(config.songId) : null;
+  // 曲は楽譜のとおりの小節を順に読む。狭い画面では 1 ページ 1 小節、広ければ 2 小節。
+  const songBars = song ? songPages(song, window.matchMedia("(max-width: 640px)").matches ? 1 : 2) : null;
+  const pages = song
+    ? songBars.map((bars) => bars.flat().filter((i) => !i.rest).map((i) => i.note))
+    : buildSession(config, app.progress.noteStats);
+  const measure = config.mode === "measure" || Boolean(song);
+  const total = pages.reduce((a, pg) => a + pg.length, 0);
+  app.practice = {
+    config, pages, measure, total, song, songBars,
+    page: 0, index: 0, answered: 0, correct: 0,
+    attempts: 0, combo: 0, bestCombo: 0,
+    misses: [], reactions: [], startedAt: 0, lockUntil: 0, score: null, done: false
+  };
+  setScreen("practice");
+  renderPracticeShell();
+  showPage(true);
+}
+
+function renderPracticeShell() {
+  const pr = app.practice;
+  const dots = h("div", { class: "page-dots", "aria-hidden": "true" }, pr.pages.map(() => h("span", { class: "pd" })));
+  const micChip = h("button", { type: "button", class: `mic-chip${app.mic.on ? " on" : ""}`, id: "mic-chip", onClick: openMic },
+    h("span", { class: "mic-chip-dot" }), h("span", { class: "mic-chip-text" }, app.mic.on ? "ピアノを聴いています" : "ピアノで答える"));
+  const top = h("header", { class: "practice-top" },
+    h("button", { type: "button", class: "icon-btn close", "aria-label": "やめる", onClick: quitPractice }, "×"),
+    h("div", { class: "practice-title" }, h("span", null, pr.config.title), dots),
+    micChip);
+  const combo = h("div", { class: "combo", id: "combo", "aria-live": "polite" });
+  const sheet = h("div", { class: "sheet-stage" },
+    h("div", { class: "paper score-paper", id: "score-paper" }, h("div", { class: "score-host", id: "score-host" })),
+    combo);
+  const feedback = h("p", { class: "practice-feedback", id: "feedback", "aria-live": "polite" }, "");
+  const kb = h("div", { class: "keyboard-dock", id: "keyboard-dock" });
+  const counter = h("div", { class: "practice-counter", id: "counter" });
+  view().replaceChildren(h("div", { class: "practice" }, top, h("div", { class: "practice-main" }, counter, sheet, feedback), kb));
+  app.keyboard = createKeyboard(kb, {
+    onPress: (note) => {
+      if (app.progress.settings.sound && !app.mic.on) playNote(note);
+      answer(note, "key");
+    },
+    labelStyle: (note) => {
+      const s = app.progress.settings.keyLabels;
+      if (s === "none" || !s) return null;
+      return noteLabel(note, s === "abc" ? "abc" : "doremi").replace("高い", "");
+    }
+  });
+  updateCounter();
+}
+
+function updateCounter() {
+  const pr = app.practice;
+  $("counter").textContent = `${pr.answered} / ${pr.total}`;
+  document.querySelectorAll(".page-dots .pd").forEach((d, i) => {
+    d.classList.toggle("done", i < pr.page);
+    d.classList.toggle("now", i === pr.page);
+  });
+}
+
+function showPage(first) {
+  const pr = app.practice;
+  const host = $("score-host");
+  const page = pr.pages[pr.page];
+  const items = page.map((note) => ({ note, kind: pr.measure ? "quarter" : "whole" }));
+  const opts = pr.measure
+    ? { time: pr.page === 0 ? "4/4" : null, barline: pr.page === pr.pages.length - 1 ? "final" : "single", spacing: 4.4 }
+    : { barline: "final", spacing: 4 };
+  const render = () => {
+    if (pr.song) {
+      // 段のはじめには毎回ト音記号と調号を書く（紙の楽譜と同じ）。拍子は最初の段だけ。
+      pr.score = engraveBars(pr.songBars[pr.page], {
+        time: pr.page === 0 ? pr.song.time : null, meter: pr.song.time, key: pr.song.key,
+        final: pr.page === pr.pages.length - 1
+      });
+      host.replaceChildren(pr.score.svg);
+    } else {
+      pr.score = engraveInto(host, items, opts);
+    }
+    pr.index = 0;
+    setCurrent(0);
+    const paper = $("score-paper");
+    paper.classList.remove("turn-out");
+    paper.classList.add("turn-in");
+    setTimeout(() => paper.classList.remove("turn-in"), 420);
+  };
+  if (first || reduceMotion) render();
+  else {
+    // めくっている間は前のページの音符が画面に残っている。ここで答えを受けると、
+    // 見えている音符と採点する音符が食い違うので、新しいページが描かれるまで受け付けない。
+    pr.score = null;
+    $("score-paper").classList.add("turn-out");
+    setTimeout(render, 260);
+  }
+  updateCounter();
+}
+
+function setCurrent(i) {
+  const pr = app.practice;
+  pr.index = i;
+  pr.attempts = 0;
+  pr.startedAt = performance.now();
+  pr.score.notes.forEach((n, k) => {
+    n.g.classList.toggle("current", k === i);
+    n.g.classList.toggle("upcoming", k > i);
+  });
+  app.keyboard?.hintKey(null);
+  setFeedback(pr.answered === 0 && i === 0 && pr.page === 0
+    ? (pr.measure ? "左から順に、読んで弾いてください。" : "音符を読んで、弾いてください。")
+    : "", "");
+}
+
+function setFeedback(text, tone) {
+  const f = $("feedback");
+  if (!f) return;
+  f.textContent = text;
+  f.className = `practice-feedback ${tone || ""}`;
+}
+
+function answer(note, source) {
+  const pr = app.practice;
+  if (!pr || pr.done || !pr.score) return;
+  const now = performance.now();
+  if (now < pr.lockUntil) return;
+  pr.lockUntil = now + (source === "mic" ? 260 : 120);
+  const expected = pr.pages[pr.page][pr.index];
+  const target = pr.score.notes[pr.index];
+  const ms = Math.round(now - pr.startedAt);
+  const firstTry = pr.attempts === 0;
+  pr.attempts += 1;
+
+  if (note === expected) {
+    if (firstTry) {
+      pr.correct += 1;
+      pr.combo += 1;
+      pr.bestCombo = Math.max(pr.bestCombo, pr.combo);
+      pr.reactions.push(ms);
+    }
+    recordAnswer(app.progress, expected, firstTry, ms);
+    pr.answered += 1;
+    target.g.classList.add("read");
+    target.g.classList.toggle("second-try", !firstTry);
+    target.g.querySelectorAll(".ghost").forEach((g) => g.classList.add("fade"));
+    redCircle(pr.score, pr.index);
+    target.g.appendChild(svgEl("text", {
+      x: target.cx, y: pr.score.bottomLine + 3.6 * 10, class: "note-name", "text-anchor": "middle"
+    }, [document.createTextNode(noteLabel(expected, labelStyle()).replace("高い", ""))]));
+    app.keyboard?.flash(note, "good");
+    showCombo(pr.combo, firstTry);
+    setFeedback(firstTry ? praise(pr.combo) : "そう、それです。", "good");
+    advance();
+  } else {
+    pr.combo = 0;
+    showCombo(0, false);
+    if (firstTry) pr.misses.push(expected);
+    recordAnswer(app.progress, expected, false, ms);
+    target.g.querySelectorAll(".ghost").forEach((g) => g.remove());
+    ghostHead(pr.score, pr.index, note);
+    if (firstTry) redTick(pr.score, pr.index);
+    target.g.classList.remove("shake");
+    void target.g.getBBox();
+    target.g.classList.add("shake");
+    app.keyboard?.flash(note, "bad");
+    const said = noteLabel(note, labelStyle());
+    if (pr.attempts >= 3) {
+      app.keyboard?.hintKey(expected);
+      setFeedback(`弾いたのは ${said}。光っている鍵盤が、この音符です。`, "bad");
+    } else {
+      setFeedback(`弾いたのは ${said}。薄く書いた音符と、もう一度くらべてみましょう。`, "bad");
+    }
+  }
+  saveLocal();
+  updateCounter();
+}
+
+function praise(combo) {
+  if (combo >= 12) return "すらすら読めています。";
+  if (combo >= 8) return "いい流れ。";
+  if (combo >= 4) return "その調子。";
+  return "正解。";
+}
+
+function showCombo(n, fresh) {
+  const c = $("combo");
+  if (!c) return;
+  if (n < 3) { c.classList.remove("show"); return; }
+  c.replaceChildren(h("span", { class: "combo-num" }, String(n)), h("span", { class: "combo-unit" }, "れんぞく"));
+  c.classList.add("show");
+  if (fresh) {
+    c.classList.remove("bump");
+    void c.offsetWidth;
+    c.classList.add("bump");
+  }
+}
+
+function advance() {
+  const pr = app.practice;
+  const pageLen = pr.pages[pr.page].length;
+  if (pr.index + 1 < pageLen) {
+    // 小節の中は間を置かずに次の音へ。目は先へ進んでいるので、待たせない。
+    setTimeout(() => { if (app.practice === pr && !pr.done) setCurrent(pr.index + 1); }, 140);
+    return;
+  }
+  if (pr.page + 1 < pr.pages.length) {
+    setTimeout(() => {
+      if (app.practice !== pr || pr.done) return;
+      pr.page += 1;
+      showPage(false);
+    }, pr.measure ? 520 : 560);
+    return;
+  }
+  pr.done = true;
+  setTimeout(() => finishPractice(), 700);
+}
+
+function quitPractice() {
+  const pr = app.practice;
+  if (pr && pr.answered > 0 && !pr.done) {
+    if (!window.confirm("ここでやめますか？ ここまでの記録は保存されません。")) return;
+  }
+  app.practice = null;
+  stopMic();
+  renderHome();
+}
+
+async function finishPractice() {
+  const pr = app.practice;
+  stopMic();
+  const total = pr.total;
+  const accuracy = total ? pr.correct / total : 0;
+  const avg = pr.reactions.length ? Math.round(pr.reactions.reduce((a, b) => a + b, 0) / pr.reactions.length) : 0;
+  const weak = [...new Set(pr.misses)];
+
+  // 手帳の記録
+  const p = app.progress;
+  p.days[todayKey()] = (p.days[todayKey()] || 0) + 1;
+  let stampEarned = false;
+  let cleared = false;
+  if (pr.config.kind === "step") {
+    const rec = p.steps[pr.config.stepId] || { stamps: 0, best: 0, sessions: 0 };
+    const wasCleared = rec.stamps >= STAMPS_TO_CLEAR;
+    rec.sessions += 1;
+    rec.best = Math.max(rec.best, accuracy);
+    if (accuracy >= STAMP_ACCURACY) {
+      rec.stamps += 1;
+      stampEarned = true;
+    }
+    p.steps[pr.config.stepId] = rec;
+    cleared = !wasCleared && rec.stamps >= STAMPS_TO_CLEAR;
+  }
+  let songBest = false;
+  if (pr.config.kind === "song") {
+    p.songs = p.songs || {};
+    const rec = p.songs[pr.config.songId] || { best: 0, plays: 0 };
+    songBest = rec.plays > 0 && accuracy > rec.best;
+    rec.plays += 1;
+    rec.best = Math.max(rec.best, accuracy);
+    p.songs[pr.config.songId] = rec;
+  }
+  const owned = p.stickers.map((s) => s.id);
+  const prize = drawSticker(accuracy, owned);
+  const isNew = !owned.includes(prize.id);
+  p.stickers.push({ id: prize.id, at: new Date().toISOString() });
+  saveLocal();
+
+  let saved = true;
+  try {
+    await api("/training-results", {
+      method: "POST",
+      body: {
+        assignment_id: pr.config.assignmentId || "",
+        mode: pr.song ? `song_reading:${pr.song.id}` : pr.measure ? "measure_reading" : "single_notes",
+        total_questions: total,
+        correct_count: pr.correct,
+        accuracy: Number(accuracy.toFixed(3)),
+        average_reaction_ms: avg,
+        missed_notes: pr.misses,
+        weak_notes: weak
+      }
+    });
+  } catch {
+    saved = false;
+  }
+  renderResult({ accuracy, avg, weak, total, correct: pr.correct, bestCombo: pr.bestCombo, stampEarned, cleared, prize, isNew, saved, config: pr.config, songBest });
+}
+
+// ---------------------------------------------------------------------------
+// 結果
+// ---------------------------------------------------------------------------
+
+function renderResult(r) {
+  setScreen("result");
+  app.practice = null;
+  const grade = r.accuracy >= 0.9 ? "a" : r.accuracy >= 0.75 ? "b" : "c";
+  const mark = grade === "a" ? hanamaru(200, { petals: 7 }) : stamp(grade === "b" ? "よくできました" : "がんばりました", grade === "b" ? "vermilion" : "indigo");
+  mark.classList.add("result-mark");
+
+  const step = r.config.kind === "step" ? stepById(r.config.stepId) : null;
+  const st = step ? stepStatus(app.progress, step) : null;
+  const next = step && r.cleared ? STEPS[STEPS.indexOf(step) + 1] : null;
+
+  const weakBlock = r.weak.length
+    ? h("section", { class: "review" },
+      h("h3", null, "見直す音"),
+      h("p", { class: "review-lead" }, "音符をさわると、その音が鳴ります。形と音を結びつけましょう。"),
+      noteChart(r.weak, { classify: () => "m-learning", onTap: (note) => { preloadSamples().then(() => playNote(note)); } }),
+      h("button", { class: "btn secondary", type: "button", onClick: () => startPractice(configForWeak(r.weak)) }, "見直す音だけ練習する"))
+    : h("section", { class: "review clean" }, h("h3", null, "見直す音"), h("p", null, "ひとつもありません。一度目で全部読めました。"));
+
+  const prize = h("div", { class: "prize" },
+    h("p", { class: "prize-caption" }, r.isNew ? "あたらしいシール" : "シール"),
+    sticker(r.prize, { size: 96 }),
+    h("p", { class: "prize-name" }, r.prize.name));
+
+  const stepBlock = step
+    ? h("div", { class: `step-progress${r.cleared ? " cleared" : ""}` },
+      h("span", { class: "step-no" }, `ステップ ${step.no}　${step.title}`),
+      stampSlots(Math.min(st.stamps, STAMPS_TO_CLEAR), STAMPS_TO_CLEAR),
+      h("p", null, r.cleared
+        ? `ステップクリア！${next ? `次は「${next.title}」です。` : "読譜の道をすべて歩きました。"}`
+        : r.stampEarned ? "スタンプをひとつ押しました。" : `正解率 ${Math.round(STAMP_ACCURACY * 100)}% でスタンプがもらえます。`))
+    : null;
+
+  const song = r.config.kind === "song" ? songById(r.config.songId) : null;
+  const songBlock = song ? songSheet(song, r.songBest) : null;
+
+  const card = h("article", { class: "result paper" },
+    h("div", { class: "result-head" },
+      h("p", { class: "eyebrow" }, r.config.title),
+      h("div", { class: "result-mark-wrap" }, mark),
+      h("div", { class: "result-stats" },
+        stat(`${pct(r.accuracy)}`, "%", "一度目で読めた"),
+        stat(secondsLabel(r.avg), "秒", "1 音を読む速さ"),
+        stat(String(r.bestCombo), "", "最高れんぞく"))),
+    stepBlock,
+    songBlock,
+    h("div", { class: "result-body" }, weakBlock, prize),
+    r.saved ? null : h("p", { class: "warn" }, "記録をサーバーへ送れませんでした。手帳（この端末）には残っています。"),
+    h("footer", { class: "result-actions" },
+      h("button", { class: "btn ghost", type: "button", onClick: () => renderHome() }, "手帳にもどる"),
+      next ? h("button", { class: "btn primary", type: "button", onClick: () => startPractice(configForStep(next)) }, "次のステップへ")
+        : h("button", { class: "btn primary", type: "button", onClick: () => startPractice(app.lastConfig) }, "もう一度")));
+
+  view().replaceChildren(h("div", { class: "result-wrap" }, card));
+  if (r.cleared) celebrate();
+}
+
+/** 読み終えた曲の全体を、紙の楽譜のように段で並べる。「聴いてみる」で旋律を鳴らす。 */
+function songSheet(song, best) {
+  const perLine = window.matchMedia("(max-width: 640px)").matches ? 2 : 4;
+  const bars = parseScore(song.score);
+  const lines = [];
+  // 弱起の小節は最初の段に足す。
+  const [n, d] = song.time.split("/").map(Number);
+  const pickup = bars[0].reduce((a, i) => a + durationOf(i.dur), 0) < (n * 4) / d - 1e-9;
+  let i = 0;
+  if (pickup) { lines.push(bars.slice(0, perLine + 1)); i = perLine + 1; }
+  for (; i < bars.length; i += perLine) lines.push(bars.slice(i, i + perLine));
+  const scores = [];
+  const sheet = h("div", { class: "song-sheet" }, lines.map((ls, k) => {
+    const sc = engraveBars(ls, { time: k === 0 ? song.time : null, meter: song.time, key: song.key, final: k === lines.length - 1 });
+    scores.push(sc);
+    return h("div", { class: "song-line" }, sc.svg);
+  }));
+  // 段ごとに器いっぱいへ伸ばすと段で音符の大きさが変わる。一番長い段に合わせて同じ縮尺にする。
+  const widest = Math.max(...scores.map((sc) => sc.width));
+  scores.forEach((sc) => { sc.svg.style.width = `${(100 * (sc.width + 6)) / (widest + 6)}%`; });
+  const notes = scores.flatMap((sc) => sc.notes);
+  const items = bars.flat();
+  const button = h("button", { class: "btn secondary", type: "button" }, "聴いてみる");
+  let timers = [];
+  const stop = () => {
+    timers.forEach(clearTimeout);
+    timers = [];
+    notes.forEach((nd) => nd.g.classList.remove("playing"));
+    button.textContent = "聴いてみる";
+  };
+  button.addEventListener("click", async () => {
+    if (timers.length) { stop(); return; }
+    audioContext();
+    await preloadSamples();
+    button.textContent = "とめる";
+    const beatMs = 60000 / song.tempo;
+    let t = 0;
+    let k = 0;
+    for (const it of items) {
+      if (!it.rest) {
+        const node = notes[k];
+        const note = it.note;
+        timers.push(setTimeout(() => {
+          notes.forEach((nd) => nd.g.classList.remove("playing"));
+          node.g.classList.add("playing");
+          playNote(note, { gain: 0.8 });
+        }, t));
+        k += 1;
+      }
+      t += durationOf(it.dur) * beatMs;
+    }
+    timers.push(setTimeout(stop, t + 400));
+  });
+  return h("section", { class: "song-result" },
+    h("header", { class: "song-result-head" },
+      h("div", null,
+        h("h3", null, song.title),
+        h("p", { class: "song-origin" }, song.origin),
+        best ? h("p", { class: "song-best" }, "この曲の自己ベスト！") : null),
+      button),
+    h("p", { class: "song-note" }, song.note),
+    sheet);
+}
+
+function stat(num, unit, label) {
+  return h("div", { class: "stat" }, h("span", { class: "stat-num" }, num, h("small", null, unit)), h("span", { class: "stat-label" }, label));
+}
+
+/** ステップクリアの紙吹雪。音符の形をした紙片を少しだけ降らせる。 */
+function celebrate() {
+  if (reduceMotion) return;
+  const layer = h("div", { class: "confetti", "aria-hidden": "true" });
+  const glyphs = ["♩", "♪", "♫", "\u{1D11E}", "♯"];
+  for (let i = 0; i < 26; i += 1) {
+    const s = h("span", null, glyphs[i % glyphs.length]);
+    s.style.left = `${Math.random() * 100}%`;
+    s.style.animationDelay = `${Math.random() * 0.8}s`;
+    s.style.setProperty("--drift", `${(Math.random() - 0.5) * 160}px`);
+    s.style.setProperty("--spin", `${(Math.random() - 0.5) * 540}deg`);
+    s.style.fontSize = `${18 + Math.random() * 18}px`;
+    layer.appendChild(s);
+  }
+  document.body.appendChild(layer);
+  setTimeout(() => layer.remove(), 4200);
+}
+
+// ---------------------------------------------------------------------------
+// マイク
+// ---------------------------------------------------------------------------
+
+// ---- 聴き取りの記録 ----
+//
+// マイクで答えられないとき、原因は「鳴ったと気づいていない」「音が大きすぎる」
+// 「音名を決めきれない」のどれかである。打鍵ごとに結末を残し、マイクの丸から見られるようにする。
+
+function logStrike(attack) {
+  app.mic.log.unshift({ id: attack.attack_id, clipping: !!attack.clipping, result: null });
+  app.mic.log.length = Math.min(app.mic.log.length, 8);
+  renderStrikeLog();
+}
+
+function logPitch(p) {
+  const entry = app.mic.log.find((e) => e.id === p.attack_id);
+  if (!entry) return;
+  // 音の変わり目から立てた attack が外れたときは、記録から消す。
+  // 弾いていないのに「音名を決めきれなかった」が並ぶと、置き場所の判断を誤らせる。
+  if (p.status !== "resolved" && p.attack_source === "pitch_change") {
+    app.mic.log = app.mic.log.filter((e) => e !== entry);
+    renderStrikeLog();
+    return;
+  }
+  if (p.status === "resolved") {
+    const inRange = p.effective_in_target_range !== false;
+    entry.result = inRange ? { kind: "ok", text: noteLabel(p.effective_note, labelStyle()) }
+      : { kind: "warn", text: `音域の外（${p.effective_note}）` };
+  } else if (p.reject_reason === "clipped") {
+    entry.result = { kind: "bad", text: "音が大きすぎて決められない" };
+  } else {
+    entry.result = { kind: "warn", text: "音名を決めきれなかった" };
+  }
+  renderStrikeLog();
+}
+
+function renderStrikeLog() {
+  const list = $("strike-log");
+  if (!list || !$("mic-sheet").open) return;
+  if (!app.mic.log.length) {
+    list.replaceChildren(h("li", { class: "sl-empty" }, "まだ打鍵を聴いていません。ピアノを一つ弾いてみてください。"));
+    return;
+  }
+  list.replaceChildren(...app.mic.log.map((e) => h("li", { class: `sl-row ${e.result ? e.result.kind : "wait"}` },
+    h("span", { class: "sl-heard" }, e.clipping ? "鳴った（大きすぎ）" : "鳴った"),
+    h("span", { class: "sl-arrow", "aria-hidden": "true" }, "→"),
+    h("span", { class: "sl-result" }, e.result ? e.result.text : "聴いています…"))));
+}
+
+function dbOf(x) {
+  return x > 0 ? 20 * Math.log10(x) : -100;
+}
+
+function updateMeter(frame) {
+  app.mic.level = frame;
+  if (!$("mic-sheet").open) return;
+  // -70dB〜0dB を横幅へ。0dB の手前（-1dB）から先は赤い「大きすぎ」の帯。
+  const pos = (db) => Math.max(0, Math.min(100, ((db + 70) / 70) * 100));
+  const peakDb = dbOf(frame.peak);
+  $("meter-fill").style.width = `${pos(peakDb)}%`;
+  $("meter-floor").style.left = `${pos(dbOf(frame.noise_floor))}%`;
+  const text = frame.clipping || peakDb > -1
+    ? "音が大きすぎます。スマホをピアノ（スピーカー）から 1m ほど離してください。"
+    : frame.calibrating ? "お部屋の静かさを測っています…"
+      : peakDb < -45 ? "静かです。ピアノを弾くと、ここが伸びます。"
+        : "聴こえています。";
+  $("meter-text").textContent = text;
+}
+
+function openMic() {
+  const sheet = $("mic-sheet");
+  const det = window.onkanPitchDetector;
+  $("mic-state").textContent = "";
+  $("mic-start").textContent = app.mic.on ? "マイクを止める" : "マイクを使う";
+  $("mic-lead").textContent = app.mic.on
+    ? "いまピアノの音を聴いています。画面の鍵盤で答えることもできます。"
+    : "ピアノの近く（50cm〜1m）に端末を置いて、マイクの使用を許可してください。はじめの一秒は、お部屋の静かさを測ります。";
+  if (!det) $("mic-state").textContent = "この画面ではマイク判定を読み込めませんでした。";
+  $("mic-log").hidden = !app.mic.on;
+  sheet.showModal();
+  renderStrikeLog();
+  if (app.mic.level) updateMeter(app.mic.level);
+}
+
+async function startMic() {
+  const det = window.onkanPitchDetector;
+  const state = $("mic-state");
+  if (!det) return;
+  if (app.mic.on) {
+    stopMic();
+    $("mic-sheet").close();
+    return;
+  }
+  const btn = $("mic-start");
+  btn.disabled = true;
+  state.textContent = "マイクを準備しています…";
+  document.querySelector(".mic-illu")?.classList.add("listening");
+  try {
+    stopMicSubs();
+    app.mic.subs.push(det.onCalibration?.((ev) => {
+      if (ev.status === "started") state.textContent = "お部屋の静かさを測っています。少しだけ静かに…";
+      if (ev.status === "ready") state.textContent = "準備ができました。";
+      if (ev.status === "needs_recalibration") toast("まわりの音が大きくなりました。静かなところで練習すると、よく聴き取れます。");
+    }) || null);
+    const ok = await det.init();
+    if (!ok) throw new Error("マイクの準備が中断されました。");
+    await det.resume();
+    app.mic.subs.push(det.onDetection((payload) => {
+      if (!payload || payload.clipping) return;
+      answer(payload.note, "mic");
+    }));
+    app.mic.subs.push(det.onFrame?.((frame) => updateMeter(frame)) || null);
+    app.mic.subs.push(det.onAttack?.((a) => {
+      logStrike(a);
+      const chip = $("mic-chip");
+      chip?.classList.remove("hear");
+      void chip?.offsetWidth;
+      chip?.classList.add("hear");
+      const cur = app.practice?.score?.notes?.[app.practice.index];
+      if (cur && !a.clipping) {
+        cur.g.classList.remove("listen");
+        void cur.g.getBBox();
+        cur.g.classList.add("listen");
+      }
+      if (a.clipping) setFeedback("音が大きすぎて聴き取れません。端末を少し離してください。", "bad");
+    }) || null);
+    app.mic.subs.push(det.onPitch?.((p) => {
+      logPitch(p);
+      // 音の変わり目から立てた attack（レガート）は、確定できなくても何も言わない。
+      // こちらは「鳴ったことは確かだが読めなかった」ではなく「変わったかもしれない」
+      // という入口なので、外れたときに弾き直しを求めると、押さえているだけで注意が出る。
+      if (p.status !== "resolved" && p.attack_source !== "pitch_change" && app.practice && !app.practice.done) {
+        setFeedback(p.reject_reason === "clipped" ? "音が大きすぎます。端末を少し離してください。" : "聴き取れませんでした。もう一度、はっきり弾いてください。", "soft");
+      }
+    }) || null);
+    app.mic.on = true;
+    app.progress.settings.micPreferred = true;
+    saveLocal();
+    const cap = det.getCapability?.();
+    const notice = det.getInputNotice?.();
+    state.textContent = notice || (cap && cap.mode !== "full" ? cap.message || "" : "");
+    updateMicChip();
+    // 閉じずに、その場で音の大きさを見せる。置き場所を決めるのに使う。
+    $("mic-log").hidden = false;
+    $("mic-start").textContent = "マイクを止める";
+    $("mic-lead").textContent = "スマホを置いたら、ピアノを一つ弾いてみてください。下の帯が赤まで届くときは、少し離します。";
+    renderStrikeLog();
+  } catch (e) {
+    state.textContent = `マイクを使えません: ${e.message}`;
+    stopMic();
+  } finally {
+    btn.disabled = false;
+    document.querySelector(".mic-illu")?.classList.remove("listening");
+  }
+}
+
+function stopMicSubs() {
+  for (const off of app.mic.subs) if (typeof off === "function") off();
+  app.mic.subs = [];
+}
+
+function stopMic() {
+  stopMicSubs();
+  if (app.mic.on) {
+    const r = window.onkanPitchDetector?.stop?.();
+    if (r?.catch) r.catch(() => {});
+  }
+  app.mic.on = false;
+  updateMicChip();
+}
+
+function updateMicChip() {
+  const chip = $("mic-chip");
+  if (!chip) return;
+  chip.classList.toggle("on", app.mic.on);
+  chip.querySelector(".mic-chip-text").textContent = app.mic.on ? "ピアノを聴いています" : "ピアノで答える";
+}
+
+// ---------------------------------------------------------------------------
+// 先生のノート
+// ---------------------------------------------------------------------------
+
+async function renderTeacher() {
+  setScreen("teacher");
+  view().replaceChildren(h("div", { class: "loading-note" }, "ノートを開いています…"));
+  let students = [];
+  let assignments = [];
+  try {
+    [{ students }, { assignments }] = await Promise.all([api("/students"), api("/assignments")]);
+  } catch (e) {
+    toast(`読み込めませんでした: ${e.message}`, "bad");
+  }
+  const cards = await Promise.all(students.map(async (s) => {
+    try {
+      const [{ progress }, { results }] = await Promise.all([
+        api(`/progress?student_id=${encodeURIComponent(s.student_id)}`),
+        api(`/training-results?student_id=${encodeURIComponent(s.student_id)}`)
+      ]);
+      return studentCard(s, progress, results, assignments.filter((a) => a.student_id === s.student_id));
+    } catch {
+      return studentCard(s, {}, [], []);
+    }
+  }));
+
+  const addForm = h("form", { class: "add-student", onSubmit: async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const name = String(fd.get("name") || "").trim();
+    if (!name) return;
+    try {
+      await api("/students", { method: "POST", body: { name, email: String(fd.get("email") || ""), level: String(fd.get("level") || "初級") } });
+      toast(`${name} さんを追加しました`, "good");
+      renderTeacher();
+    } catch (err) {
+      toast(`追加できませんでした: ${err.message}`, "bad");
+    }
+  } },
+  h("input", { name: "name", placeholder: "生徒の名前", required: true, "aria-label": "生徒の名前" }),
+  h("input", { name: "email", type: "email", placeholder: "連絡先（任意）", "aria-label": "連絡先" }),
+  h("select", { name: "level", "aria-label": "レベル" }, ["初級", "中級", "上級"].map((l) => h("option", null, l))),
+  h("button", { class: "btn primary", type: "submit" }, "生徒を追加"));
+
+  view().replaceChildren(h("div", { class: "teacher" },
+    h("header", { class: "teacher-head" },
+      h("div", null, h("p", { class: "eyebrow" }, "先生のノート"), h("h1", null, `${app.account.name} 先生のクラス`),
+        h("p", { class: "teacher-lead" }, "生徒ごとの読めている音・迷っている音と、宿題の進み具合をひと目で。")),
+      h("div", { class: "teacher-summary" },
+        stat(String(students.length), "人", "生徒"),
+        stat(String(assignments.length), "つ", "出している宿題"))),
+    h("section", null, sectionHead("生徒", ""), cards.length ? h("div", { class: "student-grid" }, cards) : h("p", { class: "empty" }, "まだ生徒がいません。下から追加してください。")),
+    h("section", { class: "card-soft" }, sectionHead("生徒を追加", ""), addForm)));
+}
+
+function studentCard(s, progress, results, assignments) {
+  const acc = progress?.average_accuracy || 0;
+  const last = results[0];
+  const weak = (progress?.weak_notes || []).map((w) => w.note).filter((n) => ALL_NOTES.includes(n)).slice(0, 4);
+  return h("article", { class: "student-card", tabindex: "0", role: "button", onClick: () => renderStudentDetail(s),
+    onKeydown: (e) => { if (e.key === "Enter") renderStudentDetail(s); } },
+  h("div", { class: "sc-top" },
+    h("span", { class: "avatar" }, Array.from(s.name || "生")[0]),
+    h("div", null, h("h3", null, s.name), h("span", { class: "sc-meta" }, `${s.level}${last ? `・最後の練習 ${formatDay(last.created_at)}` : "・まだ練習なし"}`))),
+  h("div", { class: "sc-stats" },
+    stat(String(progress?.sessions || 0), "回", "練習"),
+    stat(pct(acc), "%", "正解率"),
+    stat(String(progress?.streak_days || 0), "日", "れんぞく")),
+  weak.length ? h("div", { class: "sc-weak" }, h("span", null, "迷っている音"), noteChart(weak, { classify: () => "m-learning" })) : h("p", { class: "sc-ok" }, "目立った苦手はありません"),
+  h("p", { class: "sc-hw" }, assignments.length ? `宿題 ${assignments.length} つ` : "宿題はまだありません"));
+}
+
+async function renderStudentDetail(s) {
+  setScreen("teacher");
+  view().replaceChildren(h("div", { class: "loading-note" }, `${s.name} さんの記録を開いています…`));
+  let progress = {};
+  let results = [];
+  let assignments = [];
+  try {
+    const [pRes, rRes, aRes] = await Promise.all([
+      api(`/progress?student_id=${encodeURIComponent(s.student_id)}`),
+      api(`/training-results?student_id=${encodeURIComponent(s.student_id)}`),
+      api("/assignments")
+    ]);
+    progress = pRes.progress;
+    results = rRes.results;
+    assignments = aRes.assignments.filter((a) => a.student_id === s.student_id);
+  } catch (e) {
+    toast(`読み込めませんでした: ${e.message}`, "bad");
+  }
+  const weak = (progress.weak_notes || []).map((w) => w.note).filter((n) => ALL_NOTES.includes(n));
+
+  view().replaceChildren(h("div", { class: "teacher detail" },
+    h("button", { class: "btn ghost back", type: "button", onClick: renderTeacher }, "← クラスへ"),
+    h("header", { class: "teacher-head" },
+      h("div", null, h("p", { class: "eyebrow" }, `${s.level}`), h("h1", null, `${s.name} さん`)),
+      h("div", { class: "teacher-summary" },
+        stat(String(progress.sessions || 0), "回", "練習"),
+        stat(pct(progress.average_accuracy), "%", "平均正解率"),
+        stat(secondsLabel(progress.average_reaction_ms), "秒", "1 音の速さ"),
+        stat(String(progress.streak_days || 0), "日", "れんぞく"))),
+    h("div", { class: "detail-grid" },
+      h("section", { class: "card-soft" }, sectionHead("正解率の移り変わり", `最近 ${Math.min(results.length, 16)} 回`), trendChart(results.slice(0, 16).reverse())),
+      h("section", { class: "card-soft" }, sectionHead("迷っている音", weak.length ? `${weak.length} つ` : ""),
+        weak.length ? noteChart(weak, { classify: () => "m-learning", onTap: (n) => { preloadSamples().then(() => playNote(n)); } }) : h("p", { class: "empty" }, "目立った苦手はありません。"),
+        weak.length ? h("p", { class: "hint" }, "この音をふくむ範囲で宿題を出すと、苦手な音ほど多く出題されます。") : null)),
+    h("section", { class: "card-soft" }, sectionHead("宿題を出す", ""), assignmentForm(s, weak)),
+    h("section", null, sectionHead("出している宿題", assignments.length ? `${assignments.length} つ` : ""),
+      assignments.length ? h("div", { class: "hw-grid" }, assignments.map((a) => teacherHomework(a, results))) : h("p", { class: "empty" }, "まだありません。")),
+    h("section", null, sectionHead("練習の記録", ""), results.length ? historyList(results.slice(0, 10)) : h("p", { class: "empty" }, "まだ練習の記録がありません。"))));
+}
+
+function teacherHomework(a, results) {
+  const done = results.filter((r) => r.assignment_id === a.assignment_id).length;
+  const target = Math.max(1, Number(a.target_sessions || 1));
+  const cfg = configForAssignment(a);
+  return h("article", { class: `hw-card${done >= target ? " complete" : ""}` },
+    h("div", { class: "hw-top" }, h("span", { class: "hw-badge" }, cfg.mode === "measure" ? "小節で読む" : "一音ずつ"),
+      done >= target ? h("span", { class: "hw-done" }, "できました") : null),
+    h("h3", null, a.title),
+    h("p", { class: "hw-range-text" }, `${noteLabel(cfg.notes[0], labelStyle())} 〜 ${noteLabel(cfg.notes[cfg.notes.length - 1], labelStyle())}`),
+    stampSlots(Math.min(done, target), target));
+}
+
+/** 範囲は譜表の上の音符を 2 回さわって決める。数字や文字で入力させない。 */
+function assignmentForm(s, weak) {
+  let from = weak.length ? NATURALS[Math.max(0, NATURALS.indexOf(weak.find((n) => NATURALS.includes(n)) || "C4") - 2)] : "C4";
+  let to = "G4";
+  if (NATURALS.indexOf(to) < NATURALS.indexOf(from)) to = NATURALS[Math.min(NATURALS.length - 1, NATURALS.indexOf(from) + 4)];
+  let picking = "from";
+  const picker = h("div", { class: "range-picker" });
+  const summary = h("p", { class: "range-summary" });
+  const draw = () => {
+    const score = engraveInto(picker, NATURALS.map((note) => ({ note, kind: "whole" })), { barline: "none", spacing: 3.2, space: 11 });
+    const a = NATURALS.indexOf(from);
+    const b = NATURALS.indexOf(to);
+    score.notes.forEach((n, i) => {
+      n.g.classList.add("tappable");
+      n.g.classList.toggle("in-range", i >= a && i <= b);
+      n.g.classList.toggle("edge", i === a || i === b);
+      n.g.setAttribute("role", "button");
+      n.g.setAttribute("tabindex", "0");
+      n.g.setAttribute("aria-label", noteLabel(n.note, labelStyle()));
+      const pick = () => {
+        if (picking === "from") { from = n.note; picking = "to"; if (NATURALS.indexOf(to) < i) { /* keep */ } }
+        else { to = n.note; picking = "from"; }
+        if (NATURALS.indexOf(to) < NATURALS.indexOf(from)) [from, to] = [to, from];
+        draw();
+      };
+      n.g.addEventListener("click", pick);
+      n.g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } });
+    });
+    summary.textContent = `${noteLabel(from, labelStyle())} 〜 ${noteLabel(to, labelStyle())}（${b - a + 1} 音）　${picking === "from" ? "音符をさわると下の端を選びます" : "もう一つさわると上の端を選びます"}`;
+  };
+  draw();
+  const form = h("form", { class: "assign-form", onSubmit: async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const mode = `${fd.get("mode")}${fd.get("sharps") ? "_sharps" : ""}`;
+    try {
+      await api("/assignments", { method: "POST", body: {
+        student_id: s.student_id,
+        title: String(fd.get("title") || "").trim() || `${noteLabel(from)}〜${noteLabel(to)} を読む`,
+        note_range: `${from}-${to}`,
+        mode,
+        target_sessions: Math.max(1, Math.min(14, Number(fd.get("target") || 3)))
+      } });
+      toast("宿題を出しました", "good");
+      renderStudentDetail(s);
+    } catch (err) {
+      toast(`出せませんでした: ${err.message}`, "bad");
+    }
+  } },
+  h("label", { class: "field" }, h("span", null, "宿題の名前"), h("input", { name: "title", placeholder: "例：線の音をすらすら" })),
+  h("div", { class: "field" }, h("span", null, "読む範囲"), picker, summary),
+  h("div", { class: "field-row" },
+    h("div", { class: "field" }, h("span", null, "読み方"),
+      h("div", { class: "segmented" },
+        h("label", null, h("input", { type: "radio", name: "mode", value: "single", checked: true }), h("span", null, "一音ずつ")),
+        h("label", null, h("input", { type: "radio", name: "mode", value: "measure" }), h("span", null, "小節で読む")))),
+    h("label", { class: "switch" }, h("input", { type: "checkbox", name: "sharps" }), h("span", { class: "switch-track" }), h("span", null, "♯ もまぜる")),
+    h("label", { class: "field small" }, h("span", null, "回数"), h("input", { name: "target", type: "number", min: 1, max: 14, value: 3 }))),
+  h("button", { class: "btn primary", type: "submit" }, "宿題を出す"));
+  return form;
+}
+
+function trendChart(results) {
+  const w = 320;
+  const hgt = 120;
+  if (!results.length) return h("p", { class: "empty" }, "記録がたまると、ここに線が引かれます。");
+  const pts = results.map((r, i) => [
+    results.length === 1 ? w / 2 : 12 + (i * (w - 24)) / (results.length - 1),
+    12 + (1 - Number(r.accuracy || 0)) * (hgt - 24)
+  ]);
+  const svg = svgEl("svg", { viewBox: `0 0 ${w} ${hgt}`, class: "trend", role: "img", "aria-label": "正解率の移り変わり" }, [
+    ...[0.25, 0.5, 0.75].map((y) => svgEl("line", { x1: 0, x2: w, y1: 12 + y * (hgt - 24), y2: 12 + y * (hgt - 24), class: "trend-grid" })),
+    svgEl("line", { x1: 0, x2: w, y1: 12 + 0.1 * (hgt - 24), y2: 12 + 0.1 * (hgt - 24), class: "trend-goal" }),
+    svgEl("polyline", { points: pts.map((p) => p.join(",")).join(" "), class: "trend-line" }),
+    ...pts.map(([x, y]) => svgEl("circle", { cx: x, cy: y, r: 3.2, class: "trend-dot" }))
+  ]);
+  return h("div", { class: "trend-wrap" }, svg, h("div", { class: "trend-axis" }, h("span", null, "前"), h("span", null, "点線 90%"), h("span", null, "最近")));
+}
+
+// ---------------------------------------------------------------------------
+// 設定
+// ---------------------------------------------------------------------------
+
+function openSettings() {
+  const form = $("settings-form");
+  const s = app.progress.settings;
+  form.keyLabels.value = s.keyLabels || "none";
+  form.sound.checked = !!s.sound;
+  const tuning = window.onkanPitchDetector?.getTuning?.() || { sensitivity: 50, octave: 0 };
+  form.sensitivity.value = String(tuning.sensitivity);
+  $("sens-out").textContent = String(tuning.sensitivity);
+  form.octave.value = String(tuning.octave);
+  $("mic-tuning").hidden = app.account?.role === "teacher";
+  $("settings-sheet").showModal();
+}
+
+function bindChrome() {
+  $("brand").addEventListener("click", () => route());
+  $("open-settings").addEventListener("click", openSettings);
+  $("logout").addEventListener("click", logout);
+  const form = $("settings-form");
+  form.addEventListener("change", () => {
+    const s = app.progress.settings;
+    s.keyLabels = form.keyLabels.value;
+    s.names = s.keyLabels === "abc" ? "abc" : "doremi";
+    s.sound = form.sound.checked;
+    saveLocal();
+    window.onkanPitchDetector?.setTuning?.({ sensitivity: Number(form.sensitivity.value), octave: Number(form.octave.value) });
+    app.keyboard?.refreshLabels();
+  });
+  form.sensitivity.addEventListener("input", () => { $("sens-out").textContent = form.sensitivity.value; });
+  $("mic-start").addEventListener("click", startMic);
+  document.querySelectorAll("#mic-sheet [data-close]").forEach((b) => b.addEventListener("click", () => $("mic-sheet").close()));
+  window.addEventListener("keydown", (e) => {
+    if (!app.practice || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (document.querySelector("dialog[open]")) return;
+    const k = keyForCode(e.code);
+    if (!k) return;
+    e.preventDefault();
+    app.keyboard?.press(k.note);
+  });
+  window.addEventListener("pagehide", stopMic);
+}
+
+async function boot() {
+  bindChrome();
+  if (await restore()) await route();
+  else renderWelcome();
+}
+
+boot().catch((e) => {
+  console.error(e);
+  toast(`画面を開けませんでした: ${e.message}`, "bad");
+});

@@ -43,6 +43,13 @@ const ROOT_PUBLIC_FILES = new Set([
   "/pitch-engine.js",
   "/detector.js",
   "/monitoring.js",
+  // 読譜手帳の画面部品（ES module）。
+  "/ui/notation.js",
+  "/ui/marks.js",
+  "/ui/curriculum.js",
+  "/ui/piano.js",
+  "/ui/store.js",
+  "/ui/songs.js",
   // T-605 の二段階検出資産。通常画面でも使うので lab フラグの内側へは置かない。
   "/audio/onset-worklet.js",
   "/audio/pitch-worker.js",
@@ -73,6 +80,11 @@ const PITCH_LAB_FILES = new Set([
   // 通常画面が使い始めたら ROOT_PUBLIC_FILES へ移す。
   "/pitch-calibration.js"
 ]);
+
+// ディレクトリ形式の URL は末尾スラッシュへ寄せてから index.html を返す。
+// 末尾なしのまま index.html を返すと、ページ内の相対パス（./styles.css, ./core.js）が
+// 一つ上の階層に解決され、別ファイルを掴むか 404 になる。
+const DIRECTORY_INDEX_PATHS = new Set(["/pitch-lab", "/legacy/original"]);
 
 const PUBLIC_WAV_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]*\.wav$/i;
 
@@ -883,6 +895,18 @@ function publicFilePathFromUrl(urlPath) {
 }
 
 async function handleStatic(req, res, url) {
+  const normalizedPath = normalizePathname(url.pathname);
+  if (DIRECTORY_INDEX_PATHS.has(normalizedPath)) {
+    // 配信対象外（lab 無効など）のときはリダイレクトせず、存在を伏せたまま 404 にする。
+    if (!publicFilePathFromUrl(`${normalizedPath}/`)) {
+      sendError(res, 404, "FILE_NOT_FOUND", "static file not found");
+      return;
+    }
+    res.writeHead(308, { Location: `${normalizedPath}/${url.search}` });
+    res.end();
+    return;
+  }
+
   const filePath = publicFilePathFromUrl(url.pathname);
   if (!filePath) {
     sendError(res, 404, "FILE_NOT_FOUND", "static file not found");

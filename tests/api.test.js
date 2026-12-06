@@ -247,6 +247,11 @@ test("only intended frontend static assets are served", async () => {
     const response = await fetch(`${BASE_URL}${assetPath}`);
     assert.equal(response.status, 200, `${assetPath} should be publicly readable`);
   }
+
+  // 末尾スラッシュ無しで index.html を返すと、ページ内の相対パスが一つ上の階層に解決される。
+  const legacyRedirect = await fetch(`${BASE_URL}/legacy/original`, { redirect: "manual" });
+  assert.equal(legacyRedirect.status, 308, "/legacy/original should redirect to the trailing slash");
+  assert.equal(legacyRedirect.headers.get("location"), "/legacy/original/");
 });
 
 test("repository internals and local secrets are not served", async () => {
@@ -288,6 +293,16 @@ test("the pitch lab is served only when development explicitly enables it", asyn
     assert.equal(response.status, 200, `${labPath} should be served when the lab is enabled`);
     assert.equal(response.headers.get("content-type"), expectedTypes[labPath], `${labPath} content-type`);
   }
+
+  // 末尾スラッシュ無しの URL は index.html を直接返さず、必ず /pitch-lab/ へ寄せる。
+  // ここを 200 で返すと ./styles.css と ./core.js がルート側に解決され、
+  // スタイル無し・スクリプト 404 の壊れた画面になる。
+  const labRedirect = await fetch(`${base}/pitch-lab`, { redirect: "manual" });
+  assert.equal(labRedirect.status, 308, "/pitch-lab should redirect to the trailing slash");
+  assert.equal(labRedirect.headers.get("location"), "/pitch-lab/");
+
+  const labRedirectWithQuery = await fetch(`${base}/pitch-lab?mode=sweep`, { redirect: "manual" });
+  assert.equal(labRedirectWithQuery.headers.get("location"), "/pitch-lab/?mode=sweep", "query must survive");
 
   // lab を有効にしても、allowlist の外は増やさない。
   const notWidened = [
