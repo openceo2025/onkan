@@ -1,6 +1,6 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "onkan", "runtimeExecutable": "npm", "runtimeArgs": ["start"], "port": 8080 }
+    { "name": "onkan", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev"], "port": 8080 }
   ]
 }

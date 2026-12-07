@@ -6,7 +6,7 @@
   "main": "server/server.js",
   "scripts": {
     "start": "node server/server.js",
-    "dev": "node server/server.js",
+    "dev": "node --env-file=config/development.env server/server.js",
     "dev:https": "node scripts/dev_https.js",
     "cert:dev": "node scripts/ensure_dev_cert.js",
     "test": "node --test",

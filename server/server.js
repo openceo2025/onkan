@@ -5,24 +5,37 @@ const fs = require("node:fs/promises");
 const { randomUUID } = require("node:crypto");
 const { openDatabase } = require("./db");
 const { createLegacyGameApi } = require("./legacy-game");
-const { sendJson, sendError, readJson, parseBody, getDeviceId } = require("./http-helpers");
+const { HttpError, sendJson, sendError, readJson, parseBody, getDeviceId } = require("./http-helpers");
+const { loadSettings, parseBoolean } = require("./settings");
+const auth = require("./auth");
+const { studentLimit } = require("./plans");
+const { createWindowLimiter, createBackoff } = require("./rate-limit");
 
 const ROOT_DIR = path.resolve(__dirname, "..");
 const DATA_DIR = path.join(ROOT_DIR, "data");
 const CHART_DIR = path.join(DATA_DIR, "charts");
 const CONFIG_DIR = path.join(ROOT_DIR, "config");
 const RUNTIME_DIR = path.join(DATA_DIR, "runtime");
-const ONKAN_ENV = process.env.ONKAN_ENV || "development";
-// 先生・生徒・宿題・練習結果・エラー報告の保存先（SQLite）。`-wal` と `-shm` も同じ場所にできる。
-const DB_FILE = process.env.ONKAN_DB_PATH || path.join(RUNTIME_DIR, `onkan.${ONKAN_ENV}.local.sqlite`);
+
+let settings;
+try {
+  settings = loadSettings();
+} catch (err) {
+  console.error(`Failed to start server: ${err.message}`);
+  process.exit(1);
+}
+
+const ONKAN_ENV = settings.env;
+const IS_DEVELOPMENT = ONKAN_ENV === "development";
+// 先生・生徒・宿題・練習結果・エラー報告・セッションの保存先（SQLite）。`-wal` と `-shm` も同じ場所にできる。
+const DB_FILE = settings.dbPath;
 // 旧ゲーム用 API（features.legacy_game_api）だけが使う JSON ファイル。
 const RUNTIME_FILE = process.env.RUNTIME_FILE_PATH || path.join(RUNTIME_DIR, `state.${ONKAN_ENV}.local.json`);
 const SONGS_FILE = path.join(DATA_DIR, "songs.json");
-const PORT = Number(process.env.PORT || 8080);
-
-function parseBoolean(value) {
-  return ["1", "true", "yes", "on"].includes(String(value ?? "").toLowerCase());
-}
+const PORT = settings.port;
+// 状態を変えるリクエストの Origin と完全一致で比べる値（計画書 D3）。staging と production では必須。
+const PUBLIC_ORIGIN = settings.publicOrigin;
+const TRUST_PROXY = settings.trustProxy;
 
 const HTTPS_ENABLED = parseBoolean(process.env.ONKAN_HTTPS);
 const HTTPS_CERT_FILE = process.env.ONKAN_CERT_FILE || path.join(ROOT_DIR, ".certs", "onkan-dev-cert.pem");
@@ -94,14 +107,15 @@ const DIRECTORY_INDEX_PATHS = new Set(["/pitch-lab", "/legacy/original"]);
 
 const PUBLIC_WAV_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]*\.wav$/i;
 
-// config/env.<env>.json が無いときの既定。旧ゲーム用 API は明示的に有効にした環境でだけ動かす。
+// config/env.<env>.json が無いときの既定。旧ゲーム用 API とデモログインは、明示的に有効にした環境でだけ動かす。
 let appConfig = {
   name: ONKAN_ENV,
   log_level: "info",
   features: {
     billing: false,
     leaderboard: true,
-    legacy_game_api: false
+    legacy_game_api: false,
+    demo_login: false
   }
 };
 
@@ -109,6 +123,204 @@ let appConfig = {
 let store = null;
 // features.legacy_game_api が無効な環境では null のまま。旧ゲーム用の経路は登録されず 404 になる。
 let legacyGame = null;
+
+// ---------------------------------------------------------------------------
+// 認証（計画書 D3）
+// ---------------------------------------------------------------------------
+
+const SECOND = 1000;
+const MINUTE = 60 * SECOND;
+const DAY = 24 * 60 * MINUTE;
+
+// クッキーには 32 バイトの乱数（base64url）だけを入れ、DB にはその SHA-256 を持つ。
+const SESSION_COOKIE = "onkan_sid";
+// 最後の利用からの有効期間。子どもが練習のたびに入り直すことにならないよう、生徒は長くする。
+const SESSION_TTL_MS = { teacher: 30 * DAY, student: 180 * DAY };
+// 使われたセッションの期限を延ばす間隔。リクエストのたびに書くと、ページを開くたびに何本も書き込む。
+// 延ばしたときはクッキーの Max-Age も出し直す（出し直さないと、サーバーでは有効なのにブラウザが捨てる）。
+const SESSION_REFRESH_MS = 60 * MINUTE;
+
+// 試行回数の制限（プロセス内のメモリ）。どれも「失敗」と「処理中」を数え、成功した分は戻す。
+const limits = {
+  // ログインの失敗。IP ごと。
+  loginByIp: createWindowLimiter({ limit: 20, windowMs: 15 * MINUTE }),
+  // ログインの失敗。メールアドレスごと。5 回続けて失敗したら 30 秒、その後は 1 回ごとに倍、最大 15 分待たせる。
+  loginByEmail: createBackoff({ freeFailures: 5, baseMs: 30 * SECOND, maxMs: 15 * MINUTE }),
+  // 参加コードの失敗。教室や家の Wi-Fi から何台も入れるので、成功は数えない。
+  joinByIp: createWindowLimiter({ limit: 30, windowMs: 15 * MINUTE }),
+  // 設定用リンクの失敗。
+  setupByIp: createWindowLimiter({ limit: 10, windowMs: 15 * MINUTE }),
+  // エラー報告。壊れたページが同じ例外を出し続けても、DB を埋めない。成功も数える。
+  clientErrorsByIp: createWindowLimiter({ limit: 30, windowMs: 10 * MINUTE })
+};
+
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+function iso(date) {
+  return date.toISOString();
+}
+
+// 回数制限に使う相手の IP。ONKAN_TRUST_PROXY が有効なときだけ X-Forwarded-For を見る。
+// 見るのは一番右（手前のリバースプロキシが付け足した、プロキシから見た相手）。左側は相手が自由に書ける。
+function clientIp(req) {
+  if (TRUST_PROXY) {
+    const forwarded = req.headers["x-forwarded-for"];
+    if (typeof forwarded === "string") {
+      const hops = forwarded.split(",").map((item) => item.trim()).filter(Boolean);
+      if (hops.length > 0) return hops[hops.length - 1];
+    }
+  }
+  return req.socket.remoteAddress || "unknown";
+}
+
+function isHttpsRequest(req) {
+  if (HTTPS_ENABLED || req.socket.encrypted) return true;
+  if (!TRUST_PROXY) return false;
+  const proto = String(req.headers["x-forwarded-proto"] || "").split(",").pop().trim().toLowerCase();
+  return proto === "https";
+}
+
+// Secure は development の HTTP 以外では必ず付ける。リバースプロキシの後ろではアプリから見ると
+// HTTP なので、staging と production は通信の見え方に依らず付ける。
+function cookieAttributes(req, maxAgeSeconds) {
+  const attributes = ["Path=/", "HttpOnly", "SameSite=Lax", `Max-Age=${maxAgeSeconds}`];
+  if (!IS_DEVELOPMENT || isHttpsRequest(req)) attributes.push("Secure");
+  return attributes.join("; ");
+}
+
+function sessionCookie(req, token, ttlMs) {
+  return `${SESSION_COOKIE}=${token}; ${cookieAttributes(req, Math.floor(ttlMs / 1000))}`;
+}
+
+function clearedSessionCookie(req) {
+  return `${SESSION_COOKIE}=; ${cookieAttributes(req, 0)}`;
+}
+
+// 同じ名前のクッキーが複数あれば最初のものを使う。形の合わない値は DB を引かずに捨てる。
+function readSessionCookie(req) {
+  const header = req.headers.cookie;
+  if (typeof header !== "string" || !header) return "";
+  for (const part of header.split(";")) {
+    const eq = part.indexOf("=");
+    if (eq < 0) continue;
+    if (part.slice(0, eq).trim() !== SESSION_COOKIE) continue;
+    const value = part.slice(eq + 1).trim();
+    return auth.isSecretTokenShaped(value) ? value : "";
+  }
+  return "";
+}
+
+// 新しいセッションを作り、Set-Cookie の値を返す。ログインのたびに新しい値を作り、ログインの前から
+// 持っていたクッキーの値は使い回さずに消す（他人が仕込んだ値のまま本人が入ると、その他人も入れてしまう）。
+// 呼び出し側は store.transaction の中で呼び、コミットした後で Set-Cookie を付ける。
+function issueSession(req, accountType, accountId, now) {
+  const previous = readSessionCookie(req);
+  if (previous) store.deleteSession(auth.hashToken(previous));
+  store.deleteExpiredSessions(iso(now));
+  const token = auth.newSecretToken();
+  const ttlMs = SESSION_TTL_MS[accountType];
+  store.createSession({
+    tokenHash: auth.hashToken(token),
+    accountType,
+    accountId,
+    now: iso(now),
+    expiresAt: iso(new Date(now.getTime() + ttlMs))
+  });
+  return sessionCookie(req, token, ttlMs);
+}
+
+// クッキーのセッションが指す本人。X-Account-Id は読まない（受け取っても無視する）。
+function authenticate(req, res) {
+  const token = readSessionCookie(req);
+  if (!token) return null;
+  const tokenHash = auth.hashToken(token);
+  const now = new Date();
+  const session = store.findLiveSession(tokenHash, iso(now));
+  if (!session) return null;
+  const account = store.accountFor(session.account_type, session.account_id);
+  if (!account) return null;
+  if (now.getTime() - Date.parse(session.last_seen_at) >= SESSION_REFRESH_MS) {
+    const ttlMs = SESSION_TTL_MS[session.account_type];
+    store.touchSession(tokenHash, iso(now), iso(new Date(now.getTime() + ttlMs)));
+    res.setHeader("Set-Cookie", sessionCookie(req, token, ttlMs));
+  }
+  return account;
+}
+
+function requireAccount(req, res) {
+  const account = authenticate(req, res);
+  if (!account) {
+    sendError(res, 401, "UNAUTHORIZED", "account is required");
+    return null;
+  }
+  return account;
+}
+
+function requireTeacher(req, res) {
+  const account = requireAccount(req, res);
+  if (!account) return null;
+  if (account.role !== "teacher") {
+    sendError(res, 403, "FORBIDDEN", "teacher account is required");
+    return null;
+  }
+  return account;
+}
+
+function sendTooManyRequests(res, retryAfterMs) {
+  const seconds = Math.max(1, Math.ceil(retryAfterMs / 1000));
+  res.setHeader("Retry-After", String(seconds));
+  sendError(res, 429, "TOO_MANY_REQUESTS", "too many attempts; try again later", { retry_after_seconds: seconds });
+}
+
+// 他サイトからの操作を防ぐ（計画書 D3）。状態を変えるリクエストは、Origin が ONKAN_PUBLIC_ORIGIN と
+// 文字列として完全に一致するときだけ受ける。前方一致にすると https://onkan.example.com.evil.test を通す。
+// Origin が無いときは Sec-Fetch-Site: same-origin なら受ける。`Origin: null` は通さない。
+// ONKAN_PUBLIC_ORIGIN の無い development では、Origin のホストとポートが Host ヘッダーと同じことを
+// 条件にする（LAN の別端末から https://<LAN IP>:8443/ で開く使い方を壊さないため）。
+function isAllowedOrigin(req) {
+  const origin = req.headers.origin;
+  if (typeof origin === "string") {
+    if (PUBLIC_ORIGIN) return origin === PUBLIC_ORIGIN;
+    if (!IS_DEVELOPMENT) return false;
+    let parsed;
+    try {
+      parsed = new URL(origin);
+    } catch {
+      return false;
+    }
+    if (parsed.origin !== origin) return false;
+    return parsed.host === String(req.headers.host || "").toLowerCase();
+  }
+  return req.headers["sec-fetch-site"] === "same-origin";
+}
+
+function hasRequestBody(req) {
+  if (req.headers["transfer-encoding"]) return true;
+  const length = Number(req.headers["content-length"] || 0);
+  return Number.isFinite(length) && length > 0;
+}
+
+function isJsonContentType(req) {
+  const type = String(req.headers["content-type"] || "").split(";")[0].trim().toLowerCase();
+  return type === "application/json";
+}
+
+// 本文は JSON のオブジェクトでなければならない（null や配列や文字列で 500 にしない）。
+async function readObjectBody(req) {
+  const body = await parseBody(req);
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    throw new HttpError(400, "INVALID_REQUEST", "request body must be a JSON object");
+  }
+  return body;
+}
+
+// エラー報告に参加リンクや設定用リンクの URL が入っていたら、コードとトークンを伏せてから残す。
+// 画面（monitoring.js）が送る前に # 以降を落とすのは WP-3b だが、サーバーでも受け取った時点で消す。
+const LINK_SECRET_PATTERN = /(#(?:j|setup)=)[^\s"'&#\\]+/g;
+
+function redactLinkSecrets(payload) {
+  return JSON.parse(JSON.stringify(payload).replace(LINK_SECRET_PATTERN, "$1[redacted]"));
+}
 
 function normalizePathname(pathname) {
   try {
@@ -125,25 +337,6 @@ async function loadConfig() {
     // fallback to default config when env file is missing
   }
   appConfig.features ||= {};
-}
-
-function getAccountId(req) {
-  const value = req.headers["x-account-id"];
-  if (typeof value === "string" && value.trim()) return value.trim();
-  return "";
-}
-
-function getCurrentAccount(req) {
-  return store.findAccount(getAccountId(req));
-}
-
-function requireAccount(req, res) {
-  const account = getCurrentAccount(req);
-  if (!account) {
-    sendError(res, 401, "UNAUTHORIZED", "account is required");
-    return null;
-  }
-  return account;
 }
 
 function teacherOwnsStudent(account, studentId) {
@@ -193,12 +386,270 @@ function computeProgress(results) {
   };
 }
 
+// ---------------------------------------------------------------------------
+// 認証の経路
+// ---------------------------------------------------------------------------
+
+async function handleLogin(req, res) {
+  const body = await readObjectBody(req);
+  const email = typeof body.email === "string" ? body.email.trim() : "";
+  const password = typeof body.password === "string" ? body.password : "";
+  if (!email || !password || email.length > auth.EMAIL_MAX_LENGTH || password.length > auth.PASSWORD_MAX_LENGTH) {
+    sendError(res, 400, "INVALID_REQUEST", "email and password are required");
+    return;
+  }
+  const ip = clientIp(req);
+  const emailKey = email.toLowerCase();
+  const byIp = limits.loginByIp.take(ip);
+  if (!byIp.ok) {
+    sendTooManyRequests(res, byIp.retryAfterMs);
+    return;
+  }
+  const byEmail = limits.loginByEmail.take(emailKey);
+  if (!byEmail.ok) {
+    limits.loginByIp.refund(ip);
+    sendTooManyRequests(res, byEmail.retryAfterMs);
+    return;
+  }
+
+  // 失敗の応答は、メールアドレスが無い・パスワードが違う・パスワードをまだ決めていない・無効にされた、
+  // のどれでも同じにする。存在しないメールアドレスでも verifyPassword が同じだけ計算する。
+  const teacher = store.findTeacherByEmail(email);
+  const verified = await auth.verifyPassword(password, teacher ? teacher.password_hash : null);
+  const refuse = () => sendError(res, 401, "INVALID_CREDENTIALS", "email or password is incorrect");
+  if (!teacher || !verified.ok || teacher.disabled_at) {
+    refuse();
+    return;
+  }
+
+  const now = new Date();
+  const result = store.transaction(() => {
+    // 照合している間に再設定・無効化されていたら、古いパスワードでは入れない。
+    const current = store.findTeacherById(teacher.id);
+    if (!current || current.disabled_at || current.password_hash !== teacher.password_hash) return null;
+    store.recordTeacherLogin(teacher.id, iso(now));
+    return {
+      cookie: issueSession(req, "teacher", teacher.id, now),
+      account: store.accountFor("teacher", teacher.id)
+    };
+  });
+  if (!result) {
+    refuse();
+    return;
+  }
+  limits.loginByIp.refund(ip);
+  limits.loginByEmail.succeed(emailKey);
+  if (verified.needsRehash) {
+    // ハッシュのパラメータを強くしたあと、古いハッシュの先生が入ったときに掛け直す。
+    store.replaceTeacherPassword(teacher.id, teacher.password_hash, await auth.hashPassword(password));
+  }
+  res.setHeader("Set-Cookie", result.cookie);
+  sendJson(res, 200, { account: result.account });
+}
+
+async function handleSetup(req, res) {
+  const body = await readObjectBody(req);
+  const token = typeof body.token === "string" ? body.token : "";
+  const password = body.password;
+  if (!token || typeof password !== "string") {
+    sendError(res, 400, "INVALID_REQUEST", "token and password are required");
+    return;
+  }
+  // パスワードの長さはリンクの正しさと関係なく先に見る（リンクを消費しない）。文字種の規則は課さない。
+  if (!auth.isAcceptablePassword(password)) {
+    sendError(res, 400, "INVALID_PASSWORD", `password must be ${auth.PASSWORD_MIN_LENGTH} to ${auth.PASSWORD_MAX_LENGTH} characters`, {
+      min_length: auth.PASSWORD_MIN_LENGTH,
+      max_length: auth.PASSWORD_MAX_LENGTH
+    });
+    return;
+  }
+  const ip = clientIp(req);
+  const ticket = limits.setupByIp.take(ip);
+  if (!ticket.ok) {
+    sendTooManyRequests(res, ticket.retryAfterMs);
+    return;
+  }
+  // 無い・使用済み・期限切れ・無効にされた先生のリンクは、どれも同じ応答にする。
+  const refuse = () => sendError(res, 400, "INVALID_SETUP_TOKEN", "setup link is not valid");
+  const tokenHash = auth.isSecretTokenShaped(token) ? auth.hashToken(token) : "";
+  // 使えないリンクに scrypt を計算させない（先に安い確認で断る）。
+  const pending = tokenHash ? store.findUsableSetupToken(tokenHash, iso(new Date())) : null;
+  if (!pending) {
+    refuse();
+    return;
+  }
+  const passwordHash = await auth.hashPassword(password);
+  const now = new Date();
+  // ハッシュを計算している間に同じリンクがもう一度使われても、通るのは used_at を先に書けた 1 回だけ。
+  const result = store.transaction(() => {
+    if (!store.consumeSetupToken(tokenHash, iso(now))) return null;
+    const teacher = store.findTeacherById(pending.teacher_id);
+    if (!teacher || teacher.disabled_at) return null;
+    store.setTeacherPassword(teacher.id, passwordHash);
+    // パスワードを決め直したら、その先生のセッションをすべて消してから、このリンクの分だけ作る。
+    store.deleteSessionsFor("teacher", teacher.id);
+    store.recordTeacherLogin(teacher.id, iso(now));
+    return {
+      cookie: issueSession(req, "teacher", teacher.id, now),
+      account: store.accountFor("teacher", teacher.id)
+    };
+  });
+  if (!result) {
+    refuse();
+    return;
+  }
+  limits.setupByIp.refund(ip);
+  res.setHeader("Set-Cookie", result.cookie);
+  sendJson(res, 200, { account: result.account });
+}
+
+async function handleJoin(req, res) {
+  const body = await readObjectBody(req);
+  const ip = clientIp(req);
+  const ticket = limits.joinByIp.take(ip);
+  if (!ticket.ok) {
+    sendTooManyRequests(res, ticket.retryAfterMs);
+    return;
+  }
+  // 無いコードとアーカイブした生徒のコードは、同じ応答にする。
+  const code = auth.normalizeJoinCode(body.code);
+  const student = code ? store.findActiveStudentByJoinCode(code) : null;
+  if (!student) {
+    sendError(res, 401, "INVALID_JOIN_CODE", "join code is not valid");
+    return;
+  }
+  limits.joinByIp.refund(ip);
+  const cookie = store.transaction(() => issueSession(req, "student", student.account_id, new Date()));
+  res.setHeader("Set-Cookie", cookie);
+  sendJson(res, 200, { account: student });
+}
+
+function handleLogout(req, res) {
+  const token = readSessionCookie(req);
+  if (token) store.deleteSession(auth.hashToken(token));
+  res.setHeader("Set-Cookie", clearedSessionCookie(req));
+  sendJson(res, 200, { ok: true });
+}
+
+// ---------------------------------------------------------------------------
+// 生徒の追加・変更（先生）
+// ---------------------------------------------------------------------------
+
+function limitError(res, teacher) {
+  sendError(res, 403, "STUDENT_LIMIT_REACHED", "student limit reached for this plan", {
+    plan: teacher.plan,
+    limit: studentLimit(teacher.plan)
+  });
+}
+
+async function handleAddStudent(req, res, account) {
+  const body = await readObjectBody(req);
+  if (!body.name) {
+    sendError(res, 400, "INVALID_REQUEST", "student name is required");
+    return;
+  }
+  // email は受け取らない（生徒のメールアドレスは持たない。計画書 3 章 5）。送られてきても捨てる。
+  const draft = {
+    student_id: `stu_${randomUUID().replace(/-/g, "").slice(0, 10)}`,
+    teacher_id: account.account_id,
+    name: String(body.name),
+    level: String(body.level || "初級"),
+    created_at: new Date().toISOString()
+  };
+  // 数えて足すまでを 1 つのトランザクションにする（同時に追加されても上限を超えない）。
+  const outcome = store.transaction(() => {
+    const teacher = store.findTeacherById(account.account_id);
+    if (store.countActiveStudents(teacher.id) >= studentLimit(teacher.plan)) return { limited: teacher };
+    // 生徒のログイン先（account）は students の行そのものから作るので、書くのは 1 行だけ。
+    return { student: store.insertStudent(draft) };
+  });
+  if (outcome.limited) {
+    limitError(res, outcome.limited);
+    return;
+  }
+  sendJson(res, 201, { student: outcome.student });
+}
+
+async function handleUpdateStudent(req, res, account, studentId) {
+  if (!teacherOwnsStudent(account, studentId)) {
+    sendError(res, 403, "FORBIDDEN", "student does not belong to this teacher");
+    return;
+  }
+  const body = await readObjectBody(req);
+  const changes = {};
+  if ("name" in body) {
+    if (typeof body.name !== "string" || !body.name.trim()) {
+      sendError(res, 400, "INVALID_REQUEST", "name must be a non-empty string");
+      return;
+    }
+    changes.name = body.name.trim();
+  }
+  if ("level" in body) {
+    if (typeof body.level !== "string" || !body.level.trim()) {
+      sendError(res, 400, "INVALID_REQUEST", "level must be a non-empty string");
+      return;
+    }
+    changes.level = body.level.trim();
+  }
+  if ("archived" in body) {
+    if (typeof body.archived !== "boolean") {
+      sendError(res, 400, "INVALID_REQUEST", "archived must be true or false");
+      return;
+    }
+    changes.archived = body.archived;
+  }
+  if (Object.keys(changes).length === 0) {
+    sendError(res, 400, "INVALID_REQUEST", "name, level or archived is required");
+    return;
+  }
+  const now = new Date().toISOString();
+  const outcome = store.transaction(() => {
+    const current = store.findStudent(studentId);
+    let archivedAt = current.archived_at;
+    if (changes.archived === true && !archivedAt) {
+      // アーカイブした生徒は入れない。入っていたセッションも切る（計画書 D3・D4）。記録は消さない。
+      archivedAt = now;
+      store.deleteSessionsFor("student", studentId);
+    } else if (changes.archived === false && archivedAt) {
+      // 戻すと上限を超えるなら断る（アーカイブを繰り返して上限を外せないように）。
+      const teacher = store.findTeacherById(account.account_id);
+      if (store.countActiveStudents(teacher.id) >= studentLimit(teacher.plan)) return { limited: teacher };
+      archivedAt = null;
+    }
+    return {
+      student: store.updateStudent(studentId, {
+        name: changes.name ?? current.name,
+        level: changes.level ?? current.level,
+        archived_at: archivedAt
+      })
+    };
+  });
+  if (outcome.limited) {
+    limitError(res, outcome.limited);
+    return;
+  }
+  sendJson(res, 200, { student: outcome.student });
+}
+
+function handleRegenerateJoinCode(req, res, account, studentId) {
+  if (!teacherOwnsStudent(account, studentId)) {
+    sendError(res, 403, "FORBIDDEN", "student does not belong to this teacher");
+    return;
+  }
+  // 古いコードと、古いコードで入っていたセッションは使えなくなる。
+  const student = store.regenerateJoinCode(studentId);
+  sendJson(res, 200, { student });
+}
+
 async function handleApi(req, res, url) {
   const method = req.method || "GET";
   const deviceId = getDeviceId(req);
   const pathname = normalizePathname(url.pathname);
   const parts = pathname.split("/").filter(Boolean);
   const route = `/${parts.join("/")}`;
+
+  // 本人の情報を返す応答を、ブラウザや途中の機器に残させない。
+  res.setHeader("Cache-Control", "no-store");
 
   if (method === "GET" && route === "/api/v1/health") {
     sendJson(res, 200, {
@@ -211,20 +662,64 @@ async function handleApi(req, res, url) {
     return;
   }
 
+  // 状態を変えるリクエストは、経路を見る前に、他サイトからでないこと（Origin）と、本文が JSON で
+  // あることを確かめる。ログイン・ログアウト・参加・設定・エラー報告・デモログイン・旧ゲーム用も含む。
+  // webhook も外さない: 計画書 D3 が外すのは署名で認証する Stripe の webhook で、いまの受け口は
+  // 署名を検証しない（WP-7 で署名の検証と一緒に外す）。
+  if (!SAFE_METHODS.has(method)) {
+    if (!isAllowedOrigin(req)) {
+      sendError(res, 403, "FORBIDDEN_ORIGIN", "cross-site request was rejected");
+      return;
+    }
+    if (hasRequestBody(req) && !isJsonContentType(req)) {
+      sendError(res, 415, "UNSUPPORTED_MEDIA_TYPE", "request body must be application/json");
+      return;
+    }
+  }
+
   if (method === "POST" && route === "/api/v1/auth/demo-login") {
-    const body = await parseBody(req);
+    // development だけ（features.demo_login）。ほかの環境では未知の経路と同じ 404。
+    if (!appConfig.features.demo_login) {
+      sendError(res, 404, "NOT_FOUND", "route not found", { route });
+      return;
+    }
+    const body = await readObjectBody(req);
     if (body.role !== "teacher" && body.role !== "student") {
       sendError(res, 400, "INVALID_REQUEST", "role must be teacher or student");
       return;
     }
     const role = body.role;
-    const account = store.firstAccountByRole(role);
-    // デモの先生と生徒は development で DB が空のときだけ作る。ほかの環境では入る先が無い。
+    // デモの先生と生徒（teacher_demo / student_demo）の本人だけ。development で DB が空のときだけ作るので、
+    // 先に本物の先生がいた DB には無く、そのときは 404。ほかの先生や生徒の代わりには入らない。
+    const account = store.demoAccount(role);
     if (!account) {
       sendError(res, 404, "NOT_FOUND", "demo account was not found", { role });
       return;
     }
+    // ほかのログインと同じクッキーを渡す。
+    const cookie = store.transaction(() => issueSession(req, role, account.account_id, new Date()));
+    res.setHeader("Set-Cookie", cookie);
     sendJson(res, 200, { account });
+    return;
+  }
+
+  if (method === "POST" && route === "/api/v1/auth/login") {
+    await handleLogin(req, res);
+    return;
+  }
+
+  if (method === "POST" && route === "/api/v1/auth/setup") {
+    await handleSetup(req, res);
+    return;
+  }
+
+  if (method === "POST" && route === "/api/v1/auth/join") {
+    await handleJoin(req, res);
+    return;
+  }
+
+  if (method === "POST" && route === "/api/v1/auth/logout") {
+    handleLogout(req, res);
     return;
   }
 
@@ -236,41 +731,32 @@ async function handleApi(req, res, url) {
   }
 
   if (method === "GET" && route === "/api/v1/students") {
-    const account = requireAccount(req, res);
+    const account = requireTeacher(req, res);
     if (!account) return;
-    if (account.role !== "teacher") {
-      sendError(res, 403, "FORBIDDEN", "teacher account is required");
-      return;
-    }
+    // アーカイブした生徒も返す（archived_at が入っている）。先生が戻せるように。
     const students = store.listStudentsByTeacher(account.account_id);
     sendJson(res, 200, { students });
     return;
   }
 
   if (method === "POST" && route === "/api/v1/students") {
-    const account = requireAccount(req, res);
+    const account = requireTeacher(req, res);
     if (!account) return;
-    if (account.role !== "teacher") {
-      sendError(res, 403, "FORBIDDEN", "teacher account is required");
-      return;
-    }
-    const body = await parseBody(req);
-    if (!body.name) {
-      sendError(res, 400, "INVALID_REQUEST", "student name is required");
-      return;
-    }
-    const studentId = `stu_${randomUUID().replace(/-/g, "").slice(0, 10)}`;
-    const student = {
-      student_id: studentId,
-      teacher_id: account.account_id,
-      name: String(body.name),
-      email: String(body.email || ""),
-      level: String(body.level || "初級"),
-      created_at: new Date().toISOString()
-    };
-    // 生徒のログイン先（account）は students の行そのものから作るので、書くのは 1 行だけ。
-    store.insertStudent(student);
-    sendJson(res, 201, { student });
+    await handleAddStudent(req, res, account);
+    return;
+  }
+
+  if (method === "PATCH" && parts.length === 4 && route.startsWith("/api/v1/students/")) {
+    const account = requireTeacher(req, res);
+    if (!account) return;
+    await handleUpdateStudent(req, res, account, parts[3]);
+    return;
+  }
+
+  if (method === "POST" && parts.length === 5 && route.startsWith("/api/v1/students/") && parts[4] === "join-code") {
+    const account = requireTeacher(req, res);
+    if (!account) return;
+    handleRegenerateJoinCode(req, res, account, parts[3]);
     return;
   }
 
@@ -285,13 +771,9 @@ async function handleApi(req, res, url) {
   }
 
   if (method === "POST" && route === "/api/v1/assignments") {
-    const account = requireAccount(req, res);
+    const account = requireTeacher(req, res);
     if (!account) return;
-    if (account.role !== "teacher") {
-      sendError(res, 403, "FORBIDDEN", "teacher account is required");
-      return;
-    }
-    const body = await parseBody(req);
+    const body = await readObjectBody(req);
     if (!body.student_id || !body.title) {
       sendError(res, 400, "INVALID_REQUEST", "student_id and title are required");
       return;
@@ -331,7 +813,7 @@ async function handleApi(req, res, url) {
   if (method === "POST" && route === "/api/v1/training-results") {
     const account = requireAccount(req, res);
     if (!account) return;
-    const body = await parseBody(req);
+    const body = await readObjectBody(req);
     const studentId = account.role === "student" ? account.account_id : String(body.student_id || "");
     if (!studentId || typeof body.accuracy !== "number" || !Number.isFinite(body.accuracy) || body.accuracy < 0 || body.accuracy > 1) {
       sendError(res, 400, "INVALID_REQUEST", "student_id and accuracy are required");
@@ -422,11 +904,16 @@ async function handleApi(req, res, url) {
   }
 
   if (method === "POST" && route === "/api/v1/client-errors") {
-    const body = await parseBody(req);
-    store.insertClientError(new Date().toISOString(), {
+    const ticket = limits.clientErrorsByIp.take(clientIp(req));
+    if (!ticket.ok) {
+      sendTooManyRequests(res, ticket.retryAfterMs);
+      return;
+    }
+    const body = await readObjectBody(req);
+    store.insertClientError(new Date().toISOString(), redactLinkSecrets({
       ...body,
       device_id: deviceId
-    });
+    }));
     sendJson(res, 202, { accepted: true });
     return;
   }
@@ -507,21 +994,42 @@ async function handleStatic(req, res, url) {
   }
 }
 
-async function requestHandler(req, res) {
-  const host = req.headers.host || `localhost:${PORT}`;
-  const protocol = HTTPS_ENABLED ? "https" : "http";
-  const url = new URL(req.url || "/", `${protocol}://${host}`);
-
+// リクエストの URL。使うのはパスと問い合わせだけなので、基準は固定にする。以前は Host ヘッダーを基準に
+// していて、`Host: a b` のような値 1 本で new URL が例外を投げ、try の外だったのでプロセスごと落ちた
+// （WP-3a の確認の F2）。回数制限はプロセスのメモリにあるので、落として起動し直させれば制限を外せる。
+// Host を読むところ（development の Origin の判定）は req.headers.host を直接見る。
+function requestUrl(req) {
   try {
+    return new URL(req.url || "/", "http://localhost");
+  } catch {
+    throw new HttpError(400, "INVALID_REQUEST", "request URL is invalid");
+  }
+}
+
+async function requestHandler(req, res) {
+  let url = null;
+  try {
+    url = requestUrl(req);
     if (url.pathname.startsWith("/api/")) {
       await handleApi(req, res, url);
       return;
     }
     await handleStatic(req, res, url);
   } catch (err) {
-    sendError(res, 500, "INTERNAL_ERROR", "unexpected server error", {
-      message: err instanceof Error ? err.message : "unknown"
-    });
+    if (res.headersSent) {
+      res.destroy();
+      return;
+    }
+    if (err instanceof HttpError) {
+      sendError(res, err.status, err.code, err.message);
+      return;
+    }
+    // 例外のメッセージには、サーバーのファイルの場所や SQL の表の名前が入る。development 以外では
+    // 応答に出さず、サーバーのログにだけ残す（ログにはリクエストの中身もクッキーも書かない）。
+    console.error(`[onkan] ${req.method} ${url ? url.pathname : "(invalid URL)"} failed:`, err instanceof Error ? err.stack : err);
+    sendError(res, 500, "INTERNAL_ERROR", "unexpected server error", IS_DEVELOPMENT
+      ? { message: err instanceof Error ? err.message : "unknown" }
+      : {});
   }
 }
 
@@ -544,9 +1052,14 @@ function installShutdown(server) {
 }
 
 async function start() {
+  // staging と production では、他サイトからの操作を防ぐ検査の基準が無いまま動かさない。
+  // 黙って検査を外すと、クッキー認証の書き込みを他サイトから送れてしまう（計画書 D3）。
+  if (!IS_DEVELOPMENT && !PUBLIC_ORIGIN) {
+    throw new Error(`ONKAN_PUBLIC_ORIGIN must be set when ONKAN_ENV is ${ONKAN_ENV} (for example https://onkan.example.com)`);
+  }
   await loadConfig();
   store = openDatabase(DB_FILE);
-  if (ONKAN_ENV === "development") {
+  if (IS_DEVELOPMENT) {
     store.seedDemoIfEmpty();
   }
   if (appConfig.features.legacy_game_api) {

@@ -2,7 +2,7 @@
   "meta": {
     "project": "onkan-web-service",
     "version": "1.2.0",
-    "last_updated": "2026-12-07",
+    "last_updated": "2026-12-08",
     "status_values": [
       "TODO",
       "DOING",
@@ -19,9 +19,9 @@
     "summary": {
       "total": 55,
       "done": 42,
-      "doing": 0,
+      "doing": 1,
       "blocked": 4,
-      "todo": 9,
+      "todo": 8,
       "progress_percent": 76.4
     }
   },
@@ -661,13 +661,13 @@
       "id": "T-704",
       "milestone_id": "M7",
       "title": "先生のログインと生徒の参加コード（WP-3）",
-      "status": "TODO",
+      "status": "DOING",
       "owner": "agent",
       "depends_on": [
         "T-703"
       ],
       "done_criteria": "先生はメールアドレスとパスワード、生徒は参加コードで入り、サーバー側セッションのクッキーで認証され、X-Account-Id が無視され、production でデモログインが 404 になり、他サイトからの POST と総当たりが拒否される",
-      "notes": "docs/RELEASE_IMPLEMENTATION_PLAN.md の WP-3 と D3 / D4。βは招待制（scripts/admin.js で先生を作り、1 回限りの設定用リンクを渡す）。生徒のメールアドレスは持たない。 2026-12-07: サーバーの WP-3a と画面の WP-3b に分けると決めた。それぞれ実装のセッションと確認のセッションを分けて通す（計画書 0.2）。WP-3a が確認済みになったら DOING、WP-3b が確認済みになったら DONE にする。"
+      "notes": "docs/RELEASE_IMPLEMENTATION_PLAN.md の WP-3 と D3 / D4。βは招待制（scripts/admin.js で先生を作り、1 回限りの設定用リンクを渡す）。生徒のメールアドレスは持たない。 2026-12-07: サーバーの WP-3a と画面の WP-3b に分けると決めた。それぞれ実装のセッションと確認のセッションを分けて通す（計画書 0.2）。WP-3a が確認済みになったら DOING、WP-3b が確認済みになったら DONE にする。 2026-12-08 WP-3a 実装済み（確認待ち）: 先生はメールアドレスとパスワード（scrypt）、生徒は参加コード（10 文字、0/O/1/I/L 抜き）で入り、ログイン状態はクッキー onkan_sid（DB には SHA-256 だけ。HttpOnly・SameSite=Lax、development の HTTP 以外は Secure。先生 30 日・生徒 180 日）。X-Account-Id は読まない。状態を変えるリクエストは Origin が ONKAN_PUBLIC_ORIGIN と完全一致（staging・production は未設定なら起動しない）、本文は application/json だけ。ログイン・参加・設定・エラー報告に回数制限（照合の前に数える）。デモログインは features.demo_login（development だけ）。scripts/admin.js（create-teacher / setup-link / list-teachers / set-plan / disable-teacher）。D4 の生徒の上限（free 3、beta・studio 30）とアーカイブ。マイグレーション 2 番で認証の列と表を足し students.email を落とし、既存の生徒に参加コードを付ける（MIGRATIONS が up(db) も流せるようにした）。npm test 331 件合格（追加 24 件）、verify:server 122 件合格。ブラウザで画面を変えないままデモの先生→生徒追加→デモの生徒で練習→先生のノートに反映、sendBeacon が 202 で届くことを確認。設計からの差: webhook も Origin の判定の内側（署名を検証しない間は外さない。WP-7 で外す。2026-12-08 ユーザーが了承）、verify の同時書き込みは上限を超える 40 人を送って 24 人だけ通ることを確かめる形、パスワードに上限 1024 文字。状態は WP-3a の確認が済むまで TODO のまま（確認済みで DOING）。 2026-12-08 WP-3a 確認で不具合あり（直し待ち）: ONKAN_ENV を付け忘れたサーバーを本番の DB に向けると、デモログインが本物の先生と生徒にパスワード無しで入れる（3 回中 3 回。settings.js が未設定・空を development にし、デモログインが最初に作った先生・生徒として入るため）。同じ付け忘れで ONKAN_PUBLIC_ORIGIN を必須にする起動時の検査も外れ、クッキーの Secure がプロキシの設定次第になる。テストと verify は空の DB でしか確かめておらず、features.demo_login の判定を外しても全部通る。推奨は ONKAN_ENV が未設定・空なら起動しないこと（手元の起動口は development を明示する）。テストの穴はこれとは別に塞ぐ: デモログインを teacher_demo / student_demo だけに限り、本物の先生を先に作ってから試すテストを足す。LAN の別端末からの Origin は、Host と Origin を LAN の IP にした HTTPS のリクエストで代わりに確かめ、通った。範囲外で HEAD からある不具合として、不正な Host のリクエスト 1 本でプロセスが落ちる（new URL が try の外）。ほかの完了条件は確認のセッションが自分で確かめて満たす（npm test 331、verify 122、変異 48 種中 41 で落ちる、新旧 67 手順で差は意図した 7 つ、マイグレーション途中の強制終了 46 回で途中の状態 0）。詳細は計画書の WP-3a と確認のノート。F1 を直して確認が済むまで TODO のまま。 2026-12-08 WP-3a の確認を受けて直した（実装済み・確認待ち）: ONKAN_ENV が無い・空・development/staging/production のどれでもない（大文字小文字の違いを含む）なら、サーバーも scripts/admin.js も理由を出して起動しない（server/settings.js の requireEnvironment）。開発の既定は config/development.env にあり、npm run dev と npm run dev:https だけが node --env-file で読む。npm start は node server/server.js のままで既定を入れない（指示側の判断）。デモログインは teacher_demo / student_demo の本人だけに入り、行が無ければ 404（store.demoAccount。firstAccountByRole は消した）。F2: リクエストの URL を固定の基準で組み立てて try の内側へ入れた（不正な Host 1 本でプロセスが落ちなくなった）。admin.js は知らないオプションと同じオプションの 2 回目を終了コード 2 で断り、値を出さない。テスト: production のデモログインはデモの行を置いた DB で本物の先生を作った後に確かめる（verify:server も同じ順）、development で先に本物の先生を作った DB でデモログインが 404、ONKAN_ENV の未設定・空・綴り違い、不正な Host、admin.js の知らないオプション、確認の M12・M45。変異: demo_login の判定を外すと auth.test.js と verify の 4 項目が落ち、Host の修正を戻すと auth.test.js と verify の 3 項目が落ちる。npm test 337 件合格、verify:server 137 件合格。.claude/launch.json（プレビューの onkan）はこのセッションから書き換えられず npm start のまま（指示側かユーザーが npm run dev に替える）。記録だけ: 参加のたびに増えるセッションの行（WP-6）、同じ名前のクッキーが複数あると最初の 1 つだけを見る件（WP-5）。確認が済むまで TODO のまま。 2026-12-08 確認のやり直し（確認のセッション）: 確認済み。F1・F2 は直っていて、直しで新しく壊れたものは見つからなかった。npm test 337 件・verify:server 137 件合格。起動のしかた 17 通りがどれも意図どおり（npm start は ONKAN_ENV が無い・空・Production・本番の箱で付け忘れた形で止まる。npm run dev / dev:https はシェルに無ければ development。AGENTS.md の永続起動も起動する）。admin.js は知らないオプション・2 回目・位置引数を終了コード 2 で断り、値を出さない。デモログインは本物の先生に入らない（development で先に先生を作った DB、デモの行のある staging・production の DB で 404）。不正な Host 11 通りと変わったリクエスト行 7 通りで落ちない。直しの守りを 1 つずつ外す変異 12 種類がすべてテストで落ちる。新旧 67 手順の違いは意図した 7 つだけ。ブラウザ（プレビューの onkan = npm run dev）で生徒の追加・練習・先生のノートへの反映を確かめた。コミットでは未追跡の config/development.env を必ず含める（無いと node --env-file が終了コード 9 で止まり npm run dev が起動しない）。詳細は計画書の WP-3a「確認のやり直しの結果」と確認のノート。WP-3a が確認済みになったので DOING（WP-3b が確認済みになったら DONE）。"
     },
     {
       "id": "T-705",

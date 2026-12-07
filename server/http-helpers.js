@@ -33,16 +33,40 @@ async function writeJson(filePath, obj) {
   await fs.rename(tmpPath, filePath);
 }
 
+// 入力の誤りなど、状態コードと理由が決まっている失敗。server.js の requestHandler がこの形のまま返す。
+// それ以外の例外は 500 になり、development 以外ではメッセージを返さない。
+class HttpError extends Error {
+  constructor(status, code, message) {
+    super(message);
+    this.name = "HttpError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+const MAX_BODY_BYTES = 2_000_000;
+
+// 読めない JSON は 400、大きすぎる本文は 413（以前は例外のメッセージごと 500 で返していた）。
+// 受け取った塊は Buffer のまま集めてから文字にする。塊の境目で日本語の 1 文字が割れても化けない。
 function parseBody(req) {
   return new Promise((resolve, reject) => {
-    let body = "";
+    const chunks = [];
+    let size = 0;
+    let tooLarge = false;
     req.on("data", (chunk) => {
-      body += chunk;
-      if (body.length > 2_000_000) {
-        reject(new Error("Request body too large"));
+      if (tooLarge) return;
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        tooLarge = true;
+        chunks.length = 0;
+        reject(new HttpError(413, "PAYLOAD_TOO_LARGE", "request body is too large"));
+        return;
       }
+      chunks.push(chunk);
     });
     req.on("end", () => {
+      if (tooLarge) return;
+      const body = Buffer.concat(chunks).toString("utf8");
       if (!body.trim()) {
         resolve({});
         return;
@@ -50,7 +74,7 @@ function parseBody(req) {
       try {
         resolve(JSON.parse(body));
       } catch {
-        reject(new Error("Invalid JSON body"));
+        reject(new HttpError(400, "INVALID_JSON", "request body is not valid JSON"));
       }
     });
     req.on("error", reject);
@@ -66,6 +90,7 @@ function getDeviceId(req) {
 }
 
 module.exports = {
+  HttpError,
   sendJson,
   sendError,
   readJson,

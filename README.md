@@ -33,7 +33,7 @@ C4〜E5 の単音検出はクローズドβに足りる水準にあります。�
 npm run dev
 ```
 
-既定では `http://localhost:8080/` で起動します。`localhost` で開く場合はブラウザが安全なコンテキストとして扱うため、マイクを使えます。
+既定では `http://localhost:8080/` で起動します。`localhost` で開く場合はブラウザが安全なコンテキストとして扱うため、マイクを使えます。`npm run dev` と `npm run dev:https` は `config/development.env` から `ONKAN_ENV=development` を入れます（下の「環境」）。
 
 LAN 内の別端末からマイクを使う場合:
 
@@ -56,15 +56,19 @@ npm run report:pitch
 
 ## 環境
 
+サーバーと `scripts/admin.js` は、`ONKAN_ENV`（`development` / `staging` / `production`）が無い・空・どれでもないときは起動しません。本番で付け忘れたまま development として動かないようにするためです。開発の既定を入れるのは `npm run dev` と `npm run dev:https` だけで、`npm start` は入れません。
+
 ```bash
-ONKAN_ENV=development npm start
-ONKAN_ENV=staging npm start
+npm run dev                                  # development（config/development.env）
+ONKAN_ENV=staging npm start                  # staging と production は ONKAN_PUBLIC_ORIGIN も必須
 ONKAN_ENV=production npm start
 ```
 
-- 設定ファイル: `config/env.*.json`
-- ランタイム状態: `data/runtime/state.<env>.local.json`
-- `.local.json` はコミット対象外です。
+PowerShell では `$env:ONKAN_ENV = "production"` のように先に設定してから `npm start` を実行します（`ONKAN_ENV=… npm start` の形は使えません）。
+
+- 設定ファイル: `config/env.*.json`。環境変数の一覧は [`docs/ENVIRONMENT.md`](./docs/ENVIRONMENT.md)
+- 保存先: `data/runtime/onkan.<env>.local.sqlite`（旧ゲーム用 API だけ `data/runtime/state.<env>.local.json`）
+- どちらもローカル生成物で、コミット対象外です。
 
 ## 主な API
 

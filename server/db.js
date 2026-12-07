@@ -18,12 +18,33 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { DatabaseSync } = require("node:sqlite");
+const { generateJoinCode } = require("./auth");
+const { studentLimit } = require("./plans");
 
 const BUSY_TIMEOUT_MS = 5000;
+
+// デモの先生と生徒の ID。デモログイン（development だけ）はこの 2 行の本人にしか入らない。
+const DEMO_ACCOUNT_IDS = Object.freeze({ teacher: "teacher_demo", student: "student_demo" });
+
+// 使われていない参加コードを選ぶ。50 ビットなので衝突はまず起きないが、起きたら選び直す。
+// 一意の索引（students_by_join_code）があるので、ここをすり抜けても二重には入らない。
+function unusedJoinCode(db) {
+  const taken = db.prepare("SELECT 1 FROM students WHERE join_code = ?");
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const code = generateJoinCode();
+    if (!taken.get(code)) return code;
+  }
+  throw new Error("could not find an unused join code");
+}
 
 // スキーマの変更は、ここへ番号を 1 つ足して書く。適用済みの番号は schema_migrations に残り、
 // 起動のたびに未適用のものだけを順に流す。**適用済みのマイグレーションを書き換えてはならない**
 // （書き換えても既存の DB には流れないので、DB ごとに形が食い違う）。直すときは次の番号で直す。
+//
+// 1 つのマイグレーションは `sql`（SQL の文字列）と `up(db)`（同期関数）のどちらか、または両方を持つ。
+// 両方あるときは sql → up の順に流す。どちらも同じ BEGIN IMMEDIATE の中で走るので、途中で失敗すると
+// 全部が元に戻る。up は同期でなければならない（await を挟むと COMMIT の後で残りが走る）。
+// 乱数（参加コード）のように SQL だけでは書けない変更のために up がある。
 const MIGRATIONS = [
   {
     version: 1,
@@ -101,6 +122,61 @@ const MIGRATIONS = [
         body TEXT NOT NULL
       );
     `
+  },
+  {
+    version: 2,
+    name: "auth",
+    // WP-3a（計画書 D3・D4）。先生のパスワードとプラン、生徒の参加コードとアーカイブ、
+    // セッションと設定用リンクの表。
+    //
+    // - 時刻は toISOString() の文字列（UTC、長さが一定）で持つので、文字列の大小がそのまま時刻の前後になる。
+    // - students.email を落とす。生徒のメールアドレスは持たない方針（計画書 3 章 5）で、WP-2 が API の
+    //   入出力を変えないために暫定で残していた。POST /api/v1/students は email を受け取らなくなった。
+    // - students.join_code は ALTER TABLE ADD COLUMN では NOT NULL にできない（既存の行に値が無い）。
+    //   表を作り直すと、assignments と training_results の外部キーが指している表を消すことになる。
+    //   なので列は NULL を許し、既存の生徒には up でコードを付け、以後は insertStudent が必ず付ける。
+    //   一意の索引で二重を防ぐ。
+    // - sessions と setup_tokens はクッキー・トークンの値そのものではなく SHA-256 を持つ。
+    sql: `
+      ALTER TABLE teachers ADD COLUMN password_hash TEXT;
+      ALTER TABLE teachers ADD COLUMN plan TEXT NOT NULL DEFAULT 'free' CHECK (plan IN ('free', 'beta', 'studio'));
+      ALTER TABLE teachers ADD COLUMN last_login_at TEXT;
+      ALTER TABLE teachers ADD COLUMN disabled_at TEXT;
+
+      ALTER TABLE students ADD COLUMN join_code TEXT;
+      ALTER TABLE students ADD COLUMN archived_at TEXT;
+      ALTER TABLE students DROP COLUMN email;
+
+      CREATE TABLE sessions (
+        token_hash TEXT PRIMARY KEY,
+        account_type TEXT NOT NULL CHECK (account_type IN ('teacher', 'student')),
+        account_id TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        last_seen_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL
+      );
+      CREATE INDEX sessions_by_account ON sessions(account_type, account_id);
+      CREATE INDEX sessions_by_expiry ON sessions(expires_at);
+
+      CREATE TABLE setup_tokens (
+        token_hash TEXT PRIMARY KEY,
+        teacher_id TEXT NOT NULL REFERENCES teachers(id),
+        purpose TEXT NOT NULL CHECK (purpose IN ('initial', 'reset')),
+        created_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        used_at TEXT
+      );
+      CREATE INDEX setup_tokens_by_teacher ON setup_tokens(teacher_id);
+    `,
+    // WP-2 の DB にいる生徒（参加コードが無い）にコードを付けてから、一意の索引を張る。
+    up(db) {
+      const missing = db.prepare("SELECT id FROM students WHERE join_code IS NULL ORDER BY seq").all();
+      const assign = db.prepare("UPDATE students SET join_code = ? WHERE id = ?");
+      for (const { id } of missing) {
+        assign.run(unusedJoinCode(db), id);
+      }
+      db.exec("CREATE UNIQUE INDEX students_by_join_code ON students(join_code)");
+    }
   }
 ];
 
@@ -145,7 +221,13 @@ function migrate(db) {
       // 別のプロセスが同時に起動していても、BEGIN IMMEDIATE の中で確かめるので二重に流れない。
       const done = db.prepare("SELECT 1 FROM schema_migrations WHERE version = ?").get(migration.version);
       if (done) return;
-      db.exec(migration.sql);
+      if (migration.sql) db.exec(migration.sql);
+      if (migration.up) {
+        const result = migration.up(db);
+        if (result && typeof result.then === "function") {
+          throw new Error(`migration ${migration.version} must be synchronous`);
+        }
+      }
       db.prepare("INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)")
         .run(migration.version, migration.name, new Date().toISOString());
       applied.push(migration.version);
@@ -159,35 +241,58 @@ function finiteOrNull(value) {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
+// ログインしている本人に返す形（GET /api/v1/me など）。パスワードのハッシュは決して含めない。
 function teacherAccount(row) {
   return {
     account_id: row.id,
     role: "teacher",
     name: row.name,
     email: row.email,
+    plan: row.plan,
+    student_limit: studentLimit(row.plan),
     created_at: row.created_at
   };
 }
 
+// 生徒には参加コードを返さない（先生のノートが出すもので、生徒の画面は使わない）。
 function studentAccount(row) {
   return {
     account_id: row.id,
     role: "student",
     name: row.name,
-    email: row.email,
     teacher_id: row.teacher_id,
     created_at: row.created_at
   };
 }
 
+// 先生に返す生徒の形。参加リンクを出し直せるよう、参加コードを含める。
+// archived_at はアーカイブしていなければ null。
 function studentRecord(row) {
   return {
     student_id: row.id,
     teacher_id: row.teacher_id,
     name: row.name,
-    email: row.email,
     level: row.level,
+    join_code: row.join_code,
+    archived_at: row.archived_at ?? null,
     created_at: row.created_at
+  };
+}
+
+// 運営者の道具（scripts/admin.js list-teachers）に返す形。パスワードのハッシュは含めない。
+function teacherSummary(row) {
+  return {
+    teacher_id: row.id,
+    email: row.email,
+    name: row.name,
+    plan: row.plan,
+    student_limit: studentLimit(row.plan),
+    active_students: row.active_students,
+    archived_students: row.archived_students,
+    password_set: row.password_set === 1,
+    created_at: row.created_at,
+    last_login_at: row.last_login_at ?? null,
+    disabled_at: row.disabled_at ?? null
   };
 }
 
@@ -225,20 +330,62 @@ function trainingResultRecord(row) {
 function createStore(db) {
   const sql = {
     teacherById: db.prepare("SELECT * FROM teachers WHERE id = ?"),
+    // email の列は COLLATE NOCASE なので、大文字小文字を区別せずに引ける。
+    teacherByEmail: db.prepare("SELECT * FROM teachers WHERE email = ?"),
+    activeTeacherById: db.prepare("SELECT * FROM teachers WHERE id = ? AND disabled_at IS NULL"),
     studentById: db.prepare("SELECT * FROM students WHERE id = ?"),
-    firstTeacher: db.prepare("SELECT * FROM teachers ORDER BY seq LIMIT 1"),
-    firstStudent: db.prepare("SELECT * FROM students ORDER BY seq LIMIT 1"),
+    activeStudentById: db.prepare("SELECT * FROM students WHERE id = ? AND archived_at IS NULL"),
+    activeStudentByJoinCode: db.prepare("SELECT * FROM students WHERE join_code = ? AND archived_at IS NULL"),
+    // デモログイン（development）が入る先。無効にした先生とアーカイブした生徒には入らない。
     countTeachers: db.prepare("SELECT COUNT(*) AS n FROM teachers"),
     insertTeacher: db.prepare(`
-      INSERT INTO teachers (id, email, name, created_at)
-      VALUES (:id, :email, :name, :created_at)
+      INSERT INTO teachers (id, email, name, plan, created_at)
+      VALUES (:id, :email, :name, :plan, :created_at)
     `),
+    listTeachers: db.prepare(`
+      SELECT t.id, t.email, t.name, t.plan, t.created_at, t.last_login_at, t.disabled_at,
+        (t.password_hash IS NOT NULL) AS password_set,
+        (SELECT COUNT(*) FROM students s WHERE s.teacher_id = t.id AND s.archived_at IS NULL) AS active_students,
+        (SELECT COUNT(*) FROM students s WHERE s.teacher_id = t.id AND s.archived_at IS NOT NULL) AS archived_students
+      FROM teachers t
+      ORDER BY t.seq
+    `),
+    setTeacherPassword: db.prepare("UPDATE teachers SET password_hash = ? WHERE id = ?"),
+    replaceTeacherPassword: db.prepare("UPDATE teachers SET password_hash = ? WHERE id = ? AND password_hash = ?"),
+    recordTeacherLogin: db.prepare("UPDATE teachers SET last_login_at = ? WHERE id = ?"),
+    setTeacherPlan: db.prepare("UPDATE teachers SET plan = ? WHERE id = ?"),
+    disableTeacher: db.prepare("UPDATE teachers SET disabled_at = ? WHERE id = ? AND disabled_at IS NULL"),
     studentsByTeacher: db.prepare("SELECT * FROM students WHERE teacher_id = ? ORDER BY seq"),
+    countActiveStudents: db.prepare("SELECT COUNT(*) AS n FROM students WHERE teacher_id = ? AND archived_at IS NULL"),
     teacherOwnsStudent: db.prepare("SELECT 1 FROM students WHERE teacher_id = ? AND id = ?"),
     insertStudent: db.prepare(`
-      INSERT INTO students (id, teacher_id, name, email, level, created_at)
-      VALUES (:id, :teacher_id, :name, :email, :level, :created_at)
+      INSERT INTO students (id, teacher_id, name, level, join_code, created_at)
+      VALUES (:id, :teacher_id, :name, :level, :join_code, :created_at)
     `),
+    updateStudent: db.prepare("UPDATE students SET name = :name, level = :level, archived_at = :archived_at WHERE id = :id"),
+    setJoinCode: db.prepare("UPDATE students SET join_code = ? WHERE id = ?"),
+    insertSession: db.prepare(`
+      INSERT INTO sessions (token_hash, account_type, account_id, created_at, last_seen_at, expires_at)
+      VALUES (:token_hash, :account_type, :account_id, :created_at, :last_seen_at, :expires_at)
+    `),
+    liveSession: db.prepare("SELECT * FROM sessions WHERE token_hash = ? AND expires_at > ?"),
+    touchSession: db.prepare("UPDATE sessions SET last_seen_at = ?, expires_at = ? WHERE token_hash = ?"),
+    deleteSession: db.prepare("DELETE FROM sessions WHERE token_hash = ?"),
+    deleteSessionsFor: db.prepare("DELETE FROM sessions WHERE account_type = ? AND account_id = ?"),
+    deleteExpiredSessions: db.prepare("DELETE FROM sessions WHERE expires_at <= ?"),
+    revokeSetupTokens: db.prepare("DELETE FROM setup_tokens WHERE teacher_id = ? AND used_at IS NULL"),
+    insertSetupToken: db.prepare(`
+      INSERT INTO setup_tokens (token_hash, teacher_id, purpose, created_at, expires_at)
+      VALUES (:token_hash, :teacher_id, :purpose, :created_at, :expires_at)
+    `),
+    usableSetupToken: db.prepare(`
+      SELECT st.teacher_id, st.purpose FROM setup_tokens st
+      JOIN teachers t ON t.id = st.teacher_id
+      WHERE st.token_hash = ? AND st.used_at IS NULL AND st.expires_at > ? AND t.disabled_at IS NULL
+    `),
+    // 使ったことを記録できたのが 1 行のときだけ使えたことにする。同時に 2 回使われても、
+    // used_at IS NULL の条件を満たすのは先に来た 1 回だけ。
+    consumeSetupToken: db.prepare("UPDATE setup_tokens SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?"),
     assignmentsByTeacher: db.prepare("SELECT * FROM assignments WHERE teacher_id = ? ORDER BY seq"),
     assignmentsByStudent: db.prepare("SELECT * FROM assignments WHERE student_id = ? ORDER BY seq"),
     assignmentById: db.prepare("SELECT * FROM assignments WHERE id = ?"),
@@ -278,6 +425,16 @@ function createStore(db) {
     insertBillingWebhookEvent: db.prepare("INSERT INTO billing_webhook_events (received_at, body) VALUES (?, ?)")
   };
 
+  // 複数の文をまとめる必要のある store の関数は、これで包む。呼び出し側が store.transaction の
+  // 中で呼んだときはその中で走り（入れ子にしない）、外で呼んだときは自分でトランザクションを張る。
+  function atomically(fn) {
+    return db.isTransaction ? fn() : runTransaction(db, fn);
+  }
+
+  function uniqueJoinCode() {
+    return unusedJoinCode(db);
+  }
+
   const store = {
     transaction(fn) {
       return runTransaction(db, fn);
@@ -296,44 +453,56 @@ function createStore(db) {
     },
 
     // デモの先生と生徒。development で DB が空のときだけ作る（呼ぶかどうかは server.js が決める）。
+    // デモの先生はパスワードを持たないので、デモログインでしか入れない。プランは既定の free。
     seedDemoIfEmpty() {
       return runTransaction(db, () => {
         if (sql.countTeachers.get().n > 0) return false;
         const now = new Date().toISOString();
         sql.insertTeacher.run({
-          id: "teacher_demo",
+          id: DEMO_ACCOUNT_IDS.teacher,
           email: "teacher@example.com",
           name: "デモ先生",
+          plan: "free",
           created_at: now
         });
         sql.insertStudent.run({
-          id: "student_demo",
-          teacher_id: "teacher_demo",
+          id: DEMO_ACCOUNT_IDS.student,
+          teacher_id: DEMO_ACCOUNT_IDS.teacher,
           name: "デモ生徒",
-          email: "student@example.com",
           level: "初級",
+          join_code: uniqueJoinCode(),
           created_at: now
         });
         return true;
       });
     },
 
-    findAccount(accountId) {
+    // セッションが指す本人。無効にした先生とアーカイブした生徒は、セッションが残っていても入れない
+    // （セッションは無効化・アーカイブの時点で消すが、ここでも確かめる）。
+    accountFor(accountType, accountId) {
       if (!accountId) return null;
-      const teacher = sql.teacherById.get(accountId);
-      if (teacher) return teacherAccount(teacher);
-      const student = sql.studentById.get(accountId);
-      if (student) return studentAccount(student);
+      if (accountType === "teacher") {
+        const row = sql.activeTeacherById.get(accountId);
+        return row ? teacherAccount(row) : null;
+      }
+      if (accountType === "student") {
+        const row = sql.activeStudentById.get(accountId);
+        return row ? studentAccount(row) : null;
+      }
       return null;
     },
 
-    firstAccountByRole(role) {
+    // デモログインで入る本人。デモの先生と生徒（DEMO_ACCOUNT_IDS）の行だけで、無ければ null。
+    // 以前は「最初に作った、無効でない先生（アーカイブしていない生徒）」を返していたので、デモの行が無い
+    // DB（サーバーを起動する前に admin.js で先生を作った、デモの先生を無効にした）では本物の先生として
+    // パスワード無しで入れた（WP-3a の確認の F1）。
+    demoAccount(role) {
       if (role === "teacher") {
-        const row = sql.firstTeacher.get();
+        const row = sql.activeTeacherById.get(DEMO_ACCOUNT_IDS.teacher);
         return row ? teacherAccount(row) : null;
       }
       if (role === "student") {
-        const row = sql.firstStudent.get();
+        const row = sql.activeStudentById.get(DEMO_ACCOUNT_IDS.student);
         return row ? studentAccount(row) : null;
       }
       return null;
@@ -347,15 +516,158 @@ function createStore(db) {
       return Boolean(sql.teacherOwnsStudent.get(teacherId, studentId));
     },
 
+    // ---- 先生 ----
+
+    // 照合に使う行そのもの（password_hash を含む）。HTTP の応答へそのまま出してはならない。
+    findTeacherByEmail(email) {
+      return sql.teacherByEmail.get(String(email)) ?? null;
+    },
+
+    findTeacherById(teacherId) {
+      return sql.teacherById.get(String(teacherId)) ?? null;
+    },
+
+    insertTeacher(teacher) {
+      sql.insertTeacher.run({
+        id: teacher.teacher_id,
+        email: teacher.email,
+        name: teacher.name,
+        plan: teacher.plan,
+        created_at: teacher.created_at
+      });
+    },
+
+    listTeachers() {
+      return sql.listTeachers.all().map(teacherSummary);
+    },
+
+    setTeacherPassword(teacherId, passwordHash) {
+      sql.setTeacherPassword.run(passwordHash, teacherId);
+    },
+
+    // 照合した時点のハッシュのままなら掛け直す（照合の間に再設定されていたら何もしない）。
+    replaceTeacherPassword(teacherId, previousHash, passwordHash) {
+      return sql.replaceTeacherPassword.run(passwordHash, teacherId, previousHash).changes === 1;
+    },
+
+    recordTeacherLogin(teacherId, at) {
+      sql.recordTeacherLogin.run(at, teacherId);
+    },
+
+    setTeacherPlan(teacherId, plan) {
+      return sql.setTeacherPlan.run(plan, teacherId).changes === 1;
+    },
+
+    // 先生を無効にする。その先生のセッションと、まだ使っていない設定用リンクを消す。
+    // 生徒のセッションは消さない（生徒の練習は止めない。計画書 D3）。
+    disableTeacher(teacherId, at) {
+      return atomically(() => {
+        const changed = sql.disableTeacher.run(at, teacherId).changes === 1;
+        sql.deleteSessionsFor.run("teacher", teacherId);
+        sql.revokeSetupTokens.run(teacherId);
+        return changed;
+      });
+    },
+
+    // ---- 生徒 ----
+
+    findStudent(studentId) {
+      const row = sql.studentById.get(String(studentId));
+      return row ? studentRecord(row) : null;
+    },
+
+    countActiveStudents(teacherId) {
+      return sql.countActiveStudents.get(teacherId).n;
+    },
+
+    // 参加コードはここで必ず付ける（呼び出し側が渡した値は使わない）。保存した形を返す。
     insertStudent(student) {
       sql.insertStudent.run({
         id: student.student_id,
         teacher_id: student.teacher_id,
         name: student.name,
-        email: student.email,
         level: student.level,
+        join_code: uniqueJoinCode(),
         created_at: student.created_at
       });
+      return studentRecord(sql.studentById.get(student.student_id));
+    },
+
+    // 参加コードで入る生徒。アーカイブした生徒は見つからない（コードが無いのと同じに扱う）。
+    findActiveStudentByJoinCode(joinCode) {
+      const row = sql.activeStudentByJoinCode.get(String(joinCode));
+      return row ? studentAccount(row) : null;
+    },
+
+    updateStudent(studentId, { name, level, archived_at: archivedAt }) {
+      sql.updateStudent.run({ id: studentId, name, level, archived_at: archivedAt });
+      return studentRecord(sql.studentById.get(studentId));
+    },
+
+    // 参加コードを作り直す。古いコードで入っていたセッションも消す（計画書 D3）。
+    regenerateJoinCode(studentId) {
+      return atomically(() => {
+        sql.setJoinCode.run(uniqueJoinCode(), studentId);
+        sql.deleteSessionsFor.run("student", studentId);
+        return studentRecord(sql.studentById.get(studentId));
+      });
+    },
+
+    // ---- セッション（値そのものではなく SHA-256 を持つ）----
+
+    createSession({ tokenHash, accountType, accountId, now, expiresAt }) {
+      sql.insertSession.run({
+        token_hash: tokenHash,
+        account_type: accountType,
+        account_id: accountId,
+        created_at: now,
+        last_seen_at: now,
+        expires_at: expiresAt
+      });
+    },
+
+    findLiveSession(tokenHash, now) {
+      return sql.liveSession.get(tokenHash, now) ?? null;
+    },
+
+    touchSession(tokenHash, now, expiresAt) {
+      sql.touchSession.run(now, expiresAt, tokenHash);
+    },
+
+    deleteSession(tokenHash) {
+      sql.deleteSession.run(tokenHash);
+    },
+
+    deleteSessionsFor(accountType, accountId) {
+      return sql.deleteSessionsFor.run(accountType, accountId).changes;
+    },
+
+    deleteExpiredSessions(now) {
+      return sql.deleteExpiredSessions.run(now).changes;
+    },
+
+    // ---- 設定用リンク（値そのものではなく SHA-256 を持つ）----
+
+    // 新しいリンクを出すと、その先生のまだ使っていないリンクは使えなくなる（最後に渡したものだけが有効）。
+    createSetupToken({ tokenHash, teacherId, purpose, now, expiresAt }) {
+      atomically(() => {
+        sql.revokeSetupTokens.run(teacherId);
+        sql.insertSetupToken.run({
+          token_hash: tokenHash,
+          teacher_id: teacherId,
+          purpose,
+          created_at: now,
+          expires_at: expiresAt
+        });
+      });
+    },
+
+    findUsableSetupToken(tokenHash, now) {
+      return sql.usableSetupToken.get(tokenHash, now) ?? null;
+    },
+
+    consumeSetupToken(tokenHash, now) {
+      return sql.consumeSetupToken.run(now, tokenHash, now).changes === 1;
     },
 
     listAssignmentsByTeacher(teacherId) {
@@ -487,6 +799,7 @@ function openDatabase(filePath) {
 
 module.exports = {
   openDatabase,
+  DEMO_ACCOUNT_IDS,
   MIGRATIONS,
   LATEST_VERSION
 };

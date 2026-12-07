@@ -29,7 +29,11 @@ try {
   process.exit(1);
 }
 
-const child = spawn(process.execPath, [path.join(ROOT_DIR, "server", "server.js")], {
+// ONKAN_ENV の開発の既定は `npm run dev` と同じ config/development.env から入れる。サーバーは ONKAN_ENV が
+// 無いと起動しない（server/settings.js）。--env-file はシェルにある値を上書きしない。
+const DEV_ENV_FILE = path.join(ROOT_DIR, "config", "development.env");
+
+const child = spawn(process.execPath, [`--env-file=${DEV_ENV_FILE}`, path.join(ROOT_DIR, "server", "server.js")], {
   cwd: ROOT_DIR,
   env: {
     ...process.env,

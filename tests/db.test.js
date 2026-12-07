@@ -29,7 +29,6 @@ cfg.rounds.forEach((round, i) => {
       student_id: "stu_p" + cfg.index + "_r" + i,
       teacher_id: "teacher_demo",
       name: "p",
-      email: "",
       level: "初級",
       created_at: new Date().toISOString()
     });
@@ -77,7 +76,7 @@ function assertEveryOpenSucceeded(failures, rounds) {
     const store = openDatabase(file);
     try {
       assert.deepEqual(store.schemaVersions(), MIGRATIONS.map((item) => item.version), "each migration is applied exactly once");
-      assert.equal(store.firstAccountByRole("teacher").account_id, "teacher_demo");
+      assert.equal(store.demoAccount("teacher").account_id, "teacher_demo");
       // デモの生徒 1 人と、プロセスごとに 1 人。
       assert.equal(store.listStudentsByTeacher("teacher_demo").length, 1 + RACE_PROCESSES);
     } finally {
@@ -106,7 +105,6 @@ function sampleStudent(id, teacherId = "teacher_demo") {
     student_id: id,
     teacher_id: teacherId,
     name: "テスト生徒",
-    email: "",
     level: "初級",
     created_at: new Date().toISOString()
   };
@@ -177,13 +175,13 @@ test("a failed transaction leaves nothing behind", () => {
     store.insertStudent(sampleStudent("stu_rolled_back"));
     throw new Error("stop halfway");
   }), /stop halfway/);
-  assert.equal(store.findAccount("stu_rolled_back"), null);
+  assert.equal(store.findStudent("stu_rolled_back"), null);
 
   // await を挟むと COMMIT の後で残りが走るので、非同期の関数は受け付けない。
   assert.throws(() => store.transaction(async () => {
     store.insertStudent(sampleStudent("stu_async"));
   }), /synchronous/);
-  assert.equal(store.findAccount("stu_async"), null);
+  assert.equal(store.findStudent("stu_async"), null);
   store.close();
 });
 
@@ -199,18 +197,113 @@ test("a database written by a newer server is refused before anything is written
 
 test("accounts are derived from the teacher and student rows", () => {
   const store = openDatabase(":memory:");
-  assert.equal(store.firstAccountByRole("teacher"), null, "an empty database has no demo account");
+  assert.equal(store.demoAccount("teacher"), null, "an empty database has no demo account");
   store.seedDemoIfEmpty();
-  assert.deepEqual(Object.keys(store.findAccount("teacher_demo")), ["account_id", "role", "name", "email", "created_at"]);
-  assert.deepEqual(Object.keys(store.findAccount("student_demo")), ["account_id", "role", "name", "email", "teacher_id", "created_at"]);
-  assert.equal(store.firstAccountByRole("teacher").account_id, "teacher_demo");
-  assert.equal(store.firstAccountByRole("student").account_id, "student_demo");
+  // パスワードのハッシュと参加コードは、本人に返す形（/me）に含めない（WP-3a）。
+  assert.deepEqual(Object.keys(store.accountFor("teacher", "teacher_demo")), ["account_id", "role", "name", "email", "plan", "student_limit", "created_at"]);
+  assert.deepEqual(Object.keys(store.accountFor("student", "student_demo")), ["account_id", "role", "name", "teacher_id", "created_at"]);
+  assert.equal(store.accountFor("student", "teacher_demo"), null, "the account type must match the row");
+  assert.equal(store.accountFor("teacher", "student_demo"), null);
+  assert.equal(store.demoAccount("teacher").account_id, "teacher_demo");
+  assert.equal(store.demoAccount("student").account_id, "student_demo");
+  assert.equal(store.demoAccount("admin"), null);
   store.insertStudent(sampleStudent("stu_second"));
-  assert.equal(store.firstAccountByRole("student").account_id, "student_demo", "the first student stays the demo login");
+  assert.equal(store.demoAccount("student").account_id, "student_demo", "the demo login stays the demo student");
   assert.equal(store.teacherOwnsStudent("teacher_demo", "stu_second"), true);
   assert.equal(store.teacherOwnsStudent("teacher_other", "stu_second"), false);
-  assert.equal(store.findAccount(""), null);
+  assert.equal(store.accountFor("teacher", ""), null);
+  assert.equal(store.accountFor("admin", "teacher_demo"), null);
+
+  // 無効にした先生とアーカイブした生徒は、行が残っていても本人として扱わない。
+  store.updateStudent("stu_second", { name: "テスト生徒", level: "初級", archived_at: new Date().toISOString() });
+  assert.equal(store.accountFor("student", "stu_second"), null);
+  store.insertTeacher({ teacher_id: "tch_real", email: "real@example.test", name: "本物の先生", plan: "free", created_at: new Date().toISOString() });
+  store.disableTeacher("teacher_demo", new Date().toISOString());
+  assert.equal(store.accountFor("teacher", "teacher_demo"), null);
+  // デモの先生を無効にしても、ほかの先生の代わりには入らない（WP-3a の確認の F1）。
+  assert.equal(store.demoAccount("teacher"), null, "a disabled demo teacher is not replaced by another teacher");
+  assert.equal(store.accountFor("student", "student_demo").account_id, "student_demo", "a disabled teacher's students keep practicing");
   store.close();
+});
+
+// デモログインはデモの先生と生徒の本人だけに入る。サーバーを起動する前に admin.js で本物の先生を作った DB には
+// デモの行が無いので、どちらの役も null（以前は最初に作った先生と生徒が返っていた。WP-3a の確認の F1）。
+test("the demo login account is only the demo rows, never the first real teacher or student", () => {
+  const store = openDatabase(":memory:");
+  store.insertTeacher({ teacher_id: "tch_first", email: "first@example.test", name: "最初の先生", plan: "beta", created_at: new Date().toISOString() });
+  store.insertStudent(sampleStudent("stu_first", "tch_first"));
+  assert.equal(store.seedDemoIfEmpty(), false, "demo rows are created only in an empty database");
+  assert.equal(store.demoAccount("teacher"), null);
+  assert.equal(store.demoAccount("student"), null);
+  assert.equal(store.accountFor("teacher", "tch_first").account_id, "tch_first");
+  store.close();
+});
+
+// WP-2 の DB（マイグレーション 1 だけ）を開くと、生徒に参加コードが付き、記録はそのまま残る（WP-3a）。
+test("a WP-2 database gains join codes and keeps every record", () => {
+  const file = dbPath("from-wp2");
+  const raw = new DatabaseSync(file);
+  raw.exec(`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)`);
+  raw.exec(MIGRATIONS[0].sql);
+  const now = new Date().toISOString();
+  raw.prepare("INSERT INTO schema_migrations (version, name, applied_at) VALUES (1, 'initial', ?)").run(now);
+  raw.prepare("INSERT INTO teachers (id, email, name, created_at) VALUES (?, ?, ?, ?)").run("tch_old", "old@example.com", "旧い先生", now);
+  for (let i = 0; i < 5; i += 1) {
+    raw.prepare("INSERT INTO students (id, teacher_id, name, email, level, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+      .run(`stu_old_${i}`, "tch_old", `生徒${i}`, i === 0 ? "parent@example.com" : "", "初級", now);
+  }
+  raw.prepare(`INSERT INTO training_results (id, student_id, assignment_id, mode, total_questions, correct_count, accuracy,
+    average_reaction_ms, weak_notes, missed_notes, created_at) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .run("trn_old", "stu_old_0", "single_notes", 12, 10, 0.833, 1300, "[]", "[\"F4\"]", now);
+  raw.close();
+
+  const store = openDatabase(file);
+  assert.deepEqual(store.schemaVersions(), MIGRATIONS.map((item) => item.version));
+  const students = store.listStudentsByTeacher("tch_old");
+  assert.deepEqual(students.map((item) => item.student_id), ["stu_old_0", "stu_old_1", "stu_old_2", "stu_old_3", "stu_old_4"]);
+  const codes = students.map((item) => item.join_code);
+  for (const code of codes) assert.match(code, /^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{10}$/);
+  assert.equal(new Set(codes).size, codes.length, "every student gets their own code");
+  assert.equal(store.findActiveStudentByJoinCode(codes[2]).account_id, "stu_old_2");
+  assert.equal(students[0].archived_at, null);
+  const teacher = store.findTeacherById("tch_old");
+  assert.equal(teacher.plan, "free");
+  assert.equal(teacher.password_hash, null, "a teacher from WP-2 has no password until a setup link is used");
+  const [result] = store.listTrainingResultsForStudentInOrder("stu_old_0");
+  assert.equal(result.training_result_id, "trn_old");
+  assert.deepEqual(result.missed_notes, ["F4"]);
+  store.close();
+
+  // 生徒のメールアドレスの列は落ちている（計画書 3 章 5）。
+  const check = new DatabaseSync(file);
+  const columns = check.prepare("PRAGMA table_info(students)").all().map((row) => row.name);
+  assert.ok(!columns.includes("email"), `students columns: ${columns.join(", ")}`);
+  // 参加コードは一意（索引で二重を防ぐ）。
+  assert.throws(() => check.prepare("UPDATE students SET join_code = ? WHERE id = ?").run(codes[0], "stu_old_1"), /UNIQUE/);
+  check.close();
+});
+
+// マイグレーションの up は同期でなければならない（await を挟むと COMMIT の後で残りが走る）。
+// 非同期の up を持つ番号を一時的に足し、例外になって何も残らないことを確かめる。
+test("a migration whose up returns a promise is rolled back", () => {
+  const file = dbPath("async-up");
+  openDatabase(file).close();
+  const version = LATEST_VERSION + 1;
+  MIGRATIONS.push({
+    version,
+    name: "async_up",
+    sql: "CREATE TABLE should_not_exist (id INTEGER)",
+    async up() {}
+  });
+  try {
+    assert.throws(() => openDatabase(file), /must be synchronous/);
+  } finally {
+    MIGRATIONS.pop();
+  }
+  const raw = new DatabaseSync(file);
+  assert.equal(raw.prepare("SELECT 1 FROM sqlite_master WHERE name = 'should_not_exist'").get(), undefined);
+  assert.equal(raw.prepare("SELECT 1 FROM schema_migrations WHERE version = ?").get(version), undefined);
+  raw.close();
 });
 
 // 本番は 1 プロセスだが、デプロイで新旧のプロセスが重なるときや、バックアップ・運用の道具が

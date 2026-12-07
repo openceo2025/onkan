@@ -8,20 +8,30 @@
 //
 // 確かめること
 //   1. production で配るべきファイルが 200、配ってはならないものと閉じた API が 200 でないこと。
-//   2. 生徒の追加・宿題・練習結果を混ぜて同時に送っても、全部が保存されること。
-//   3. サーバーを強制終了して起動し直しても、その全部が残っていること。
+//   2. production の認証（WP-3a）: 公開 URL が無ければ起動しない。運営者の道具で作った先生が設定用リンクで
+//      パスワードを決めて入れ、クッキーは HttpOnly・SameSite=Lax・Secure。X-Account-Id では入れず、
+//      別のサイトからの書き込みは断り、ログインの失敗はメールアドレスの有無を明かさない。
+//      デモログインは、本物の先生がいて、デモの先生と生徒の行もある DB で 404 のまま（WP-3a の確認の F1）。
+//      不正な Host ヘッダーを 1 本送っても、サーバーは落ちずに応答を続ける（同じく F2）。
+//   ONKAN_ENV が無い・空なら、サーバーも運営者の道具も起動しない（同じく F1。development は明示したときだけ）。
+//   3. 生徒の追加・宿題・練習結果を混ぜて同時に送っても、受け付けた全部が保存されること。生徒の上限
+//      （計画書 D4）は同時に送っても超えないこと。
+//   4. サーバーを強制終了して起動し直しても、その全部とセッションが残っていること。
 //
 // 作業パッケージが配るファイルや閉じる経路を変えたら、下の一覧を同じコミットで直す。
 // 認証を変えたら signIn() を直す。検査を通すために一覧から項目を消してはならない。
 // 消すのは、その経路を無くしたか、意図して公開に変えたときだけで、理由を計画書に書く。
 
 const { spawn } = require("node:child_process");
+const net = require("node:net");
 const path = require("node:path");
 const os = require("node:os");
 const fs = require("node:fs");
+const { openDatabase } = require("../server/db");
 
 const REPO_DIR = path.resolve(__dirname, "..");
 const SERVER_JS = path.join(REPO_DIR, "server", "server.js");
+const ADMIN_JS = path.join(REPO_DIR, "scripts", "admin.js");
 const PORT_BASE = Number(process.env.ONKAN_VERIFY_PORT_BASE || 18190);
 
 // production でも配るもの。画面が読み込むファイルと、動いていることを確かめる API。
@@ -61,7 +71,12 @@ const MUST_NOT_SERVE = [
   "/server/db.js",
   "/server/legacy-game.js",
   "/server/http-helpers.js",
+  "/server/auth.js",
+  "/server/rate-limit.js",
+  "/server/settings.js",
+  "/server/plans.js",
   "/scripts/verify_server.js",
+  "/scripts/admin.js",
   "/data/",
   "/data/runtime/",
   "/data/runtime/onkan.production.local.sqlite",
@@ -99,13 +114,22 @@ const CLOSED_API = [
   ["POST", "/api/v1/sessions/sess_x/result", { score: 1 }],
   ["GET", "/api/v1/leaderboards/song_001"],
   ["GET", "/api/v1/me/entitlements"],
-  ["GET", "/api/v1/me/subscription"],
-  // デモの先生と生徒は development でしか作らない。
+  ["GET", "/api/v1/me/subscription"]
+];
+
+// デモログイン（development だけ）。production では経路ごと閉じている。経路が開いていても、DB にデモの行が
+// 無ければ同じ 404 になって見分けが付かないので、本物の先生を作った後に、デモの先生と生徒の行がある DB
+// （development で作った DB を production で開いた場合）で確かめる（WP-3a の確認の F1。以前は空の DB で確かめて
+// いて、判定を外しても通った）。
+const CLOSED_DEMO_LOGIN = [
   ["POST", "/api/v1/auth/demo-login", { role: "teacher" }],
   ["POST", "/api/v1/auth/demo-login", { role: "student" }]
 ];
 
-const BURST = { students: 5, results: 300, newStudents: 40, assignments: 40 };
+// newStudents は生徒の上限を超える数を同時に送る。デモの先生を beta（30 人まで）にしてから送るので、
+// 受け付けるのは 30 −（デモの生徒 1 + students）人だけで、残りは 403 STUDENT_LIMIT_REACHED になる。
+// WP-2 のころは上限が無く、同時 380 件がすべて 201 だった。
+const BURST = { students: 5, results: 300, newStudents: 40, assignments: 40, planLimit: 30 };
 
 const failures = [];
 let checks = 0;
@@ -117,9 +141,21 @@ function check(ok, description, detail = "") {
   console.log(`  FAIL ${description}${detail ? ` — ${detail}` : ""}`);
 }
 
+// 手元のシェルの ONKAN_ENV・ONKAN_PUBLIC_ORIGIN・ONKAN_TRUST_PROXY は効かせない（必要なら env で渡す）。
+// env の値に undefined を渡すと、その変数を消す。
+function childEnv(env) {
+  const result = { ...process.env, ONKAN_PUBLIC_ORIGIN: "", ONKAN_TRUST_PROXY: "" };
+  delete result.ONKAN_ENV;
+  for (const [key, value] of Object.entries(env)) {
+    if (value === undefined) delete result[key];
+    else result[key] = value;
+  }
+  return result;
+}
+
 function startServer(port, env) {
   const child = spawn(process.execPath, [SERVER_JS], {
-    env: { ...process.env, PORT: String(port), ...env },
+    env: childEnv({ PORT: String(port), ...env }),
     stdio: ["ignore", "pipe", "pipe"]
   });
   let log = "";
@@ -156,7 +192,45 @@ function killServer(child) {
   });
 }
 
-// 先生として入り、以後のリクエストに付けるヘッダーを返す。
+// 終わるまで待つ。起動を断るはずのサーバーが、いつまでも動いていたら失敗にする。
+function waitForExit(child, ms) {
+  return new Promise((resolve) => {
+    if (child.exitCode !== null) {
+      resolve(child.exitCode);
+      return;
+    }
+    const timer = setTimeout(() => resolve(null), ms);
+    child.once("exit", (code) => {
+      clearTimeout(timer);
+      resolve(code);
+    });
+  });
+}
+
+function runAdmin(args, env) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [ADMIN_JS, ...args], {
+      env: childEnv(env),
+      stdio: ["ignore", "pipe", "pipe"]
+    });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk) => { stdout += chunk; });
+    child.stderr.on("data", (chunk) => { stderr += chunk; });
+    child.on("error", reject);
+    child.on("exit", (code) => resolve({ code, stdout, stderr }));
+  });
+}
+
+function sessionCookieFrom(response) {
+  const line = (response.headers.getSetCookie?.() || []).find((item) => item.startsWith("onkan_sid="));
+  if (!line) return null;
+  const [pair, ...attributes] = line.split(";").map((item) => item.trim());
+  return { pair, attributes: attributes.map((item) => item.toLowerCase()) };
+}
+
+// 先生として入り、以後のリクエストに付けるヘッダーを返す。WP-3a からはクッキーのセッションで、
+// X-Account-Id は読まない。development ではデモログインがクッキーを出す。
 // 認証を変えた作業パッケージは、ここを新しい入り方に合わせる（ほかの場所は直さなくてよい）。
 async function signIn(base) {
   const response = await fetch(`${base}/api/v1/auth/demo-login`, {
@@ -168,10 +242,135 @@ async function signIn(base) {
     throw new Error(`demo login failed with ${response.status}; update signIn() for the current authentication`);
   }
   const { account } = await response.json();
-  const cookies = (response.headers.getSetCookie?.() || []).map((item) => item.split(";")[0]);
-  const headers = { "Content-Type": "application/json", Origin: base, "X-Account-Id": account.account_id };
-  if (cookies.length > 0) headers.Cookie = cookies.join("; ");
-  return { teacherId: account.account_id, headers };
+  const cookie = sessionCookieFrom(response);
+  if (!cookie) throw new Error("demo login did not set a session cookie; update signIn() for the current authentication");
+  const headers = { "Content-Type": "application/json", Origin: base, Cookie: cookie.pair };
+  return { teacherId: account.account_id, email: account.email, headers };
+}
+
+// 生の HTTP リクエストを 1 本送り、応答（あれば）を返す。fetch は不正な Host ヘッダーを送らせない。
+function sendRawRequest(port, text) {
+  return new Promise((resolve) => {
+    const socket = net.connect(port, "127.0.0.1");
+    let data = "";
+    socket.setEncoding("latin1");
+    socket.setTimeout(5000, () => socket.destroy());
+    socket.on("connect", () => socket.write(text));
+    socket.on("data", (chunk) => { data += chunk; });
+    socket.on("error", () => {});
+    socket.on("close", () => resolve(data));
+  });
+}
+
+async function verifyEnvironmentRequired(workDir) {
+  console.log("ONKAN_ENV が無ければ、サーバーも運営者の道具も起動しない");
+  for (const [label, value] of [["未設定", undefined], ["空", ""]]) {
+    const child = startServer(PORT_BASE + 2, {
+      ONKAN_ENV: value,
+      ONKAN_DB_PATH: path.join(workDir, "no-env.sqlite"),
+      RUNTIME_FILE_PATH: path.join(workDir, "no-env-state.json")
+    });
+    const code = await waitForExit(child, 10000);
+    if (code === null) await killServer(child);
+    check(code === 1, `ONKAN_ENV が${label}ならサーバーは起動しない（終了コード 1）`, `実際は ${code === null ? "起動した" : code}`);
+    check(/ONKAN_ENV is not set/.test(child.readLog()), `ONKAN_ENV が${label}のときサーバーは理由を出す`);
+    const admin = await runAdmin(["list-teachers"], { ONKAN_ENV: value, ONKAN_DB_PATH: path.join(workDir, "no-env.sqlite") });
+    check(admin.code === 1, `ONKAN_ENV が${label}なら admin.js は動かない（終了コード 1）`, `実際は ${admin.code}`);
+    check(/ONKAN_ENV is not set/.test(admin.stderr), `ONKAN_ENV が${label}のとき admin.js は理由を出す`);
+  }
+  check(!fs.existsSync(path.join(workDir, "no-env.sqlite")), "ONKAN_ENV が無いときは DB を作らない");
+}
+
+async function verifyProductionStartup(workDir) {
+  console.log("production: 公開 URL が無ければ起動しない");
+  for (const [label, origin] of [["未設定", ""], ["パス付き", "https://onkan.example/app"], ["URL でない", "onkan.example"]]) {
+    const child = startServer(PORT_BASE + 2, {
+      ONKAN_ENV: "production",
+      ONKAN_PUBLIC_ORIGIN: origin,
+      ONKAN_DB_PATH: path.join(workDir, "refused.sqlite"),
+      RUNTIME_FILE_PATH: path.join(workDir, "refused-state.json")
+    });
+    const code = await waitForExit(child, 10000);
+    if (code === null) await killServer(child);
+    check(code === 1, `ONKAN_PUBLIC_ORIGIN が${label}なら起動しない（終了コード 1）`, `実際は ${code === null ? "起動した" : code}`);
+    check(/ONKAN_PUBLIC_ORIGIN/.test(child.readLog()), `ONKAN_PUBLIC_ORIGIN が${label}のとき理由を出す`);
+  }
+}
+
+async function verifyProductionAuth(base, dbFile) {
+  console.log("production: 認証");
+  const email = "verify-teacher@example.com";
+  const created = await runAdmin(["create-teacher", "--email", email, "--name", "確認の先生", "--plan", "beta"], {
+    ONKAN_ENV: "production",
+    ONKAN_DB_PATH: dbFile,
+    ONKAN_PUBLIC_ORIGIN: base
+  });
+  check(created.code === 0, "admin.js create-teacher は 0 で終わる", created.stderr.trim());
+  const link = /\/#setup=([A-Za-z0-9_-]{43})/.exec(created.stdout);
+  check(Boolean(link), "admin.js は設定用リンクを出す");
+  if (!link) return;
+  check(created.stdout.includes(`${base}/#setup=`), "設定用リンクは ONKAN_PUBLIC_ORIGIN の URL");
+
+  // 確認のためだけのパスワード。この検査の中で作って捨てる。
+  const password = `verify-${Math.random().toString(36).slice(2)}-${Date.now()}`;
+  const post = (route, body, headers = {}) => fetch(`${base}/api/v1${route}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: base, ...headers },
+    body: JSON.stringify(body)
+  });
+
+  const setup = await post("/auth/setup", { token: link[1], password });
+  check(setup.status === 200, "設定用リンクでパスワードを決められる", `実際は ${setup.status}`);
+  const again = await post("/auth/setup", { token: link[1], password: `${password}-2` });
+  check(again.status === 400, "設定用リンクは 2 回目を断る", `実際は ${again.status}`);
+
+  const login = await post("/auth/login", { email, password });
+  check(login.status === 200, "決めたパスワードで入れる", `実際は ${login.status}`);
+  const cookie = sessionCookieFrom(login);
+  check(Boolean(cookie), "ログインはセッションのクッキーを出す");
+  if (!cookie) return;
+  for (const attribute of ["httponly", "samesite=lax", "secure", "path=/"]) {
+    check(cookie.attributes.includes(attribute), `セッションのクッキーは ${attribute}`, cookie.attributes.join("; "));
+  }
+  const me = await fetch(`${base}/api/v1/me`, { headers: { Cookie: cookie.pair } });
+  check(me.status === 200, "クッキーで /me を読める", `実際は ${me.status}`);
+  const account = me.status === 200 ? (await me.json()).account : null;
+  check(account?.email === email, "/me は入った先生を返す");
+
+  const byHeader = await fetch(`${base}/api/v1/me`, { headers: { "X-Account-Id": account?.account_id || "teacher_demo" } });
+  check(byHeader.status === 401, "X-Account-Id だけでは入れない", `実際は ${byHeader.status}`);
+
+  const wrongPassword = await post("/auth/login", { email, password: `${password}-wrong` });
+  const unknownEmail = await post("/auth/login", { email: "nobody@example.com", password });
+  const wrongText = await wrongPassword.text();
+  const unknownText = await unknownEmail.text();
+  check(wrongPassword.status === 401 && unknownEmail.status === 401, "違うパスワードと無いメールアドレスは 401", `${wrongPassword.status} / ${unknownEmail.status}`);
+  check(wrongText === unknownText, "違うパスワードと無いメールアドレスの応答の本文は同じ");
+
+  for (const origin of ["https://evil.example", "null", `${base}.evil.example`]) {
+    const response = await post("/students", { name: "別のサイトから" }, { Origin: origin, Cookie: cookie.pair });
+    check(response.status === 403, `Origin: ${origin} からの書き込みは 403`, `実際は ${response.status}`);
+  }
+  const added = await post("/students", { name: "確認の生徒" }, { Cookie: cookie.pair });
+  check(added.status === 201, "同じ Origin からの書き込みは 201", `実際は ${added.status}`);
+  const student = added.status === 201 ? (await added.json()).student : null;
+  if (student) {
+    const join = await post("/auth/join", { code: student.join_code });
+    check(join.status === 200, "生徒は参加コードで入れる", `実際は ${join.status}`);
+  }
+
+  const logout = await post("/auth/logout", {}, { Cookie: cookie.pair });
+  check(logout.status === 200, "ログアウトは 200", `実際は ${logout.status}`);
+  const afterLogout = await fetch(`${base}/api/v1/me`, { headers: { Cookie: cookie.pair } });
+  check(afterLogout.status === 401, "ログアウトした後の同じクッキーは 401", `実際は ${afterLogout.status}`);
+
+  // DB に平文のパスワードとクッキーの値が無いこと（WAL も含めて）。
+  for (const suffix of ["", "-wal"]) {
+    const bytes = fs.existsSync(dbFile + suffix) ? fs.readFileSync(dbFile + suffix) : Buffer.alloc(0);
+    check(!bytes.includes(Buffer.from(password)), `DB${suffix} に平文のパスワードが無い`);
+    check(!bytes.includes(Buffer.from(cookie.pair.slice("onkan_sid=".length))), `DB${suffix} にクッキーの値が無い`);
+    check(!bytes.includes(Buffer.from(link[1])), `DB${suffix} に設定用リンクのトークンが無い`);
+  }
 }
 
 async function verifyProduction(workDir) {
@@ -179,10 +378,17 @@ async function verifyProduction(workDir) {
   const port = PORT_BASE;
   const base = `http://localhost:${port}`;
   const legacyStateFile = path.join(workDir, "production-state.json");
+  const dbFile = path.join(workDir, "production.sqlite");
+  // development で作った DB（デモの先生と生徒の行がある）を production で開いた場合を作る。デモログインの経路が
+  // 閉じていることは、デモの行がある DB でしか外から確かめられない（CLOSED_DEMO_LOGIN）。
+  const seeded = openDatabase(dbFile);
+  check(seeded.seedDemoIfEmpty() === true, "検査の準備: production の DB にデモの先生と生徒の行を置く");
+  seeded.close();
   // lab のフラグを立てて起動する。production ではフラグの値にかかわらず閉じていなければならない。
   const child = startServer(port, {
     ONKAN_ENV: "production",
-    ONKAN_DB_PATH: path.join(workDir, "production.sqlite"),
+    ONKAN_PUBLIC_ORIGIN: base,
+    ONKAN_DB_PATH: dbFile,
     RUNTIME_FILE_PATH: legacyStateFile,
     ONKAN_ENABLE_PITCH_LAB: "true"
   });
@@ -209,6 +415,24 @@ async function verifyProduction(workDir) {
     check(health.env === "production", "health の env は production", `実際は ${health.env}`);
     check(health.features?.legacy_game_api === false, "features.legacy_game_api は false");
     check(!fs.existsSync(legacyStateFile), "旧ゲーム用の JSON ファイルを作らない");
+    await verifyProductionAuth(base, dbFile);
+    // 本物の先生がいて、デモの行もある DB で。
+    for (const [method, route, body] of CLOSED_DEMO_LOGIN) {
+      const response = await fetch(`${base}${route}`, {
+        method,
+        headers: { "Content-Type": "application/json", Origin: base },
+        body: JSON.stringify(body)
+      });
+      check(response.status === 404, `${method} ${route}（${body.role}）は 404（本物の先生とデモの行がある DB で）`, `実際は ${response.status}`);
+      check(!sessionCookieFrom(response), `${method} ${route}（${body.role}）はクッキーを出さない`);
+    }
+    // 不正な Host ヘッダー 1 本でプロセスが落ちない。落ちると、回数制限（プロセスのメモリ）が消える。
+    const raw = await sendRawRequest(port, "GET / HTTP/1.1\r\nHost: a b\r\nConnection: close\r\n\r\n");
+    check(/^HTTP\/1\.1 \d{3} /.test(raw), "不正な Host ヘッダーのリクエストにも応答する", `実際は ${JSON.stringify(raw.slice(0, 40))}`);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    check(child.exitCode === null && child.signalCode === null, "不正な Host ヘッダーのリクエストでサーバーが落ちない", `終了コード ${child.exitCode}`);
+    const healthAfter = await fetch(`${base}/api/v1/health`).catch(() => null);
+    check(healthAfter?.status === 200, "不正な Host ヘッダーの後も health は 200", `実際は ${healthAfter?.status}`);
   } finally {
     await killServer(child);
   }
@@ -226,7 +450,10 @@ async function verifyConcurrentWrites(workDir) {
   let child = startServer(port, env);
   try {
     await waitForServer(child, port);
-    let session = await signIn(base);
+    const session = await signIn(base);
+    // デモの先生は free（3 人まで）。上限を beta の 30 人へ上げてから送る（運営者の道具で。計画書 D4）。
+    const plan = await runAdmin(["set-plan", "--email", session.email, "--plan", "beta"], env);
+    check(plan.code === 0, "admin.js set-plan は動いているサーバーと同じ DB を変えられる", plan.stderr.trim());
     const post = (route, body) => fetch(`${base}/api/v1${route}`, { method: "POST", headers: session.headers, body: JSON.stringify(body) });
     const list = async (route, key) => {
       const response = await fetch(`${base}/api/v1${route}`, { headers: session.headers });
@@ -259,14 +486,33 @@ async function verifyConcurrentWrites(workDir) {
       jobs.push(post("/assignments", { student_id: studentIds[i % studentIds.length], title: `verify-${i}` }));
     }
     const statuses = {};
-    for (const response of await Promise.all(jobs)) statuses[response.status] = (statuses[response.status] || 0) + 1;
-    check(statuses[201] === jobs.length, `同時 ${jobs.length} 件がすべて 201`, JSON.stringify(statuses));
+    const refusals = {};
+    for (const response of await Promise.all(jobs)) {
+      statuses[response.status] = (statuses[response.status] || 0) + 1;
+      if (response.status !== 201) {
+        const code = (await response.json().catch(() => null))?.error?.code || "?";
+        refusals[code] = (refusals[code] || 0) + 1;
+      }
+    }
+    const acceptedStudents = Math.max(0, Math.min(BURST.newStudents, BURST.planLimit - before - BURST.students));
+    const refusedStudents = BURST.newStudents - acceptedStudents;
+    check(
+      statuses[201] === jobs.length - refusedStudents && (statuses[403] || 0) === refusedStudents,
+      `同時 ${jobs.length} 件のうち、上限を超える生徒 ${refusedStudents} 人だけが 403 で残りは 201`,
+      JSON.stringify(statuses)
+    );
+    check(
+      (refusals.STUDENT_LIMIT_REACHED || 0) === refusedStudents && Object.keys(refusals).length === (refusedStudents > 0 ? 1 : 0),
+      "断った理由はすべて STUDENT_LIMIT_REACHED",
+      JSON.stringify(refusals)
+    );
 
     const expected = {
-      students: before + BURST.students + BURST.newStudents,
+      students: before + BURST.students + acceptedStudents,
       assignments: BURST.assignments,
       results: BURST.results
     };
+    check(expected.students === BURST.planLimit, `生徒は上限の ${BURST.planLimit} 人ちょうど`, `期待 ${expected.students}`);
     const count = async () => {
       const results = await Promise.all(studentIds.map((id) => list(`/training-results?student_id=${id}`, "results")));
       return {
@@ -281,7 +527,9 @@ async function verifyConcurrentWrites(workDir) {
     await killServer(child);
     child = startServer(port, env);
     await waitForServer(child, port);
-    session = await signIn(base);
+    // セッションも DB にあるので、入り直さずに同じクッキーで読める。
+    const me = await fetch(`${base}/api/v1/me`, { headers: session.headers });
+    check(me.status === 200, "強制終了して起動し直した後も同じクッキーで入れる", `実際は ${me.status}`);
     const afterRestart = await count();
     check(JSON.stringify(afterRestart) === JSON.stringify(expected), "強制終了して起動し直した後も同じ件数", `期待 ${JSON.stringify(expected)} / 実際 ${JSON.stringify(afterRestart)}`);
   } finally {
@@ -292,6 +540,8 @@ async function verifyConcurrentWrites(workDir) {
 async function main() {
   const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "onkan-verify-"));
   try {
+    await verifyEnvironmentRequired(workDir);
+    await verifyProductionStartup(workDir);
     await verifyProduction(workDir);
     await verifyConcurrentWrites(workDir);
   } finally {

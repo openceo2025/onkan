@@ -4,6 +4,8 @@ const { spawn } = require("node:child_process");
 const path = require("node:path");
 const os = require("node:os");
 const fs = require("node:fs/promises");
+const { createHttpSession } = require("./helpers/http-session");
+const { runAdmin } = require("./helpers/onkan-server");
 
 const TEST_PORT = 18080;
 const BASE_URL = `http://localhost:${TEST_PORT}`;
@@ -53,8 +55,10 @@ async function waitForServer(baseUrl = BASE_URL) {
 async function startServer(port, env, { dbFile = path.join(TEST_DB_DIR, `port-${port}.sqlite`) } = {}) {
   const runtimeFile = path.join(RUNTIME_DIR, `state.port-${port}.local.json`);
   await fs.writeFile(runtimeFile, JSON.stringify({}), "utf8");
+  // staging と production は ONKAN_PUBLIC_ORIGIN が無いと起動しない（WP-3a）。手元のシェルの値は効かせない。
+  const publicOrigin = env.ONKAN_ENV && env.ONKAN_ENV !== "development" ? `http://localhost:${port}` : "";
   const child = spawn(process.execPath, [SERVER_PATH], {
-    env: { ...process.env, PORT: String(port), RUNTIME_FILE_PATH: runtimeFile, ONKAN_DB_PATH: dbFile, ...env },
+    env: { ...process.env, PORT: String(port), RUNTIME_FILE_PATH: runtimeFile, ONKAN_DB_PATH: dbFile, ONKAN_PUBLIC_ORIGIN: publicOrigin, ONKAN_TRUST_PROXY: "", ...env },
     stdio: "pipe"
   });
   extraServers.push({ child, runtimeFile });
@@ -96,121 +100,90 @@ test.before(async () => {
       PORT: String(TEST_PORT),
       ONKAN_ENV: "development",
       RUNTIME_FILE_PATH: TEST_RUNTIME_FILE,
-      ONKAN_DB_PATH: TEST_DB_FILE
+      ONKAN_DB_PATH: TEST_DB_FILE,
+      ONKAN_PUBLIC_ORIGIN: "",
+      ONKAN_TRUST_PROXY: ""
     },
     stdio: "pipe"
   });
   await waitForServer();
+  // デモの先生は free（生徒 3 人まで。計画書 D4）。このファイルのテストはデモの先生に生徒を足していくので、
+  // 上限に当たらないよう beta にしておく。上限そのものは tests/auth.test.js が確かめる。
+  const plan = await runAdmin(["set-plan", "--email", "teacher@example.com", "--plan", "beta"], {
+    ONKAN_ENV: "development",
+    ONKAN_DB_PATH: TEST_DB_FILE
+  });
+  assert.equal(plan.code, 0, plan.stderr);
 });
 
+// WP-3a から、認証はクッキーのセッション（tests/helpers/http-session.js が持ち回る）。以前は
+// X-Account-Id ヘッダーに ID を書いていた。生徒は先生が追加したときの参加コードで入る。
 test("demo accounts can manage students, assignments, and training progress", async () => {
-  const loginRes = await fetch(`${BASE_URL}/api/v1/auth/demo-login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ role: "teacher" })
-  });
+  const teacher = createHttpSession(BASE_URL);
+  const loginRes = await teacher.post("/api/v1/auth/demo-login", { role: "teacher" });
   assert.equal(loginRes.status, 200);
-  const { account } = await loginRes.json();
+  const { account } = loginRes.body;
   assert.equal(account.role, "teacher");
 
-  const studentRes = await fetch(`${BASE_URL}/api/v1/students`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-Account-Id": account.account_id
-    },
-    body: JSON.stringify({ name: "Test Student", level: "初級" })
-  });
+  const studentRes = await teacher.post("/api/v1/students", { name: "Test Student", level: "初級" });
   assert.equal(studentRes.status, 201);
-  const { student } = await studentRes.json();
+  const { student } = studentRes.body;
 
-  const assignmentRes = await fetch(`${BASE_URL}/api/v1/assignments`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-Account-Id": account.account_id
-    },
-    body: JSON.stringify({
-      student_id: student.student_id,
-      title: "C4-G4 reading",
-      note_range: "C4-G4"
-    })
+  const assignmentRes = await teacher.post("/api/v1/assignments", {
+    student_id: student.student_id,
+    title: "C4-G4 reading",
+    note_range: "C4-G4"
   });
   assert.equal(assignmentRes.status, 201);
-  const { assignment } = await assignmentRes.json();
+  const { assignment } = assignmentRes.body;
 
-  const resultRes = await fetch(`${BASE_URL}/api/v1/training-results`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-Account-Id": student.student_id
-    },
-    body: JSON.stringify({
-      assignment_id: assignment.assignment_id,
-      total_questions: 12,
-      correct_count: 10,
-      accuracy: 0.833,
-      average_reaction_ms: 1420,
-      missed_notes: ["F4", "B4"]
-    })
+  const studentSession = createHttpSession(BASE_URL);
+  assert.equal((await studentSession.post("/api/v1/auth/join", { code: student.join_code })).status, 200);
+  const resultRes = await studentSession.post("/api/v1/training-results", {
+    assignment_id: assignment.assignment_id,
+    total_questions: 12,
+    correct_count: 10,
+    accuracy: 0.833,
+    average_reaction_ms: 1420,
+    missed_notes: ["F4", "B4"]
   });
   assert.equal(resultRes.status, 201);
 
-  const progressRes = await fetch(`${BASE_URL}/api/v1/progress?student_id=${student.student_id}`, {
-    headers: { "X-Account-Id": account.account_id }
-  });
+  const progressRes = await teacher.get(`/api/v1/progress?student_id=${student.student_id}`);
   assert.equal(progressRes.status, 200);
-  const progress = await progressRes.json();
+  const progress = progressRes.body;
   assert.equal(progress.progress.sessions, 1);
   assert.equal(progress.progress.average_reaction_ms, 1420);
 });
 
 test("student ownership is enforced for teacher operations", async () => {
-  const loginRes = await fetch(`${BASE_URL}/api/v1/auth/demo-login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ role: "teacher" })
-  });
-  const { account } = await loginRes.json();
-  const headers = {
-    "Content-Type": "application/json",
-    "X-Account-Id": account.account_id
-  };
+  const teacher = createHttpSession(BASE_URL);
+  assert.equal((await teacher.post("/api/v1/auth/demo-login", { role: "teacher" })).status, 200);
 
-  const assignmentRes = await fetch(`${BASE_URL}/api/v1/assignments`, {
-    method: "POST",
-    headers,
-    body: JSON.stringify({
-      student_id: "student_not_owned",
-      title: "Unauthorized assignment"
-    })
+  const assignmentRes = await teacher.post("/api/v1/assignments", {
+    student_id: "student_not_owned",
+    title: "Unauthorized assignment"
   });
   assert.equal(assignmentRes.status, 403);
 
-  const resultRes = await fetch(`${BASE_URL}/api/v1/training-results`, {
-    method: "POST",
-    headers,
-    body: JSON.stringify({
-      student_id: "student_not_owned",
-      total_questions: 12,
-      correct_count: 12,
-      accuracy: 1
-    })
+  const resultRes = await teacher.post("/api/v1/training-results", {
+    student_id: "student_not_owned",
+    total_questions: 12,
+    correct_count: 12,
+    accuracy: 1
   });
   assert.equal(resultRes.status, 403);
 
-  const progressRes = await fetch(`${BASE_URL}/api/v1/progress?student_id=student_not_owned`, {
-    headers: { "X-Account-Id": account.account_id }
-  });
+  const progressRes = await teacher.get("/api/v1/progress?student_id=student_not_owned");
   assert.equal(progressRes.status, 403);
+
+  // 生徒の変更（WP-3a で増えた経路）も、自分の生徒でなければ断る。
+  assert.equal((await teacher.patch("/api/v1/students/student_not_owned", { archived: true })).status, 403);
+  assert.equal((await teacher.post("/api/v1/students/student_not_owned/join-code")).status, 403);
 });
 
 test("demo login rejects unknown roles", async () => {
-  const response = await fetch(`${BASE_URL}/api/v1/auth/demo-login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ role: "admin" })
-  });
+  const response = await createHttpSession(BASE_URL).post("/api/v1/auth/demo-login", { role: "admin" });
   assert.equal(response.status, 400);
 });
 
@@ -275,6 +248,11 @@ test("repository internals and local secrets are not served", async () => {
     "/.certs/onkan-dev-ca-key.pem",
     "/.git/config",
     "/server/server.js",
+    "/server/auth.js",
+    "/server/rate-limit.js",
+    "/server/settings.js",
+    "/server/plans.js",
+    "/scripts/admin.js",
     "/data/runtime/state.test.json",
     "/data/runtime/state.development.local.json",
     "/package.json"
@@ -396,7 +374,8 @@ test("session lifecycle and leaderboard", async () => {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "X-Device-Id": DEVICE_ID
+      "X-Device-Id": DEVICE_ID,
+      Origin: BASE_URL
     },
     body: JSON.stringify({
       song_id: "song_001",
@@ -413,7 +392,8 @@ test("session lifecycle and leaderboard", async () => {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "X-Device-Id": DEVICE_ID
+      "X-Device-Id": DEVICE_ID,
+      Origin: BASE_URL
     },
     body: JSON.stringify({
       score: 950000,
@@ -458,55 +438,52 @@ const LEGACY_GAME_REQUESTS = [
   ["GET", "/api/v1/me/subscription"]
 ];
 
+// デモの先生として入ったセッション（クッキーを持ち回る）を返す。
 async function demoTeacher(base) {
-  const res = await fetch(`${base}/api/v1/auth/demo-login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ role: "teacher" })
-  });
+  const session = createHttpSession(base);
+  const res = await session.post("/api/v1/auth/demo-login", { role: "teacher" });
   assert.equal(res.status, 200);
-  return (await res.json()).account;
+  return session;
 }
 
-async function postJson(base, route, accountId, body) {
-  return fetch(`${base}${route}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Account-Id": accountId },
-    body: JSON.stringify(body)
-  });
+// 先生が追加した生徒の参加コードで入ったセッションを返す。
+async function joinAs(base, student) {
+  const session = createHttpSession(base);
+  const res = await session.post("/api/v1/auth/join", { code: student.join_code });
+  assert.equal(res.status, 200);
+  return session;
 }
 
-async function getJson(base, route, accountId) {
-  const res = await fetch(`${base}${route}`, { headers: { "X-Account-Id": accountId } });
+async function getJson(session, route) {
+  const res = await session.get(route);
   assert.equal(res.status, 200, `${route} should be readable`);
-  return res.json();
+  return res.body;
 }
 
 test("50 training results posted at the same time are all stored", async () => {
   const teacher = await demoTeacher(BASE_URL);
-  const studentRes = await postJson(BASE_URL, "/api/v1/students", teacher.account_id, { name: "Concurrent Student" });
+  const studentRes = await teacher.post("/api/v1/students", { name: "Concurrent Student" });
   assert.equal(studentRes.status, 201);
-  const { student } = await studentRes.json();
+  const { student } = studentRes.body;
+  const studentSession = await joinAs(BASE_URL, student);
 
   // JSON 1 ファイルのころは、同時の書き込みが固定名の一時ファイルを奪い合っていた（計画書 2.2）。
-  const responses = await Promise.all(Array.from({ length: 50 }, (_, i) => postJson(
-    BASE_URL,
+  const responses = await Promise.all(Array.from({ length: 50 }, (_, i) => studentSession.post(
     "/api/v1/training-results",
-    student.student_id,
     { total_questions: 12, correct_count: i % 13, accuracy: (i % 13) / 12, average_reaction_ms: 1000 + i, missed_notes: [`C${4 + (i % 2)}`] }
   )));
   for (const res of responses) {
     assert.equal(res.status, 201);
   }
-  const posted = await Promise.all(responses.map((res) => res.json()));
+  const posted = responses.map((res) => res.body);
   const postedIds = new Set(posted.map(({ result }) => result.training_result_id));
   assert.equal(postedIds.size, 50, "every response carries its own result id");
 
-  const { results } = await getJson(BASE_URL, `/api/v1/training-results?student_id=${student.student_id}`, teacher.account_id);
+  const { results } = await getJson(teacher, `/api/v1/training-results?student_id=${student.student_id}`);
   assert.equal(results.length, 50);
   assert.deepEqual(new Set(results.map((item) => item.training_result_id)), postedIds);
 
-  const { progress } = await getJson(BASE_URL, `/api/v1/progress?student_id=${student.student_id}`, teacher.account_id);
+  const { progress } = await getJson(teacher, `/api/v1/progress?student_id=${student.student_id}`);
   assert.equal(progress.sessions, 50);
   assert.equal(progress.average_reaction_ms, Math.round(1000 + 49 / 2));
 });
@@ -516,10 +493,11 @@ test("students, assignments and results survive a server restart", async () => {
   const base = await startServer(RESTART_PORT, { ONKAN_ENV: "development" }, { dbFile });
   const teacher = await demoTeacher(base);
 
-  const studentRes = await postJson(base, "/api/v1/students", teacher.account_id, { name: "Restart Student", email: "", level: "中級" });
+  const studentRes = await teacher.post("/api/v1/students", { name: "Restart Student", email: "", level: "中級" });
   assert.equal(studentRes.status, 201);
-  const { student } = await studentRes.json();
-  const assignmentRes = await postJson(base, "/api/v1/assignments", teacher.account_id, {
+  const { student } = studentRes.body;
+  const studentSession = await joinAs(base, student);
+  const assignmentRes = await teacher.post("/api/v1/assignments", {
     student_id: student.student_id,
     title: "線の音",
     mode: "single",
@@ -528,8 +506,8 @@ test("students, assignments and results survive a server restart", async () => {
     due_date: "2026-12-14"
   });
   assert.equal(assignmentRes.status, 201);
-  const { assignment } = await assignmentRes.json();
-  const resultRes = await postJson(base, "/api/v1/training-results", student.student_id, {
+  const { assignment } = assignmentRes.body;
+  const resultRes = await studentSession.post("/api/v1/training-results", {
     assignment_id: assignment.assignment_id,
     mode: "single_notes",
     total_questions: 16,
@@ -540,15 +518,15 @@ test("students, assignments and results survive a server restart", async () => {
     missed_notes: ["F5"]
   });
   assert.equal(resultRes.status, 201);
-  const { result } = await resultRes.json();
+  const { result } = resultRes.body;
 
   const before = {
-    me: await getJson(base, "/api/v1/me", student.student_id),
-    students: await getJson(base, "/api/v1/students", teacher.account_id),
-    teacherAssignments: await getJson(base, "/api/v1/assignments", teacher.account_id),
-    studentAssignments: await getJson(base, "/api/v1/assignments", student.student_id),
-    results: await getJson(base, "/api/v1/training-results", student.student_id),
-    progress: await getJson(base, `/api/v1/progress?student_id=${student.student_id}`, teacher.account_id)
+    me: await getJson(studentSession, "/api/v1/me"),
+    students: await getJson(teacher, "/api/v1/students"),
+    teacherAssignments: await getJson(teacher, "/api/v1/assignments"),
+    studentAssignments: await getJson(studentSession, "/api/v1/assignments"),
+    results: await getJson(studentSession, "/api/v1/training-results"),
+    progress: await getJson(teacher, `/api/v1/progress?student_id=${student.student_id}`)
   };
   assert.deepEqual(before.results.results, [result]);
   assert.deepEqual(before.studentAssignments.assignments, [assignment]);
@@ -559,14 +537,16 @@ test("students, assignments and results survive a server restart", async () => {
   // 同じ DB ファイルで起動し直す。マイグレーションは起動のたびに流れるので、2 回目の起動が
   // 「適用済みのマイグレーションをもう一度流しても壊れない」ことの確かめにもなる。
   const again = await startServer(RESTART_PORT, { ONKAN_ENV: "development" }, { dbFile });
+  assert.equal(again, base);
 
+  // セッションも DB にあるので、同じクッキーのまま読み直せる（入り直さない）。
   const after = {
-    me: await getJson(again, "/api/v1/me", student.student_id),
-    students: await getJson(again, "/api/v1/students", teacher.account_id),
-    teacherAssignments: await getJson(again, "/api/v1/assignments", teacher.account_id),
-    studentAssignments: await getJson(again, "/api/v1/assignments", student.student_id),
-    results: await getJson(again, "/api/v1/training-results", student.student_id),
-    progress: await getJson(again, `/api/v1/progress?student_id=${student.student_id}`, teacher.account_id)
+    me: await getJson(studentSession, "/api/v1/me"),
+    students: await getJson(teacher, "/api/v1/students"),
+    teacherAssignments: await getJson(teacher, "/api/v1/assignments"),
+    studentAssignments: await getJson(studentSession, "/api/v1/assignments"),
+    results: await getJson(studentSession, "/api/v1/training-results"),
+    progress: await getJson(teacher, `/api/v1/progress?student_id=${student.student_id}`)
   };
   assert.deepEqual(after.me, before.me);
   assert.deepEqual(after.students, before.students);
@@ -586,7 +566,7 @@ test("production returns 404 for the legacy game API and creates no demo account
   for (const [method, route, body] of LEGACY_GAME_REQUESTS) {
     const response = await fetch(`${base}${route}`, {
       method,
-      headers: { "Content-Type": "application/json", "X-Device-Id": DEVICE_ID },
+      headers: { "Content-Type": "application/json", "X-Device-Id": DEVICE_ID, Origin: base },
       body: body ? JSON.stringify(body) : undefined
     });
     assert.equal(response.status, 404, `${method} ${route} must be 404 in production`);
@@ -599,14 +579,17 @@ test("production returns 404 for the legacy game API and creates no demo account
   assert.equal(health.status, 200);
   assert.equal((await health.json()).features.legacy_game_api, false);
 
-  // デモの先生と生徒は development でだけ作る。
+  // デモの先生と生徒は development でだけ作る。production ではデモログインの経路そのものが無い（WP-3a）。
+  const demo = await createHttpSession(base).post("/api/v1/auth/demo-login", { role: "teacher" });
+  assert.equal(demo.status, 404);
+  assert.equal(demo.body.error.code, "NOT_FOUND");
   const me = await fetch(`${base}/api/v1/me`, { headers: { "X-Account-Id": "teacher_demo" } });
   assert.equal(me.status, 401);
 
   // 旧ゲームと関係のない書き込み口は production でも動く。
   const clientError = await fetch(`${base}/api/v1/client-errors`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", Origin: base },
     body: JSON.stringify({ type: "window_error", message: "test" })
   });
   assert.equal(clientError.status, 202);

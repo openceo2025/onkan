@@ -15,7 +15,7 @@
 | WP-0 | 作業の保全 | 確認済み |
 | WP-1 | 横向きの練習画面 | 確認済み |
 | WP-2 | データを SQLite へ | 確認済み |
-| WP-3a | 認証（サーバー） | 未着手 ← 次はここ |
+| WP-3a | 認証（サーバー） | 確認済み（2026-12-08。F1・F2 の直しを確認のやり直しで確かめた） |
 | WP-3b | 認証（画面） | 未着手 |
 | WP-4 | 手帳の同期と計測 | 未着手 |
 | WP-5 | 本番で動かす準備 | 未着手。着手前にユーザーの準備が要る（7 章） |
@@ -223,7 +223,7 @@ docs/RELEASE_IMPLEMENTATION_PLAN.md を読み、WP-<番号> の確認だけを�
 
 **クッキー認証に替わるので、他サイトからの操作を防ぐ。**
 
-- 状態を変えるリクエスト（POST / PUT / PATCH / DELETE）は、`Origin` が `ONKAN_PUBLIC_ORIGIN` と一致するときだけ受ける。`Origin` が無いときは `Sec-Fetch-Site: same-origin` なら受ける。どちらも満たさなければ 403。Stripe の webhook だけは署名で認証するので対象外。
+- 状態を変えるリクエスト（POST / PUT / PATCH / DELETE）は、`Origin` が `ONKAN_PUBLIC_ORIGIN` と一致するときだけ受ける。`Origin` が無いときは `Sec-Fetch-Site: same-origin` なら受ける。どちらも満たさなければ 403。Stripe の webhook だけは署名で認証するので対象外。ただし、署名の検証を入れる WP-7 までは、いまの受け口（署名を検証しない）も判定の内側に置く（2026-12-08 決定。外すと、誰でも別のサイトから書き込める受け口が残るため）。
 - `ONKAN_PUBLIC_ORIGIN` が未設定のとき、staging と production では起動を止める。黙って検査を外さない。development では、`Origin` のホストとポートが `Host` ヘッダーと一致することを条件にする。LAN の別端末から `https://<LAN IP>:8443/` で開く使い方（`AGENTS.md` 3 章）を壊さないためである。
 - 一致は文字列の完全一致で見る。前方一致にすると `https://onkan.example.com.evil.test` を通す。`Origin: null` は通さない。
 - 本文のある API は `Content-Type: application/json` だけを受ける。
@@ -385,6 +385,95 @@ docs/RELEASE_IMPLEMENTATION_PLAN.md を読み、WP-<番号> の確認だけを�
 
 #### WP-3a 認証（サーバー）
 
+**状態: 確認済み（2026-12-08）。** 1 回目の確認で F1 と F2 が見つかった。同じ日に直し（下の「確認を受けて直したこと」）、確認のやり直しで直っていることを確かめた（下の「確認のやり直しの結果」）。
+
+確認の結果（2026-12-08、確認のセッション）:
+
+- **直すもの（F1）: `ONKAN_ENV` を付け忘れたサーバーを本番の DB に向けると、デモログインで本物の先生と本物の生徒にパスワード無しで入れる。**
+  - 再現の手順:
+    1. production で先生と生徒を作る。
+    2. 同じ `ONKAN_DB_PATH` のまま `ONKAN_ENV` だけを外して起動し直す。
+    3. `POST /api/v1/auth/demo-login {"role":"teacher"}` を送る。
+  - 実測（3 回中 3 回）: 200 が返り、本物の先生として入る。そのクッキーで `GET /api/v1/students` を送ると、参加コード付きの生徒一覧が返る。
+  - 原因は 2 つが組み合わさったこと。
+    - `server/settings.js` が、未設定と空の `ONKAN_ENV` を development にする。
+    - デモログインが「最初に作った先生（生徒）」として入る。
+  - 綴りの間違い（`prod` など）は安全側に倒れる。危ないのは未設定と空だけ。
+  - テストの穴: `tests/auth.test.js` と `verify:server` は空の DB でしか確かめていない。そのため、`features.demo_login` の判定を外しても 37 件と 122 件がすべて通る。
+  - 同じ付け忘れで、`ONKAN_PUBLIC_ORIGIN` を必須にする起動時の検査も外れる（未設定・空では起動する。production・staging・`prod` は起動しない）。クッキーの `Secure` は、`ONKAN_TRUST_PROXY=true` と `X-Forwarded-Proto: https` がそろうときだけ付く。500 は例外のメッセージを返す。
+  - 起動時の検査が外れても、別のサイトからの書き込みは Host と比べる判定で断られる（9 通りのうち別のサイトの 6 通りは production と同じ 403）。違いは、スキームだけ違う `http://` の同じホストを通すことと、DNS rebinding の形（クッキーは付かない）を通すことの 2 つ。
+  - 推奨: `ONKAN_ENV` が未設定か空なら、サーバーも `admin.js` も起動しないようにする（`server/settings.js` で例外にする）。手元の起動口は development を明示する（`npm start`・`dev`・`dev:https`、テストの補助、`AGENTS.md` の永続起動）。
+  - テストの穴はこれとは別に塞ぐ。デモログインを `teacher_demo` / `student_demo` の本人だけに限り、本物の先生を先に作ってからデモログインを試すテストを足す。development では作った先生を返さないこと、production では 404 になることを確かめる。
+- 範囲の外で、HEAD から既にあるもの（F2）: `Host: a b` のような不正な `Host` のリクエスト 1 本で、プロセスが落ちる（`requestHandler` の `new URL(..., \`${protocol}://${host}\`)` が `try` の外にある）。落ちて起動し直すと回数制限が数え直しになる。WP-5 の前に直す。
+- F1 のほかの完了条件は、確認のセッションが自分で確かめて満たしていた。
+  - `npm test` は 331 件合格、`verify:server` は 122 件合格。
+  - 守りを 1 つずつ外した 48 種類の変異のうち 41 種類でテストが落ちた。落ちなかった 7 種類は、F1 以外はどれも振る舞いが正しいことを別に確かめた。
+  - 新旧の 67 手順を突き合わせ、違いは意図した 7 つだけだった。
+  - マイグレーション 2 番の途中で 46 回強制終了し、どの回も途中の状態は 0 回だった。
+  - ログインの応答時間は 4 通りで中央値 65〜74ms。
+  - ブラウザでは、development の画面と LAN の IP、production のクッキー、`sendBeacon` を確かめた。
+  - LAN の別端末からの Origin は、`Host` と `Origin` を `192.168.1.10:8443` にした HTTPS のリクエストで代わりに確かめた。デモログイン → 生徒の追加 → 参加 → 練習結果 → エラー報告 → ログアウトが通り、クッキーには `Secure` が付いた。別のホスト・IP・ポート、ポートなし、`null` は 403 だった。
+- `verify:server` の `fetch failed` は、WP-3a で 52 回中 2 回、HEAD で 52 回中 1 回出た。どれも同時書き込みの段だった。
+- 再現の手順、実測、確かめられなかったことは、確認のノート（共有フォルダの `WP-3a-confirmation.md`）にある。
+
+確認を受けて直したこと（2026-12-08、実装のセッション。指示側の判断で F2 と小さな 3 件も入れた）:
+
+- **F1（根）: `ONKAN_ENV` が無い・空なら、サーバーも `scripts/admin.js` も理由を出して起動しない**（`server/settings.js` の `requireEnvironment`）。確認の推奨どおり。あわせて、`development` / `staging` / `production` のどれでもない値（大文字小文字の違いを含む）も断る。Windows と macOS はファイル名の大文字小文字を区別しないので、`ONKAN_ENV=Production` でも `config/env.production.json` が読めてしまい、`=== "production"` の判定（lab の閉鎖など）だけが外れるため。どの場合も DB を開かない。
+- **開発の既定を入れるのは `npm run dev` と `npm run dev:https` だけにした**（指示側の判断）。既定は `config/development.env`（`ONKAN_ENV=development` だけ）にあり、どちらも `node --env-file` で読む（`dev:https` は `scripts/dev_https.js` が子プロセスへ渡す）。`npm start` は `node server/server.js` のままで、`ONKAN_ENV` が無ければ起動しない。`start` に既定を入れると、本番で `npm start` から起動し直して付け忘れたときに、また development で動く。`--env-file` はシェルにある値を上書きしないので、シェルの値（空を含む）が勝つ。依存は足していない。
+  - **プレビューの `onkan`（`.claude/launch.json`）は、まだ `npm start` のまま**。このセッションは共有フォルダの `.claude/` を書き換えられない（ツールが断った）ので、`"runtimeArgs": ["run", "dev"]` への変更は指示側かユーザーが行う。変えるまでは、プレビューの `onkan` は `ONKAN_ENV` が無くて起動しない。
+- **F1（テストの穴）: デモログインはデモの先生と生徒（`teacher_demo` / `student_demo`）の本人だけに入り、その行が無ければ 404**（`store.demoAccount`。`firstAccountByRole` は消した）。デモの先生を無効にしても、ほかの先生の代わりには入らない。
+  - `tests/auth.test.js` の production のテストは、デモの行を置いた DB（development で作った DB を production で開いた場合）で、本物の先生を作った後にデモログインを試す。`verify:server` の production の部分も同じ順にした（デモログインの 2 項目を `CLOSED_API` から `CLOSED_DEMO_LOGIN` へ移しただけで、項目は消していない）。
+  - development で、サーバーを起動する前に `admin.js` で本物の先生を作った DB では、デモログインが先生・生徒とも 404 で、クッキーを出さないことをテストにした。
+  - 変異で確かめた（server.js / db.js を一時的に書き換え、最後に `cmp` でバイト一致に戻したことを確認）: `if (!appConfig.features.demo_login)` を `if (false)` にすると、`tests/auth.test.js` の production のテストと `verify:server` の 4 項目が落ちる（`tests/api.test.js` は通る）。`demoAccount` を「最初の先生・生徒」に戻すと、`tests/auth.test.js` の development のテストと `tests/db.test.js` が落ちる。
+- **F2: リクエストの URL を固定の基準（`http://localhost`）で組み立て、`try` の内側に置いた**（`requestUrl`。組み立てられなければ 400 `INVALID_REQUEST`）。使うのはパスと問い合わせだけ。development の Origin の判定が `req.headers.host` を読む作りは変えていない（比べられない `Host` なら 403 で断るだけ）。`Host: a b`・`[`・タブ入り・`%` を送っても応答し、プロセスが生きていることを `tests/auth.test.js` と `verify:server` に足した。直す前のコードに戻すと、どちらも落ちる（`verify:server` は 3 項目。プロセスは終了コード 1 で落ちていた）。
+- `scripts/admin.js` は、コマンドごとに受け付けるオプション以外と、同じオプションの 2 回目を終了コード 2 で断る（`--password <値>` を黙って受け付けない）。エラーには名前だけを出し、値は出さない。`--origin` は `create-teacher` と `setup-link` だけが受け付ける（使い方の表示も合わせた）。
+- 確認の M12（待ち時間の鍵の大文字小文字）と M45（パスワードの上限）をテストにした。上限の 1024 は JavaScript の文字列の長さ（UTF-16 の単位）で数えていて、`AGENTS.md` の「1024 文字（コードポイント）」は実装と合っていなかったので、文書を実装に合わせた（下限の 10 はコードポイント）。
+- 文書: `AGENTS.md`（3 章の起動と永続起動、4・5・7 章のデモログイン、10 章の認証と `verify:server`）、`docs/ENVIRONMENT.md`、`README.md`（起動と環境。旧い `ONKAN_ENV=… npm start` の例と保存先の記述も直した）。
+- `npm test` 337 件合格（331 → 337。`tests/auth.test.js` 22 → 27、`tests/db.test.js` 11 件目）、`npm run verify:server` 137 件合格（122 → 137）。
+
+確認のやり直しの結果（2026-12-08、確認のセッション。0.4 の手順。コードは直していない）:
+
+- **F1 と F2 は直っていた。直しで新しく壊れたものは見つからなかった。**
+- テスト: `npm test` は 337 件合格、`npm run verify:server` は 137 件合格。
+- 1 章の「直した後に確かめること」は全部満たした。
+  - `ONKAN_ENV` が未設定・空なら、サーバーも `admin.js` も終了コード 1 で止まり、DB を作らない。
+  - 1 回目の再現の手順は、`ONKAN_ENV` を外した起動の時点で止まる（3 回中 3 回）。
+  - development で本物の先生を先に作った DB では、デモログインが先生・生徒とも 404。
+  - staging と production では、デモの行と本物の先生がある DB でも 404。
+- F2: 不正な `Host` 11 通りと変わったリクエスト行 7 通りを、development と production へ送った。プロセスは落ちず、500 は 0 件だった。
+- 起動のしかたを 17 通り試し、どれも意図どおりに起動するか止まった。
+  - `npm start`: `ONKAN_ENV` が無い・空・`Production` のとき、本番の箱で付け忘れた形（`ONKAN_PUBLIC_ORIGIN` だけある）、`production` で公開 URL が無いときは、どれも止まる。
+  - `npm run dev`・`npm run dev:https`: シェルに `ONKAN_ENV` が無ければ development で起動する。シェルの空や `production` はそちらが勝つ。
+  - AGENTS.md 3 章の永続起動は起動する。その `ONKAN_ENV` の行を抜くと止まる。
+  - `admin.js` は知らないオプション・2 回目のオプション・位置引数を終了コード 2 で断る。値は出さず、先生も作らない。
+- 変異: 直しが入れた守りを 1 つずつ外す変異を 12 種類作った（`demo_login` の判定、`demoAccount`、`ONKAN_ENV` の必須と大文字小文字、F2、`admin.js` の 2 つ、M12、M45 の 2 つ）。12 種類ともテストが落ちた。
+- 新旧の突き合わせ: 67 手順のうち、違いは 1 回目と同じ意図した 7 つだけだった。
+- ブラウザ: プレビューの `onkan`（`.claude/launch.json` は `npm run dev` に替わっていた）で、デモの先生が生徒を追加し（201）、デモの生徒が練習し（201）、先生のノートに「デモ生徒 1回・17%」が出た。確認で作った開発の DB は消した。
+- **コミットするときは `config/development.env`（未追跡）を必ず含める。** 無いと `node --env-file` が終了コード 9 で止まり、`npm run dev`・`npm run dev:https`・プレビューの `onkan` が起動しない。
+- `verify:server` の揺れ: 同時書き込みの段の `fetch failed` が、直した後の木で 26 回中 4 回、直す前の木で 8 回中 1 回出た（原因を拾えた 1 回は `ECONNRESET`。`AGENTS.md` の記録は `ECONNREFUSED`。この段のコードは直す前と同じ）。`AGENTS.md` 10 章の Windows の揺れと同じものと考え、直し待ちの理由にはしない。
+- 小さなこと（直し待ちの理由ではない）:
+  - `server/db.js` に、消した `firstTeacher` 用のコメントが残っている。
+  - `admin.js` の「ONKAN_ENV is not set」の文が `npm run dev` に触れているが、`admin.js` には当てはまらない。
+- 詳細は確認のノート（共有フォルダの `WP-3a-confirmation.md` の 7 章）。
+
+実装時の記録: 新しいファイルは `server/auth.js`（scrypt、秘密の値、参加コード）、`server/rate-limit.js`、`server/settings.js`（環境変数）、`server/plans.js`、`scripts/admin.js`、`tests/auth.test.js`（22 件）、`tests/helpers/http-session.js`、`tests/helpers/onkan-server.js`。マイグレーション 2 番（`auth`）で認証の列と表を足し、`students.email` を落とした。マイグレーションは `sql` に加えて同期関数 `up(db)` を流せるようにし、既存の生徒への参加コードは `up` で付ける。`npm test` は 331 件合格（307 → 331。`tests/auth.test.js` 22 件と `tests/db.test.js` 2 件を追加）、`npm run verify:server` は 122 件合格（78 → 122）。ブラウザ（development、画面は変えていない）で、デモの先生で入って生徒を追加 → デモの生徒で 1 回練習 → 先生のノートに 1 回・33% が出ることと、`monitoring.js` の `sendBeacon` が `POST /api/v1/client-errors` に 202 で届くことを確かめた。テストが守りを本当に見ているかは、守りを 1 つずつ外して確かめた（Origin の判定、HttpOnly、設定用リンクの条件つき消費、アーカイブでのセッション削除、メールアドレスごとの回数制限、コードの作り直しでのセッション削除。6 つとも外すとテストが落ちる。アーカイブの分は最初は素通りしたので、アーカイブを戻しても古いセッションが生き返らないことをテストに足した）。
+
+設計・計画から変えたところ:
+
+- **webhook も Origin の判定の内側に置いた。** D3 は Stripe の webhook を「署名で認証するので対象外」とするが、いまの `POST /api/v1/billing/webhook` は署名を検証しない。外すと、誰でも別のサイトから書き込める受け口が 1 つ残る。署名の検証を入れる WP-7 で外す。2026-12-08 にユーザーがこのままにすると決め、D3 にも書き足した。
+- **`npm run verify:server` の同時書き込みは、生徒の上限を超える数を送り、上限で止まることを確かめる形に変えた。** WP-2 のころは同時 380 件がすべて 201 だったが、D4 の上限（beta でも 30 人）で 40 人の同時追加は通らない。デモの先生を `admin.js set-plan` で beta にし、40 人を同時に送って 24 人だけが通り 16 人が 403 `STUDENT_LIMIT_REACHED` になること、残り 364 件が全部保存されることを確かめる。強制終了の後は入り直さず、同じクッキーのまま読めることを確かめる（セッションも DB にあるため）。
+- **パスワードに上限（1024 文字）を足した。** 長い入力で scrypt を重くさせないため。D3 にあるのは下限（10 文字）だけ。
+- 回数制限は D3 のとおり IP ごとで、ログインだけメールアドレスごとの待ち時間も足した。数値は 10 章（`AGENTS.md`）。フィードバックの経路はまだ無い（WP-6）ので、その制限も無い。
+- `/me` の先生の形に `plan` と `student_limit` を足した（WP-3b の「上限に達したときの案内」で使う）。生徒の形からは `email` が無くなった。
+
+範囲の外で見つけて、直していないもの:
+
+- `app.js` の `logout()` はサーバーを呼ばず、`localStorage` を消すだけ。サーバーのセッションは残る（次のログインで消える）。WP-3b で `POST /api/v1/auth/logout` を呼ぶ。
+- 先生のノートの「生徒を追加」に「連絡先（任意）」の欄が残っていて、サーバーは送られた値を捨てている。WP-3b で欄を消す。
+- `localStorage` に `onkan_account` が残っている端末は、最初の読み込みで `GET /api/v1/me` が 401 になり、ようこそ画面へ戻る（WP-3 の冒頭に書いたとおりで、壊れてはいない）。
+- `npm run verify:server` は Windows の手元で、まれに同時書き込みの途中で `fetch failed`（`ECONNREFUSED`）で止まる（47 回中 2 回）。同時に 380 本の接続を開くので、OS の受け付け待ちの列があふれる。WP-2 の版でも同じ形で起きる（同時 1000 件で両方とも 4 回中 3 回）。サーバーは落ちていない。直すなら、検査の側で同時に開く接続の数を絞る（保存の同時性はそれでも確かめられる）。`AGENTS.md` 10 章。
+- ~~デモログインは「最初に作った先生（生徒）」として入る（WP-2 からの振る舞い）。~~ 確認で F1 の一部と分かり、2026-12-08 に直した（デモの先生・生徒の本人だけに入る）。
+
 **範囲**: `server/`、`scripts/admin.js`（新規）、`scripts/verify_server.js`、`config/env.*.json`、`docs/ENVIRONMENT.md`、テスト。画面（`app.js`、`index.html`、`styles.css`、`monitoring.js`）は触らない。
 
 **やること**
@@ -439,6 +528,8 @@ docs/RELEASE_IMPLEMENTATION_PLAN.md を読み、WP-<番号> の確認だけを�
 - 参加コードの失敗の応答から、コードが「無い」のか「アーカイブ済み」なのかが分からない。
 - `scripts/admin.js` が、パスワードも、設定用リンク以外の秘密も、画面とシェルの履歴に残さない。
 - 無効にした先生は入れない。その先生の生徒は練習できる。
+- `ONKAN_ENV` が未設定だと development として動く（`server/settings.js` の `env.ONKAN_ENV || "development"`）。本番で付け忘れると、デモログインが有効になり、最初に作った先生としてパスワード無しで入れるおそれがある。安全側に倒れているかを確かめ、直し方の推奨を添えて報告する（2026-12-08、本スレッドがコードを読んで気づいた点）。**確認で再現した（F1）。** 本番の DB を開いたまま `ONKAN_ENV` だけを外すと、デモログインで本物の先生に入れる。`ONKAN_PUBLIC_ORIGIN` を必須にする起動時の検査も外れる。
+- 実装の報告にある未確認の項目（リバースプロキシの後ろ、HTTPS での Secure、LAN の別端末からの Origin、Safari の sendBeacon）と、`verify:server` が Windows でまれに `fetch failed` で止まる件。
 
 **落とし穴**
 
@@ -512,6 +603,8 @@ docs/RELEASE_IMPLEMENTATION_PLAN.md を読み、WP-<番号> の確認だけを�
 - 設定
   - `features` に `demo_login`、`legacy_game_api`、`legacy_app`、`noindex` を足し、`config/env.*.json` と `docs/ENVIRONMENT.md` を更新する。
   - 環境変数: `ONKAN_DB_PATH`、`ONKAN_PUBLIC_ORIGIN`、`ONKAN_TRUST_PROXY`、`ONKAN_BIND`（production の既定は `127.0.0.1`）。
+  - `ONKAN_ENV` は必須（WP-3a の確認の F1 を受けて、無い・空なら起動しない）。systemd のユニットと `docs/DEPLOY.md` の手順で必ず `ONKAN_ENV=production` を渡す。`npm start` は既定を入れない。
+- クッキー: `Cookie` ヘッダーに同じ名前のクッキーが複数あると、サーバーは最初の 1 つだけを見る（WP-3a の確認で見つかった。いまは実害なし）。形の合わない `onkan_sid` が先に来ると、ログインしていても 401 になる。サブドメインからクッキーを押し込める構成（同じ登録ドメインの下に他人が触れるサブドメインがある）だと、締め出しに使える。本番のドメインの構成を決めるときに、同じ名前が複数あっても正しく扱うか（形の合うものを順に試す）、`__Host-` 接頭辞にするかを決める。
 - 応答ヘッダー
   - `Content-Security-Policy`。まず `Report-Only` で入れ、全画面（ようこそ、手帳、練習、マイク、結果、先生のノート）をブラウザで開いて違反が出ないことを確かめてから有効にする。`ui/notation.js` は `style` 属性で幅を指定している。AudioWorklet と Worker の読み込みも対象になる。
   - `X-Content-Type-Options: nosniff`、`Referrer-Policy: same-origin`、`Permissions-Policy: microphone=(self)`。
@@ -557,6 +650,7 @@ docs/RELEASE_IMPLEMENTATION_PLAN.md を読み、WP-<番号> の確認だけを�
   - いまできること・できないこと: ト音記号のドから高いミまで。ヘ音記号と♭はまだ無い。ペダルを踏んだままの音と、とても速い連打は聴き取りにくい。聴き取れないときは画面の鍵盤で答えられる。
   - 保護者へ伝えてほしいこと（マイクの音は端末の外へ出ない、記録するのは呼び名と練習の結果だけ）。
 - `scripts/admin.js` に、先生ごとの利用状況の一覧を足す。
+- セッションの行の数（WP-3a の確認で見つかった）: 成功した参加（`POST /api/v1/auth/join`）には回数制限が無く、参加のたびに `sessions` の行が 1 つ増える。期限切れの行はログイン・参加のたびに消している（`server/server.js` の `issueSession`）が、生徒の期限は 180 日なので、同じコードで入り続けると期限内の行が増え続ける。1 人あたりの行の数に上限を設けて古いものから消すか、`list-teachers` のような道具で行の数を見られるようにする。
 
 **完了条件**: 手元の DB に複数の先生と生徒、4 週間ぶんの練習を作り（テスト用の投入スクリプトでよい）、`beta_report.js` の数字が手計算と合う。意見が画面から届き、CLI で読める。
 
