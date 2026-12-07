@@ -5,7 +5,7 @@
 // 左から右へ読み、読み終えたらページをめくる。正解には先生の赤ペンの丸、
 // 読み違えにはレ点と「どこを弾いたか」を薄く書き添える。
 
-import { engrave, engraveBars, ghostHead, redCircle, redTick, el as svgEl } from "./ui/notation.js";
+import { engrave, engraveBars, fitScore, ghostHead, redCircle, redTick, el as svgEl } from "./ui/notation.js";
 import { hanamaru, stamp, sticker, STICKERS, stickerById, drawSticker } from "./ui/marks.js";
 import {
   STEPS, STAMPS_TO_CLEAR, STAMP_ACCURACY, stepById, stepStatus, currentStep,
@@ -17,6 +17,8 @@ import { SONGS, songById, songPages, parseScore, durationOf } from "./ui/songs.j
 
 const ACCOUNT_KEY = "onkan_account";
 const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+// 練習画面の譜面の 1 間（px）の上限。広い画面でも譜面を器いっぱいに伸ばさず、紙の上の大きさを保つ。
+const PRACTICE_SPACE_MAX = 32;
 
 const app = {
   account: null,
@@ -582,6 +584,7 @@ function showPage(first) {
     } else {
       pr.score = engraveInto(host, items, opts);
     }
+    fitPracticeScore();
     pr.index = 0;
     setCurrent(0);
     const paper = $("score-paper");
@@ -598,6 +601,45 @@ function showPage(first) {
     setTimeout(render, 260);
   }
   updateCounter();
+}
+
+/**
+ * 練習画面で譜面に使える箱（px）。上の帯と鍵盤を除いた真ん中の段から、数（何問目か）・
+ * 言葉の欄・紙の余白を引いた残り。真ん中の段は CSS で画面の高さに固定してあり、譜面の
+ * 大きさでは伸び縮みしないので、いまの譜面が大きすぎても小さすぎても同じ値が出る。
+ */
+function practiceScoreBox() {
+  const main = document.querySelector(".practice-main");
+  const stage = document.querySelector(".sheet-stage");
+  const paper = $("score-paper");
+  const host = $("score-host");
+  if (!main || !stage || !paper || !host) return null;
+  const px = (node, prop) => parseFloat(getComputedStyle(node)[prop]) || 0;
+  // 数と言葉の欄が縦に使う量。背の低い横長の画面では二つを一段にまとめるので、
+  // 段の数を決め打ちせず、並んだ結果の上端から下端までを測って譜面の分を引く。
+  let top = Infinity;
+  let bottom = -Infinity;
+  for (const child of main.children) {
+    top = Math.min(top, child.offsetTop - px(child, "marginTop"));
+    bottom = Math.max(bottom, child.offsetTop + child.offsetHeight + px(child, "marginBottom"));
+  }
+  const others = bottom - top - stage.offsetHeight;
+  const height = main.clientHeight - px(main, "paddingTop") - px(main, "paddingBottom") - others
+    - px(paper, "paddingTop") - px(paper, "paddingBottom");
+  // 小数の丸めで 1px はみ出して縦のスクロールが出ないよう、1px 余らせる。
+  return { width: host.clientWidth, height: Math.max(0, height - 1) };
+}
+
+/**
+ * いまのページの譜面を、画面に収まる大きさへ置き直す。描き直さないので、読み終えた音符の
+ * 赤丸や、いま読む音符の位置はそのまま残り、採点する音符と見えている音符が食い違わない。
+ * めくっている最中（pr.score が null）は何もしない。めくり終えたページを描くときに合わせる。
+ */
+function fitPracticeScore() {
+  const pr = app.practice;
+  if (!pr || !pr.score) return;
+  const box = practiceScoreBox();
+  if (box) pr.space = fitScore(pr.score, box, PRACTICE_SPACE_MAX);
 }
 
 function setCurrent(i) {
@@ -1361,6 +1403,12 @@ function bindChrome() {
     app.keyboard?.press(k.note);
   });
   window.addEventListener("pagehide", stopMic);
+  // 向きや窓の大きさが変わったら、練習中のページの譜面を置き直す（小節の割り付けは変えない）。
+  // requestAnimationFrame へ回さずにその場で行う。置き直しは軽く（幅を 1 つ書くだけ）、
+  // rAF は画面に出ていない間は止まるので、向きを変えた直後に古い大きさのまま残ることがある。
+  window.addEventListener("resize", fitPracticeScore);
+  // 文字（和文フォント）が後から届くと、数や言葉の欄の高さがわずかに変わることがある。
+  document.fonts?.addEventListener?.("loadingdone", fitPracticeScore);
 }
 
 async function boot() {

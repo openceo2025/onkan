@@ -167,13 +167,40 @@ export function engrave(items, options = {}) {
   const height = top + 4 * S + 4.5 * S;
   const svg = el("svg", {
     viewBox: `${-0.2 * S} 0 ${staffEnd + 0.4 * S} ${height}`,
-    class: `score-svg${opts.space ? " fixed" : ""}`,
-    // space を渡すと 1 間の大きさ（px）で描く。譜例は器に合わせて伸ばさず、紙の上の大きさを保つ。
-    style: opts.space ? `width: ${((staffEnd + 0.6 * S) * opts.space) / S}px` : undefined,
+    class: "score-svg",
     role: "img",
     "aria-label": `譜表: ${items.map((i) => i.note).join(" ")}`
   }, [lines, glyphs, group]);
+  // space を渡すと 1 間の大きさ（px）で描く。譜例は器に合わせて伸ばさず、紙の上の大きさを保つ。
+  if (opts.space) applySpace(svg, staffEnd, opts.space);
   return { svg, notes: noteNodes, yOfStep, top, bottomLine, width: staffEnd, height };
+}
+
+/** space（1 間の px）を SVG の幅へ写す。engrave / engraveBars / fitScore が同じ式を使う。 */
+function applySpace(svg, staffEnd, space) {
+  svg.classList.add("fixed");
+  svg.style.width = `${((staffEnd + 0.6 * S) * space) / S}px`;
+}
+
+/**
+ * 彫った譜面を、box（{ width, height } px）に収まる最も大きい space で置き直す。
+ * 描き直さずに SVG の幅だけを変えるので、赤ペンの丸・薄く書いた音符・いま読む音符はそのまま残る。
+ * 1 間は maxSpace（px）を超えない。戻り値は画面上の 1 間の px。
+ *
+ * 高さは viewBox の縦横比から決まる（space を渡したときと同じ）。器の幅いっぱいに伸ばす
+ * 作り（width: 100%）は幅の広い画面ほど背が高くなり、鍵盤が画面の外へ落ちるので使わない。
+ */
+export function fitScore(score, box, maxSpace = Infinity) {
+  const viewWidth = score.width + 0.4 * S;
+  const pxPerSpace = (score.width + 0.6 * S) / S; // space を 1px 増やしたときの SVG の幅（px）
+  let space = Math.min(
+    box.width / pxPerSpace,
+    (box.height * viewWidth) / (pxPerSpace * score.height),
+    (maxSpace * viewWidth) / (pxPerSpace * S)
+  );
+  space = Math.max(1, Math.floor(space * 100) / 100);
+  applySpace(score.svg, score.width, space);
+  return (pxPerSpace * space * S) / viewWidth;
 }
 
 /** 弾かれた音を、同じ段の隣に薄く書き添える（どこを読み違えたかを見せるため）。 */
@@ -474,10 +501,10 @@ export function engraveBars(bars, options = {}) {
   const height = top + 4 * S + 4.5 * S;
   const svg = el("svg", {
     viewBox: `${-0.2 * S} 0 ${staffEnd + 0.4 * S} ${height}`,
-    class: `score-svg${opts.space ? " fixed" : ""}`,
-    style: opts.space ? `width: ${((staffEnd + 0.6 * S) * opts.space) / S}px` : undefined,
+    class: "score-svg",
     role: "img",
     "aria-label": `譜表: ${noteNodes.map((n) => n.note).join(" ")}`
   }, [lines, glyphs, group, beams]);
+  if (opts.space) applySpace(svg, staffEnd, opts.space);
   return { svg, notes: noteNodes, yOfStep, top, bottomLine, width: staffEnd, height };
 }

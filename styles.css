@@ -478,7 +478,13 @@ body[data-screen="welcome"] .view { min-height: 100vh; }
 
 /* ---------- 練習 ---------- */
 
-.practice { min-height: 100vh; min-height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; }
+/*
+ * 練習画面は画面の高さにぴったり合わせ、上の帯・譜面の段・鍵盤を一画面に収める。真ん中の段を
+ * minmax(0, 1fr) にして譜面の大きさで伸びないようにし、app.js がその段の大きさから 1 間を決める
+ * （practiceScoreBox / fitScore）。min-height に戻すと、譜面が段を押し広げて鍵盤が画面の外へ落ちる。
+ * めくりのアニメーションで紙が横へ 34px ずれるので、横だけは切る（スマホで画面が一瞬縮むのを防ぐ）。
+ */
+.practice { height: 100vh; height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow-x: clip; }
 .practice-top {
   display: flex;
   align-items: center;
@@ -562,6 +568,9 @@ body[data-screen="practice"] .score-paper { box-shadow: 0 30px 70px -30px rgba(0
 @keyframes bump { 40% { transform: scale(1.18); } }
 
 .practice-feedback { min-height: 1.7em; margin: 4px 0 0; font-family: var(--serif); font-size: clamp(16px, 2.2vw, 20px); letter-spacing: .03em; color: #e3e6f3; text-align: center; transition: color .2s; }
+/* 狭い画面では長い言葉（「弾いたのは 高いド♯。薄く書いた音符と、…」）が二行になる。譜面の大きさは
+   言葉の欄の高さから決めるので、はじめから二行ぶん取っておく。一行ぶんだと、言葉が出た瞬間にあふれる。 */
+@media (max-width: 640px) { .practice-feedback { min-height: 3.4em; } }
 .practice-feedback.good { color: #ffd9c7; }
 .practice-feedback.bad { color: #ffb3a6; }
 .practice-feedback.soft { color: #bfc7e6; }
@@ -632,6 +641,34 @@ body[data-screen="practice"] .score-paper { box-shadow: 0 30px 70px -30px rgba(0
 .pkey-hint { font-size: 10px; opacity: .45; }
 .pkey.black .pkey-hint { display: none; }
 @media (pointer: coarse) { .pkey-hint { display: none; } }
+
+/*
+ * 背の低い横長の画面（スマホの横向き 812×375 など）。そのままだと上の帯・数・言葉・鍵盤だけで高さの
+ * 7 割を使い、譜面の 1 間が 8px を切る。帯と余白を詰め、数と言葉を譜面の下の一段にまとめ、鍵盤を少し
+ * 低くする（白鍵の幅は 75px 前後あるので、高さ 84px でも指で押せる）。
+ */
+@media (max-height: 500px) and (orientation: landscape) {
+  .practice-top { padding-top: max(4px, env(safe-area-inset-top)); padding-bottom: 2px; gap: 10px; }
+  .practice-top .icon-btn { width: 34px; height: 34px; }
+  .practice-title { gap: 3px; }
+  .practice-title > span { font-size: 14px; line-height: 1.5; }
+  .mic-chip { padding: 5px 12px 5px 10px; font-size: 13px; }
+  .practice-main {
+    grid-template-columns: 1fr auto 1fr;
+    grid-template-areas: "sheet sheet sheet" "counter feedback .";
+    column-gap: 12px;
+    row-gap: 4px;
+    padding-top: 2px;
+    padding-bottom: 2px;
+  }
+  .practice-counter { grid-area: counter; justify-self: start; align-self: center; }
+  .sheet-stage { grid-area: sheet; }
+  .practice-feedback { grid-area: feedback; margin: 0; }
+  .score-paper { padding-top: 8px; padding-bottom: 6px; }
+  .combo { top: 2px; right: -8px; } /* 紙の上端からはみ出すと、すぐ上の「ピアノで答える」に重なる */
+  .keyboard { height: clamp(84px, 24vh, 210px); }
+  .keyboard-dock { padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+}
 
 /* ---------- 結果 ---------- */
 
