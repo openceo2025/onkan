@@ -3,6 +3,9 @@ const https = require("node:https");
 const path = require("node:path");
 const fs = require("node:fs/promises");
 const { randomUUID } = require("node:crypto");
+const { openDatabase } = require("./db");
+const { createLegacyGameApi } = require("./legacy-game");
+const { sendJson, sendError, readJson, parseBody, getDeviceId } = require("./http-helpers");
 
 const ROOT_DIR = path.resolve(__dirname, "..");
 const DATA_DIR = path.join(ROOT_DIR, "data");
@@ -10,6 +13,9 @@ const CHART_DIR = path.join(DATA_DIR, "charts");
 const CONFIG_DIR = path.join(ROOT_DIR, "config");
 const RUNTIME_DIR = path.join(DATA_DIR, "runtime");
 const ONKAN_ENV = process.env.ONKAN_ENV || "development";
+// 先生・生徒・宿題・練習結果・エラー報告の保存先（SQLite）。`-wal` と `-shm` も同じ場所にできる。
+const DB_FILE = process.env.ONKAN_DB_PATH || path.join(RUNTIME_DIR, `onkan.${ONKAN_ENV}.local.sqlite`);
+// 旧ゲーム用 API（features.legacy_game_api）だけが使う JSON ファイル。
 const RUNTIME_FILE = process.env.RUNTIME_FILE_PATH || path.join(RUNTIME_DIR, `state.${ONKAN_ENV}.local.json`);
 const SONGS_FILE = path.join(DATA_DIR, "songs.json");
 const PORT = Number(process.env.PORT || 8080);
@@ -88,89 +94,21 @@ const DIRECTORY_INDEX_PATHS = new Set(["/pitch-lab", "/legacy/original"]);
 
 const PUBLIC_WAV_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]*\.wav$/i;
 
-let runtimeState = {
-  sessions: {},
-  events: [],
-  results: [],
-  client_errors: [],
-  webhook_events: [],
-  entitlements: {},
-  accounts: [],
-  students: [],
-  assignments: [],
-  training_results: []
-};
-
+// config/env.<env>.json が無いときの既定。旧ゲーム用 API は明示的に有効にした環境でだけ動かす。
 let appConfig = {
   name: ONKAN_ENV,
   log_level: "info",
   features: {
     billing: false,
-    leaderboard: true
+    leaderboard: true,
+    legacy_game_api: false
   }
 };
 
-function sendJson(res, statusCode, payload) {
-  const body = JSON.stringify(payload);
-  res.writeHead(statusCode, {
-    "Content-Type": "application/json; charset=utf-8",
-    "Content-Length": Buffer.byteLength(body)
-  });
-  res.end(body);
-}
-
-function sendError(res, statusCode, code, message, details = {}) {
-  sendJson(res, statusCode, {
-    error: {
-      code,
-      message,
-      details
-    }
-  });
-}
-
-async function readJson(filePath) {
-  const raw = await fs.readFile(filePath, "utf-8");
-  return JSON.parse(raw);
-}
-
-async function writeJson(filePath, obj) {
-  const tmpPath = `${filePath}.tmp`;
-  await fs.writeFile(tmpPath, JSON.stringify(obj, null, 2), "utf-8");
-  await fs.rename(tmpPath, filePath);
-}
-
-function parseBody(req) {
-  return new Promise((resolve, reject) => {
-    let body = "";
-    req.on("data", (chunk) => {
-      body += chunk;
-      if (body.length > 2_000_000) {
-        reject(new Error("Request body too large"));
-      }
-    });
-    req.on("end", () => {
-      if (!body.trim()) {
-        resolve({});
-        return;
-      }
-      try {
-        resolve(JSON.parse(body));
-      } catch {
-        reject(new Error("Invalid JSON body"));
-      }
-    });
-    req.on("error", reject);
-  });
-}
-
-function getDeviceId(req) {
-  const value = req.headers["x-device-id"];
-  if (typeof value === "string" && value.trim().length > 0) {
-    return value.trim();
-  }
-  return "anonymous";
-}
+// start() で開く。API の処理はすべて store を通して保存先へ触る（SQL は server/db.js だけにある）。
+let store = null;
+// features.legacy_game_api が無効な環境では null のまま。旧ゲーム用の経路は登録されず 404 になる。
+let legacyGame = null;
 
 function normalizePathname(pathname) {
   try {
@@ -180,110 +118,13 @@ function normalizePathname(pathname) {
   }
 }
 
-function rankFromScore(score) {
-  if (score >= 980000) return "SS";
-  if (score >= 930000) return "S";
-  if (score >= 850000) return "A";
-  if (score >= 700000) return "B";
-  return "C";
-}
-
-function maskDeviceName(deviceId) {
-  return `Device-${deviceId.slice(0, 6)}`;
-}
-
-function getPeriodStart(period) {
-  const now = new Date();
-  const start = new Date(now);
-  if (period === "daily") {
-    start.setUTCHours(0, 0, 0, 0);
-    return start;
-  }
-  if (period === "weekly") {
-    const day = start.getUTCDay();
-    const diff = (day + 6) % 7;
-    start.setUTCDate(start.getUTCDate() - diff);
-    start.setUTCHours(0, 0, 0, 0);
-    return start;
-  }
-  return null;
-}
-
-function applyPeriod(results, period) {
-  const periodStart = getPeriodStart(period);
-  if (!periodStart) return results;
-  return results.filter((result) => new Date(result.created_at) >= periodStart);
-}
-
-async function ensureRuntimeLoaded() {
-  await fs.mkdir(RUNTIME_DIR, { recursive: true });
+async function loadConfig() {
   try {
     appConfig = await readJson(path.join(CONFIG_DIR, `env.${ONKAN_ENV}.json`));
   } catch {
     // fallback to default config when env file is missing
   }
-  try {
-    runtimeState = await readJson(RUNTIME_FILE);
-  } catch {
-    runtimeState = {
-      sessions: {},
-      events: [],
-      results: [],
-      client_errors: [],
-      webhook_events: [],
-      entitlements: {},
-      accounts: [],
-      students: [],
-      assignments: [],
-      training_results: []
-    };
-    await writeJson(RUNTIME_FILE, runtimeState);
-  }
-  ensureRuntimeShape();
-}
-
-function ensureRuntimeShape() {
-  runtimeState.sessions ||= {};
-  runtimeState.events ||= [];
-  runtimeState.results ||= [];
-  runtimeState.client_errors ||= [];
-  runtimeState.webhook_events ||= [];
-  runtimeState.entitlements ||= {};
-  runtimeState.accounts ||= [];
-  runtimeState.students ||= [];
-  runtimeState.assignments ||= [];
-  runtimeState.training_results ||= [];
-
-  if (runtimeState.accounts.length === 0) {
-    runtimeState.accounts.push(
-      {
-        account_id: "teacher_demo",
-        role: "teacher",
-        name: "デモ先生",
-        email: "teacher@example.com",
-        created_at: new Date().toISOString()
-      },
-      {
-        account_id: "student_demo",
-        role: "student",
-        name: "デモ生徒",
-        email: "student@example.com",
-        teacher_id: "teacher_demo",
-        created_at: new Date().toISOString()
-      }
-    );
-  }
-
-  if (runtimeState.students.length === 0) {
-    runtimeState.students.push({
-      student_id: "student_demo",
-      teacher_id: "teacher_demo",
-      name: "デモ生徒",
-      email: "student@example.com",
-      level: "初級",
-      created_at: new Date().toISOString()
-    });
-  }
+  appConfig.features ||= {};
 }
 
 function getAccountId(req) {
@@ -293,8 +134,7 @@ function getAccountId(req) {
 }
 
 function getCurrentAccount(req) {
-  const accountId = getAccountId(req);
-  return runtimeState.accounts.find((account) => account.account_id === accountId) || null;
+  return store.findAccount(getAccountId(req));
 }
 
 function requireAccount(req, res) {
@@ -307,8 +147,7 @@ function requireAccount(req, res) {
 }
 
 function teacherOwnsStudent(account, studentId) {
-  return account.role === "teacher"
-    && runtimeState.students.some((student) => student.teacher_id === account.account_id && student.student_id === studentId);
+  return account.role === "teacher" && store.teacherOwnsStudent(account.account_id, studentId);
 }
 
 function canAccessStudent(account, studentId) {
@@ -354,47 +193,6 @@ function computeProgress(results) {
   };
 }
 
-async function saveRuntime() {
-  await writeJson(RUNTIME_FILE, runtimeState);
-}
-
-function getEntitlementsForDevice(deviceId) {
-  if (!runtimeState.entitlements[deviceId]) {
-    runtimeState.entitlements[deviceId] = {
-      subscription: {
-        status: "inactive",
-        plan: null,
-        valid_until: null
-      },
-      contents: []
-    };
-  }
-  return runtimeState.entitlements[deviceId];
-}
-
-function hasContentAccess(song, entitlements) {
-  if (song.is_free) return true;
-  if (entitlements.subscription.status === "active") return true;
-  return entitlements.contents.some((item) => item.content_id === song.song_id);
-}
-
-async function getSongsWithAccess(deviceId) {
-  const { songs } = await readJson(SONGS_FILE);
-  const entitlements = getEntitlementsForDevice(deviceId);
-  return songs.map((song) => {
-    const isLocked = !hasContentAccess(song, entitlements);
-    return {
-      ...song,
-      is_locked: isLocked
-    };
-  });
-}
-
-async function getChart(chartId) {
-  const filePath = path.join(CHART_DIR, `${chartId}.json`);
-  return readJson(filePath);
-}
-
 async function handleApi(req, res, url) {
   const method = req.method || "GET";
   const deviceId = getDeviceId(req);
@@ -420,7 +218,12 @@ async function handleApi(req, res, url) {
       return;
     }
     const role = body.role;
-    const account = runtimeState.accounts.find((item) => item.role === role);
+    const account = store.firstAccountByRole(role);
+    // デモの先生と生徒は development で DB が空のときだけ作る。ほかの環境では入る先が無い。
+    if (!account) {
+      sendError(res, 404, "NOT_FOUND", "demo account was not found", { role });
+      return;
+    }
     sendJson(res, 200, { account });
     return;
   }
@@ -439,7 +242,7 @@ async function handleApi(req, res, url) {
       sendError(res, 403, "FORBIDDEN", "teacher account is required");
       return;
     }
-    const students = runtimeState.students.filter((student) => student.teacher_id === account.account_id);
+    const students = store.listStudentsByTeacher(account.account_id);
     sendJson(res, 200, { students });
     return;
   }
@@ -465,16 +268,8 @@ async function handleApi(req, res, url) {
       level: String(body.level || "初級"),
       created_at: new Date().toISOString()
     };
-    runtimeState.students.push(student);
-    runtimeState.accounts.push({
-      account_id: studentId,
-      role: "student",
-      name: student.name,
-      email: student.email,
-      teacher_id: account.account_id,
-      created_at: student.created_at
-    });
-    await saveRuntime();
+    // 生徒のログイン先（account）は students の行そのものから作るので、書くのは 1 行だけ。
+    store.insertStudent(student);
     sendJson(res, 201, { student });
     return;
   }
@@ -482,12 +277,9 @@ async function handleApi(req, res, url) {
   if (method === "GET" && route === "/api/v1/assignments") {
     const account = requireAccount(req, res);
     if (!account) return;
-    let assignments = runtimeState.assignments;
-    if (account.role === "teacher") {
-      assignments = assignments.filter((item) => item.teacher_id === account.account_id);
-    } else {
-      assignments = assignments.filter((item) => item.student_id === account.account_id);
-    }
+    const assignments = account.role === "teacher"
+      ? store.listAssignmentsByTeacher(account.account_id)
+      : store.listAssignmentsByStudent(account.account_id);
     sendJson(res, 200, { assignments });
     return;
   }
@@ -520,8 +312,7 @@ async function handleApi(req, res, url) {
       status: "active",
       created_at: new Date().toISOString()
     };
-    runtimeState.assignments.push(assignment);
-    await saveRuntime();
+    store.insertAssignment(assignment);
     sendJson(res, 201, { assignment });
     return;
   }
@@ -530,15 +321,10 @@ async function handleApi(req, res, url) {
     const account = requireAccount(req, res);
     if (!account) return;
     const studentId = url.searchParams.get("student_id");
-    let results = runtimeState.training_results;
-    if (account.role === "teacher") {
-      const teacherStudentIds = new Set(runtimeState.students.filter((item) => item.teacher_id === account.account_id).map((item) => item.student_id));
-      results = results.filter((item) => teacherStudentIds.has(item.student_id));
-      if (studentId) results = results.filter((item) => item.student_id === studentId);
-    } else {
-      results = results.filter((item) => item.student_id === account.account_id);
-    }
-    sendJson(res, 200, { results: results.slice().sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))) });
+    const results = account.role === "teacher"
+      ? store.listTrainingResultsForTeacherNewestFirst(account.account_id, studentId || "")
+      : store.listTrainingResultsForStudentNewestFirst(account.account_id);
+    sendJson(res, 200, { results });
     return;
   }
 
@@ -556,7 +342,7 @@ async function handleApi(req, res, url) {
       return;
     }
     if (body.assignment_id) {
-      const assignment = runtimeState.assignments.find((item) => item.assignment_id === String(body.assignment_id));
+      const assignment = store.findAssignment(String(body.assignment_id));
       if (!assignment || assignment.student_id !== studentId) {
         sendError(res, 403, "FORBIDDEN", "assignment does not belong to this student");
         return;
@@ -575,8 +361,7 @@ async function handleApi(req, res, url) {
       missed_notes: Array.isArray(body.missed_notes) ? body.missed_notes : [],
       created_at: new Date().toISOString()
     };
-    runtimeState.training_results.push(result);
-    await saveRuntime();
+    store.insertTrainingResult(result);
     sendJson(res, 201, { result });
     return;
   }
@@ -593,211 +378,13 @@ async function handleApi(req, res, url) {
       sendError(res, 403, "FORBIDDEN", "student is not accessible");
       return;
     }
-    const results = runtimeState.training_results.filter((item) => item.student_id === studentId);
+    const results = store.listTrainingResultsForStudentInOrder(studentId);
     sendJson(res, 200, { student_id: studentId, progress: computeProgress(results) });
     return;
   }
 
-  if (method === "GET" && route === "/api/v1/songs") {
-    const difficulty = url.searchParams.get("difficulty");
-    const freeOnly = url.searchParams.get("free_only");
-    let songs = await getSongsWithAccess(deviceId);
-    if (difficulty) {
-      songs = songs.filter((song) => song.difficulty === difficulty);
-    }
-    if (freeOnly === "true") {
-      songs = songs.filter((song) => song.is_free);
-    }
-    sendJson(res, 200, { songs });
-    return;
-  }
-
-  if (method === "GET" && parts.length === 4 && parts[0] === "api" && parts[1] === "v1" && parts[2] === "songs") {
-    const songId = parts[3];
-    const songs = await getSongsWithAccess(deviceId);
-    const song = songs.find((item) => item.song_id === songId);
-    if (!song) {
-      sendError(res, 404, "SONG_NOT_FOUND", "song was not found", { song_id: songId });
-      return;
-    }
-    sendJson(res, 200, song);
-    return;
-  }
-
-  if (
-    method === "GET" &&
-    parts.length === 5 &&
-    parts[0] === "api" &&
-    parts[1] === "v1" &&
-    parts[2] === "songs" &&
-    parts[4] === "chart"
-  ) {
-    const songId = parts[3];
-    const songs = await getSongsWithAccess(deviceId);
-    const song = songs.find((item) => item.song_id === songId);
-    if (!song) {
-      sendError(res, 404, "SONG_NOT_FOUND", "song was not found", { song_id: songId });
-      return;
-    }
-    if (song.is_locked) {
-      sendError(res, 403, "CONTENT_LOCKED", "song is locked", { song_id: songId });
-      return;
-    }
-    const chart = await getChart(song.chart_id);
-    sendJson(res, 200, chart);
-    return;
-  }
-
-  if (method === "POST" && route === "/api/v1/sessions") {
-    const body = await parseBody(req);
-    if (!body.song_id || !body.chart_id) {
-      sendError(res, 400, "INVALID_REQUEST", "song_id and chart_id are required", {
-        song_id: body.song_id,
-        chart_id: body.chart_id
-      });
-      return;
-    }
-    const sessionId = `sess_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
-    runtimeState.sessions[sessionId] = {
-      session_id: sessionId,
-      song_id: body.song_id,
-      chart_id: body.chart_id,
-      client: body.client || {},
-      calibration: body.calibration || {},
-      started_at: new Date().toISOString(),
-      status: "active",
-      device_id: deviceId
-    };
-    await saveRuntime();
-    sendJson(res, 201, {
-      session_id: sessionId,
-      started_at: runtimeState.sessions[sessionId].started_at
-    });
-    return;
-  }
-
-  if (
-    method === "POST" &&
-    parts.length === 5 &&
-    parts[0] === "api" &&
-    parts[1] === "v1" &&
-    parts[2] === "sessions" &&
-    parts[4] === "events"
-  ) {
-    const sessionId = parts[3];
-    const session = runtimeState.sessions[sessionId];
-    if (!session) {
-      sendError(res, 404, "SESSION_NOT_FOUND", "session was not found", { session_id: sessionId });
-      return;
-    }
-    const body = await parseBody(req);
-    const events = Array.isArray(body.events) ? body.events : [];
-    const now = new Date().toISOString();
-    for (const event of events) {
-      runtimeState.events.push({
-        ...event,
-        session_id: sessionId,
-        song_id: session.song_id,
-        device_id: session.device_id,
-        created_at: now
-      });
-    }
-    await saveRuntime();
-    sendJson(res, 202, { accepted: events.length });
-    return;
-  }
-
-  if (
-    method === "POST" &&
-    parts.length === 5 &&
-    parts[0] === "api" &&
-    parts[1] === "v1" &&
-    parts[2] === "sessions" &&
-    parts[4] === "result"
-  ) {
-    const sessionId = parts[3];
-    const session = runtimeState.sessions[sessionId];
-    if (!session) {
-      sendError(res, 404, "SESSION_NOT_FOUND", "session was not found", { session_id: sessionId });
-      return;
-    }
-    const body = await parseBody(req);
-    if (typeof body.score !== "number") {
-      sendError(res, 400, "INVALID_REQUEST", "score is required", { field: "score" });
-      return;
-    }
-    const resultId = `res_${randomUUID().replace(/-/g, "").slice(0, 12)}`;
-    const rank = rankFromScore(body.score);
-    const currentResult = {
-      result_id: resultId,
-      session_id: sessionId,
-      song_id: session.song_id,
-      chart_id: session.chart_id,
-      score: body.score,
-      max_combo: Number(body.max_combo || 0),
-      counts: body.counts || {},
-      accuracy: Number(body.accuracy || 0),
-      clear: Boolean(body.clear),
-      rank,
-      device_id: session.device_id,
-      created_at: new Date().toISOString()
-    };
-    const previousBest = runtimeState.results
-      .filter((item) => item.song_id === session.song_id && item.device_id === session.device_id)
-      .reduce((max, item) => Math.max(max, item.score), 0);
-    runtimeState.results.push(currentResult);
-    runtimeState.sessions[sessionId].status = "finished";
-    await saveRuntime();
-    sendJson(res, 201, {
-      result_id: resultId,
-      rank,
-      best_score_updated: body.score > previousBest
-    });
-    return;
-  }
-
-  if (
-    method === "GET" &&
-    parts.length === 4 &&
-    parts[0] === "api" &&
-    parts[1] === "v1" &&
-    parts[2] === "leaderboards"
-  ) {
-    const songId = parts[3];
-    const period = url.searchParams.get("period") || "all";
-    const filtered = applyPeriod(runtimeState.results.filter((item) => item.song_id === songId), period);
-    const sorted = filtered.sort((a, b) => b.score - a.score).slice(0, 50);
-    const entries = sorted.map((item, index) => ({
-      rank: index + 1,
-      user_name: maskDeviceName(item.device_id),
-      score: item.score,
-      accuracy: item.accuracy,
-      played_at: item.created_at
-    }));
-    sendJson(res, 200, {
-      song_id: songId,
-      period,
-      entries
-    });
-    return;
-  }
-
-  if (method === "GET" && route === "/api/v1/me/entitlements") {
-    const entitlements = getEntitlementsForDevice(deviceId);
-    sendJson(res, 200, {
-      device_id: deviceId,
-      subscription: entitlements.subscription,
-      contents: entitlements.contents
-    });
-    return;
-  }
-
-  if (method === "GET" && route === "/api/v1/me/subscription") {
-    const entitlements = getEntitlementsForDevice(deviceId);
-    sendJson(res, 200, {
-      device_id: deviceId,
-      subscription: entitlements.subscription
-    });
+  // 旧ゲーム用（songs / sessions / leaderboards / me/entitlements / me/subscription）。
+  if (legacyGame && await legacyGame.handle(req, res, { method, route, parts, url, deviceId })) {
     return;
   }
 
@@ -829,23 +416,17 @@ async function handleApi(req, res, url) {
 
   if (method === "POST" && route === "/api/v1/billing/webhook") {
     const body = await parseBody(req);
-    runtimeState.webhook_events.push({
-      body,
-      received_at: new Date().toISOString()
-    });
-    await saveRuntime();
+    store.insertBillingWebhookEvent(new Date().toISOString(), body);
     sendJson(res, 202, { accepted: true });
     return;
   }
 
   if (method === "POST" && route === "/api/v1/client-errors") {
     const body = await parseBody(req);
-    runtimeState.client_errors.push({
+    store.insertClientError(new Date().toISOString(), {
       ...body,
-      device_id: deviceId,
-      created_at: new Date().toISOString()
+      device_id: deviceId
     });
-    await saveRuntime();
     sendJson(res, 202, { accepted: true });
     return;
   }
@@ -944,14 +525,41 @@ async function requestHandler(req, res) {
   }
 }
 
+// Ctrl+C（SIGINT）や systemd の停止（SIGTERM）で DB を閉じてから終わる。閉じると WAL の中身が
+// 本体へ書き戻される。閉じずに落ちても、確定した書き込みは次に開いたときに WAL から戻る。
+function installShutdown(server) {
+  let closing = false;
+  const shutdown = () => {
+    if (closing) return;
+    closing = true;
+    server.close();
+    try {
+      store.close();
+    } finally {
+      process.exit(0);
+    }
+  };
+  process.once("SIGINT", shutdown);
+  process.once("SIGTERM", shutdown);
+}
+
 async function start() {
-  await ensureRuntimeLoaded();
+  await loadConfig();
+  store = openDatabase(DB_FILE);
+  if (ONKAN_ENV === "development") {
+    store.seedDemoIfEmpty();
+  }
+  if (appConfig.features.legacy_game_api) {
+    legacyGame = createLegacyGameApi({ runtimeFile: RUNTIME_FILE, songsFile: SONGS_FILE, chartDir: CHART_DIR });
+    await legacyGame.load();
+  }
   const server = HTTPS_ENABLED
     ? https.createServer({
       cert: await fs.readFile(HTTPS_CERT_FILE),
       key: await fs.readFile(HTTPS_KEY_FILE)
     }, requestHandler)
     : http.createServer(requestHandler);
+  installShutdown(server);
   const protocol = HTTPS_ENABLED ? "https" : "http";
   server.listen(PORT, "0.0.0.0", () => {
     console.log(`Onkan server listening on ${protocol}://0.0.0.0:${PORT} (${ONKAN_ENV})`);

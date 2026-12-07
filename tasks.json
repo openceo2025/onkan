@@ -18,11 +18,11 @@
     "notes": "tasks.json is the canonical task tracker. Human-readable tasks file should be kept in sync.",
     "summary": {
       "total": 55,
-      "done": 40,
+      "done": 42,
       "doing": 0,
       "blocked": 4,
-      "todo": 11,
-      "progress_percent": 72.7
+      "todo": 9,
+      "progress_percent": 76.4
     }
   },
   "milestones": [
@@ -72,7 +72,7 @@
       "id": "M7",
       "title": "クローズドβ公開",
       "status": "DOING",
-      "progress_percent": 25
+      "progress_percent": 38
     },
     {
       "id": "M8",
@@ -648,13 +648,14 @@
       "id": "T-703",
       "milestone_id": "M7",
       "title": "保存先を JSON ファイルから SQLite（node:sqlite）へ（WP-2）",
-      "status": "TODO",
+      "status": "DONE",
       "owner": "agent",
       "depends_on": [
         "T-701"
       ],
       "done_criteria": "API の入出力を変えずに先生・生徒・宿題・練習結果・エラー報告が SQLite に保存され、並行 50 件の書き込みと再起動後の保持がテストで固定され、旧ゲーム用 API が production で 404 になる",
-      "notes": "docs/RELEASE_IMPLEMENTATION_PLAN.md の WP-2 と D2 / D6。npm の依存は増やさない。Node は 24 系に揃える。実利用者がいないのでデータ移行は作らない。"
+      "notes": "docs/RELEASE_IMPLEMENTATION_PLAN.md の WP-2 と D2 / D6。npm の依存は増やさない。Node は 24 系に揃える。実利用者がいないのでデータ移行は作らない。 2026-12-07 完了: SQL と node:sqlite は server/db.js だけに置き（開く、番号付きマイグレーション、BEGIN IMMEDIATE のトランザクション、読み書きの関数）、WAL・foreign_keys・busy_timeout 5000ms を設定する。保存先は ONKAN_DB_PATH（既定 data/runtime/onkan.<env>.local.sqlite）。デモの先生と生徒は development で teachers が空のときだけ作る。旧ゲーム用 API は server/legacy-game.js へ JSON ファイルのまま移し、features.legacy_game_api（development だけ true）が無効なら経路ごと登録せず 404。engines は >=24.0.0。npm test 307 件合格（追加 12 件: 並行 50 件、再起動後の保持、production の旧 API 404 とデモ無し、SQLite ファイル非配信、マイグレーション 2 回、WAL と外部キー、ロールバック、新しいスキーマの拒否、8 プロセスが空の DB・既にある DB を同時に開く、ほか）。複数プロセスの同時オープンは、busy_timeout を journal_mode より後に置いていたため「database is locked」で落ちていた（空の DB 80 回中 19〜58 回、既にある DB 96 回中 9〜18 回）。busy_timeout を最初に置き、新しいファイルの WAL への切り替えは BUSY ならやり直すようにして、20 回流して 0 回。HEAD の JSON 版へ同じ 50 件を同時に送ると 3 回とも 40〜46 件が 500 になり、1 回はファイルが JSON として読めなくなった。ブラウザで生徒の追加→宿題→練習→先生のノートへ反映、強制終了→再起動後も残ることを確認。暫定: students.email（WP-3 で落とす）と billing_webhook_events（WP-7 で置き換える）。",
+      "completed_on": "2026-12-07"
     },
     {
       "id": "T-704",

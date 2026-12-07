@@ -43,6 +43,11 @@ storybook-static/
 *.orig
 data/runtime/state.test.json
 data/runtime/*.local.json
+# 先生・生徒・練習結果の保存先（server/db.js）。WAL の -wal と -shm も同じ場所にできる。
+data/runtime/*.sqlite
+data/runtime/*.sqlite-wal
+data/runtime/*.sqlite-shm
+data/runtime/*.sqlite-journal
 
 # Pitch evaluation corpora (T-604)
 # 第三者の生コーパスとダウンロード時の規約キャプチャはGitへ入れない。

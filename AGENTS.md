@@ -235,7 +235,19 @@ Get-NetTCPConnection -LocalPort 8443 | ForEach-Object { Stop-Process -Id $_.Owni
   - `pitch-lab/app.js`
   - `pitch-calibration.js`（lab の環境キャリブレーションだけが読み込む。production では404）
 - バックエンド
-  - `server/server.js`
+  - `server/server.js`（設定、経路、静的配信、起動）
+  - `server/db.js`（保存先。SQLite を開く、番号付きマイグレーション、トランザクション、読み書きの関数）
+  - `server/legacy-game.js`（旧ゲーム用 API。`features.legacy_game_api` が有効なときだけ作る）
+  - `server/http-helpers.js`（`sendJson` / `sendError` / `parseBody` など、上の 2 つが共有する小道具）
+  - **先生・生徒・宿題・練習結果・エラー報告は SQLite（`node:sqlite`）に保存する（2026-12-07、WP-2、`T-703`）。** 場所は `ONKAN_DB_PATH`、既定は `data/runtime/onkan.<env>.local.sqlite`。開くときは `busy_timeout = 5000` → `journal_mode = WAL`（BUSY ならやり直す）→ `foreign_keys = ON` → マイグレーションの順で、この順番に意味がある（10 章）。以前は全状態を書き込みのたびに JSON 1 ファイルへ書き直し、一時ファイル名が固定だった。その版へ練習結果を 50 件同時に送ると、3 回とも 40〜46 件が 500 になり、1 回はファイルが JSON として読めなくなった（読めないファイルは次の起動で空として作り直されるので、全部消える）。
+  - **`node:sqlite` を require するのも SQL を書くのも `server/db.js` だけにする。** `server.js` は `store` の関数（`findAccount`、`insertTrainingResult` など）を呼ぶだけで、db を直接触らない。ドライバを替えることになっても 1 ファイルで済ませるため（計画書 D2）。
+  - 生徒のログイン先（`/me` の account）は students の行そのものから作る。以前は accounts と students の 2 つの配列に同じ生徒を書いていた。先生の account は teachers の行から作る。
+  - 一覧は作った順（各表の `seq` = INTEGER PRIMARY KEY）で返す。暗黙の rowid は VACUUM で振り直されることがあるので順序に使わない。練習結果の一覧は新しい順で、同じ時刻のものは作った順（JSON のころの安定ソートと同じ）。進み具合の集計は作った順に読む（苦手な音の同数の並びが変わらないように）。
+  - 数を `Number()` した結果が NaN のとき（`target_sessions: "abc"` など）は NULL として保存し、API でも `null` を返す。JSON のころは保存した瞬間に `null` へ化けていたので、それに合わせた。
+  - デモの先生と生徒（`teacher_demo` / `student_demo`）は、`development` で teachers が空のときだけ作る。staging と production では作らないので、そこでのデモログインは入る先が無く 404 を返す（デモログインそのものを設定で切るのは WP-3）。
+  - 暫定で持っている列と表が 2 つある。`students.email` は先生のノートの「連絡先（任意）」の値で、WP-2 は API の入出力を変えないので残した。生徒のメールアドレスは持たない方針（計画書 3 章 5）なので、WP-3 で `POST /api/v1/students` が `email` を受け取らなくなるときに次の番号のマイグレーションで落とす。`billing_webhook_events` は署名を検証しない旧い webhook の受け口の置き場で、WP-7 で Stripe の署名検証と `stripe_events` に置き換える。
+  - 旧ゲーム用 API（`songs`、`sessions`、`leaderboards`、`me/entitlements`、`me/subscription`）は SQLite へ移さず、従来の JSON ファイル（`RUNTIME_FILE_PATH`、既定 `data/runtime/state.<env>.local.json`）のまま `server/legacy-game.js` へ切り出した（計画書 D6）。`config/env.<env>.json` の `features.legacy_game_api` が `true`（development だけ）のときだけ作り、無効な環境では経路を 1 つも登録しないので未知の経路と同じ `NOT_FOUND` の 404 になる。JSON ファイルも読まず、作らない。
+  - SIGINT / SIGTERM では DB を閉じてから終わる（WAL の中身が本体へ戻る）。この処理は手元の Windows では確かめていない（`child.kill()` もプレビューの停止も強制終了で、ハンドラが走らない）。強制終了されても、確定した書き込みは次に開いたときに WAL から戻る（`tests/api.test.js` の再起動と、プレビューの強制停止→再起動で確認）。
   - 静的配信はルート画面、`audio/`、`wav/`、`legacy/original/` の必要なフロント資産だけを明示許可する。`.certs/`、`.git/`、`server/`、`data/runtime/`、設定・テスト・文書は配信しない。
   - `pitch-lab/` の4ファイルは開発環境で `ONKAN_ENABLE_PITCH_LAB` が有効なときだけ追加で許可する。ディレクトリ配信、catch-all、パス結合は追加しない。
 - 開発用 HTTPS
@@ -245,7 +257,8 @@ Get-NetTCPConnection -LocalPort 8443 | ForEach-Object { Stop-Process -Id $_.Owni
 - データ
   - `data/songs.json`
   - `data/charts/*.json`
-  - `data/runtime/state.*.json`
+  - `data/runtime/onkan.<env>.local.sqlite`（と `-wal`、`-shm`。ローカル生成物でコミットしない）
+  - `data/runtime/state.*.json`（旧ゲーム用 API だけが使う）
 - ドキュメント
   - `README.md`
   - `TECH_SPEC.md`
@@ -291,7 +304,7 @@ Get-NetTCPConnection -LocalPort 8443 | ForEach-Object { Stop-Process -Id $_.Owni
 - デモログインを本番認証に置き換える。
 - パスワード保存、セッション管理、CSRF 対策を実装する。
 - 先生向けの課金導線と Stripe 本接続を行う。
-- 生徒・課題・履歴データの本番 DB 移行を行う。
+- 生徒・課題・履歴データの保存先は 2026-12-07 に SQLite へ替えた（WP-2、`T-703`。7 章）。残っているのは、バックアップと復元の手順（WP-5）と、CI の Node を 24 にすること（いまの CI は Node 20 で、`node:sqlite` が無いので `npm test` が通らないはず。WP-5）。
 - 利用可能な曲・譜面データの権利確認と登録フローを整える。
 - 実機ノイズ計測と FPS 計測を行う。
 - `docs/PITCH_EVAL_PLAN.md` の複数モバイル・距離・強弱・家庭ノイズ・連打マトリクスを満たすまで、音検知を「商用レベル達成」とは扱わない。
@@ -301,7 +314,14 @@ Get-NetTCPConnection -LocalPort 8443 | ForEach-Object { Stop-Process -Id $_.Owni
 
 - 実装変更時は `AGENTS.md` を更新する。
 - `tasks.json` をタスク正本として扱う。
-- `.local.json` はローカル実行時の状態ファイルなのでコミットしない。
+- `.local.json` はローカル実行時の状態ファイルなのでコミットしない。`data/runtime/*.sqlite`（と `-wal`、`-shm`）も同じ。
+- **スキーマを変えるときは `server/db.js` の `MIGRATIONS` に次の番号を足す。適用済みのマイグレーションを書き換えてはならない。** 適用済みの番号は `schema_migrations` に残り、起動のたびに未適用のものだけが流れるので、書き換えても既存の DB には届かず、DB ごとに形が食い違う。マイグレーションは `BEGIN IMMEDIATE` の中で「適用済みか」を確かめてから流すので、2 回流しても二重に流れない（`tests/db.test.js`、`tests/api.test.js` の再起動）。この版のサーバーが知らない新しい番号を持つ DB を開くと、書き込む前に起動を止める（切り戻しで古いサーバーを新しい DB に向けたとき、知らない列を壊さないため）。
+- **複数のプロセスが同じ DB を同時に開いても落ちないよう、`openDatabase` は `busy_timeout` を最初に設定し、WAL への切り替えは BUSY ならやり直す。** 本番は 1 プロセスなので普段は当たらないが、デプロイで新旧のプロセスが重なるとき、バックアップ（WP-5）や運用の道具（WP-6）が動作中のサーバーと同じ DB を `server/db.js` で開くときに当たる。`tests/db.test.js` の「several processes」が、8 プロセスに同じ時刻を合わせて同じファイルを開かせて固定している（空の DB 10 回、既にある DB を 1〜6ms ずつずらして 12 回）。
+  - `busy_timeout` を `journal_mode = WAL` より後に置くと、`journal_mode` の時点では待ち時間が 0 なので、相手が書いている・閉じている（WAL を本体へ戻している）最中に開いたプロセスが待たずに「database is locked」で落ちる。実測（2026-12-07）: このテストで、既にある DB は 96 回中 9〜18 回、空の DB は 80 回中 19〜58 回落ちた（5 回流して 5 回とも）。
+  - `busy_timeout` を前に置いても、**新しいファイルを WAL へ切り替える 1 回目だけは待たずに BUSY が返る。** 切り替えは共有ロックでヘッダーを読んでから排他ロックへ上げるので、複数のプロセスが同時にすると互いに待つ形になり、SQLite はデッドロックを避けるために busy handler を呼ばずに BUSY を返す（`sqlite3_busy_handler` の説明にある振る舞い）。実測: 前に置くだけでは既にある DB は 0 回になったが、空の DB は 10 回流して 80 回中 2〜49 回落ち、失敗は全部この切り替え（rollback から WAL）だった。手を引いた側はロックを外しているので、少し待ってやり直せばよい（`switchToWal`。待ちは最大 `busy_timeout` まで）。両方を入れて、このテストを 20 回流して 3,520 回中 0 回。
+  - マイグレーションの「適用済みか」の確認は `BEGIN IMMEDIATE` の中に置く。外へ出すと 2 つのプロセスが同じ表を二重に作ろうとして落ちるが、同じ条件で 240 回中 1 回しか起きないので、このテストでは守り切れない。ここを触るときは理屈で確かめる。
+- `store.transaction(fn)` の `fn` は同期関数にする。`await` を挟むと COMMIT の後で残りが走るので、Promise を返したら ROLLBACK して例外にしてある。`DatabaseSync` は同期 API なので、1 プロセスの中の書き込みは自然に 1 本へ並ぶ。
+- サーバーを起動するテストは、プロセスごとに別の DB ファイルを `ONKAN_DB_PATH` で渡す（`tests/api.test.js` は OS の一時フォルダの下に作る）。**Windows では開いたままの SQLite ファイルを消せないので、片付けはプロセスの `exit` を待ってから行う**（`stopServer`）。`child.kill()` だけで消しに行くと、`-wal` と `-shm` が残るか消すのに失敗する。
 - `.certs/` は開発用 HTTPS 証明書のローカル生成物なのでコミットしない。
 - 曲を追加する場合は、著作権・編曲・楽譜データの利用可否を確認してから入れる。
 - マイク利用は HTTPS または localhost の安全なコンテキストが必要。

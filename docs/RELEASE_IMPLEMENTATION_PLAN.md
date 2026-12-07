@@ -284,6 +284,8 @@ WP-0 と WP-5 はユーザーの判断や外部の準備が要る。該当箇所
 
 **目的**: 画面から見た挙動を変えずに、保存先を JSON ファイルから SQLite へ替える。
 
+**状態: 2026-12-07 に完了。** `server/db.js`（SQL と `node:sqlite` はここだけ）、`server/legacy-game.js`（旧ゲーム用 API、JSON のまま）、`server/http-helpers.js` に分けた。`npm test` は 307 件合格（追加 12 件）。完了条件はすべて満たした。検証の途中で、複数のプロセスが同じ DB を同時に開くと「database is locked」で落ちる不具合が見つかったので直した（`busy_timeout` を最初に設定し、新しいファイルの WAL への切り替えは BUSY ならやり直す。8 プロセスが同時に開くテストで、直す前は空の DB で 80 回中 19〜58 回・既にある DB で 96 回中 9〜18 回、直した後は 20 回流して 0 回。`AGENTS.md` 10 章）。変更前の JSON 版へ練習結果を 50 件同時に送ると、3 回とも 40〜46 件が 500 になり、1 回はファイルが JSON として読めなくなった（2.2 の懸念は実際に起きる）。範囲の外では `config/env.*.json` に `features.legacy_game_api` を足した（WP-5 で足す予定だった項目のうち、この WP が要る 1 つだけ）。設計からの差は 2 つあり、どちらも後の WP で解消する: `students.email` を暫定で持つ（API の入出力を変えないため。WP-3 で落とす）、webhook の本文を `billing_webhook_events` に置く（JSON ファイルを旧ゲーム専用にしたため。WP-7 で `stripe_events` に置き換える）。D2 の表のうち、この WP では使わない列と表（`password_hash`、`plan`、`join_code`、`sessions`、`setup_tokens` など）は作っていない。それぞれの WP が次の番号のマイグレーションで足す。staging と production ではデモの先生と生徒を作らないので、そこでのデモログインは 404 を返す。
+
 **範囲**: `server/`、`tests/api.test.js` の起動まわり、`package.json`、`.gitignore`、`docs/ENVIRONMENT.md`。画面は触らない。
 
 **やること**
@@ -322,7 +324,8 @@ WP-0 と WP-5 はユーザーの判断や外部の準備が要る。該当箇所
   - `GET /api/v1/me`
   - `POST /api/v1/students`（参加コードを返す）、`PATCH /api/v1/students/{id}`（名前、レベル、アーカイブ）、`POST /api/v1/students/{id}/join-code`（作り直し）
 - 生徒の追加に D4 の上限を入れる。
-- `POST /api/v1/students` の `email` を受け取らないようにする（3 章 5）。
+- `POST /api/v1/students` の `email` を受け取らないようにする（3 章 5）。WP-2 が暫定で残した `students.email` の列を、次の番号のマイグレーションで落とす（`ALTER TABLE ... DROP COLUMN`。SQLite 3.35 以降で使える。手元の `node:sqlite` は 3.53）。
+- WP-2 の teachers / students には認証の列がまだ無い。`password_hash`、`plan`、`last_login_at`、`disabled_at`、`join_code`、`archived_at` と、`sessions`、`setup_tokens` の表を、マイグレーションを足して作る（`server/db.js` の `MIGRATIONS`。適用済みの 1 番を書き換えない）。
 - `scripts/admin.js`: `create-teacher`、`setup-link`、`list-teachers`、`set-plan`、`disable-teacher`。パスワードを引数や出力に出さない。
 - 500 の応答から例外のメッセージを外す（production と staging）。
 
@@ -413,7 +416,7 @@ WP-0 と WP-5 はユーザーの判断や外部の準備が要る。該当箇所
   - バックアップ: DB の整合の取れた写しを毎日取り、14 日ぶん残す。復元を実際に 1 回やって手順に書く。
   - `scripts/smoke.js <URL>`: 公開先に対して、health、`/.certs/`・`/.git/`・`/server/`・`/data/runtime/` が 200 でないこと、`/pitch-lab/` と `/legacy/original/` とデモログインが 404 であること、応答ヘッダーを確かめる。
 - `docs/DEPLOYMENT_DECISION.md` を D1 の内容に書き換える。
-- CI: 2.4 の構文の疑いを実行履歴で確かめて直す。Node を 24 にする。CI が通ったら、作業ブランチから `main` への PR を作る。マージはユーザーが行う。
+- CI: 2.4 の構文の疑いを実行履歴で確かめて直す。Node を 24 にする。WP-2 からサーバーとテストが `node:sqlite` を使うので、Node 20 のままでは `npm test` が通らない（Node 20 には `node:sqlite` が無い）。CI が通ったら、作業ブランチから `main` への PR を作る。マージはユーザーが行う。
 
 **完了条件**
 

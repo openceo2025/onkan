@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { spawn } = require("node:child_process");
 const path = require("node:path");
+const os = require("node:os");
 const fs = require("node:fs/promises");
 
 const TEST_PORT = 18080;
@@ -10,6 +11,10 @@ const DEVICE_ID = "test-device-001";
 const SERVER_PATH = path.join(__dirname, "..", "server", "server.js");
 const RUNTIME_DIR = path.join(__dirname, "..", "data", "runtime");
 const TEST_RUNTIME_FILE = path.join(RUNTIME_DIR, "state.test.json");
+// 先生・生徒・練習結果の保存先（SQLite）。サーバーのプロセスごとに別のファイルを渡す。
+// Windows では開いたままの SQLite ファイルを消せないので、片付けはプロセスが終わってから行う。
+const TEST_DB_DIR = path.join(os.tmpdir(), `onkan-api-test-${process.pid}`);
+const TEST_DB_FILE = path.join(TEST_DB_DIR, "main.sqlite");
 
 // pitch-lab の配信は環境変数で切り替わるので、条件ごとに別プロセスで検証する。
 const LAB_ENABLED_PORT = 18081;
@@ -45,11 +50,11 @@ async function waitForServer(baseUrl = BASE_URL) {
   throw new Error(`server did not start in time: ${baseUrl}`);
 }
 
-async function startServer(port, env) {
+async function startServer(port, env, { dbFile = path.join(TEST_DB_DIR, `port-${port}.sqlite`) } = {}) {
   const runtimeFile = path.join(RUNTIME_DIR, `state.port-${port}.local.json`);
   await fs.writeFile(runtimeFile, JSON.stringify({}), "utf8");
   const child = spawn(process.execPath, [SERVER_PATH], {
-    env: { ...process.env, PORT: String(port), RUNTIME_FILE_PATH: runtimeFile, ...env },
+    env: { ...process.env, PORT: String(port), RUNTIME_FILE_PATH: runtimeFile, ONKAN_DB_PATH: dbFile, ...env },
     stdio: "pipe"
   });
   extraServers.push({ child, runtimeFile });
@@ -57,7 +62,15 @@ async function startServer(port, env) {
   return `http://localhost:${port}`;
 }
 
+async function stopServer(child) {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  const exited = new Promise((resolve) => child.once("exit", resolve));
+  child.kill();
+  await exited;
+}
+
 test.before(async () => {
+  await fs.mkdir(TEST_DB_DIR, { recursive: true });
   await fs.writeFile(
     TEST_RUNTIME_FILE,
     JSON.stringify(
@@ -82,7 +95,8 @@ test.before(async () => {
       ...process.env,
       PORT: String(TEST_PORT),
       ONKAN_ENV: "development",
-      RUNTIME_FILE_PATH: TEST_RUNTIME_FILE
+      RUNTIME_FILE_PATH: TEST_RUNTIME_FILE,
+      ONKAN_DB_PATH: TEST_DB_FILE
     },
     stdio: "pipe"
   });
@@ -201,14 +215,16 @@ test("demo login rejects unknown roles", async () => {
 });
 
 test.after(async () => {
-  if (serverProcess && !serverProcess.killed) {
-    serverProcess.kill();
+  if (serverProcess) {
+    await stopServer(serverProcess);
   }
   for (const { child, runtimeFile } of extraServers) {
-    if (!child.killed) child.kill();
+    await stopServer(child);
     await fs.rm(runtimeFile, { force: true });
   }
   await fs.rm(TEST_RUNTIME_FILE, { force: true });
+  // -wal と -shm も含めて、プロセスが全部終わってから消す。
+  await fs.rm(TEST_DB_DIR, { recursive: true, force: true });
 });
 
 test("GET /api/v1/health returns ok", async () => {
@@ -420,4 +436,190 @@ test("session lifecycle and leaderboard", async () => {
   const leaderboard = await leaderboardRes.json();
   assert.ok(Array.isArray(leaderboard.entries));
   assert.ok(leaderboard.entries.length >= 1);
+});
+
+// ---------------------------------------------------------------------------
+// WP-2（T-703）: 保存先を SQLite へ移した後の振る舞い
+// ---------------------------------------------------------------------------
+
+const RESTART_PORT = 18084;
+const LEGACY_PRODUCTION_PORT = 18085;
+
+// 旧ゲーム用 API（計画書 D6）。features.legacy_game_api が無効な環境では 1 つも登録しない。
+const LEGACY_GAME_REQUESTS = [
+  ["GET", "/api/v1/songs"],
+  ["GET", "/api/v1/songs/song_001"],
+  ["GET", "/api/v1/songs/song_001/chart"],
+  ["POST", "/api/v1/sessions", { song_id: "song_001", chart_id: "chart_001_v1" }],
+  ["POST", "/api/v1/sessions/sess_x/events", { events: [] }],
+  ["POST", "/api/v1/sessions/sess_x/result", { score: 1 }],
+  ["GET", "/api/v1/leaderboards/song_001"],
+  ["GET", "/api/v1/me/entitlements"],
+  ["GET", "/api/v1/me/subscription"]
+];
+
+async function demoTeacher(base) {
+  const res = await fetch(`${base}/api/v1/auth/demo-login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ role: "teacher" })
+  });
+  assert.equal(res.status, 200);
+  return (await res.json()).account;
+}
+
+async function postJson(base, route, accountId, body) {
+  return fetch(`${base}${route}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Account-Id": accountId },
+    body: JSON.stringify(body)
+  });
+}
+
+async function getJson(base, route, accountId) {
+  const res = await fetch(`${base}${route}`, { headers: { "X-Account-Id": accountId } });
+  assert.equal(res.status, 200, `${route} should be readable`);
+  return res.json();
+}
+
+test("50 training results posted at the same time are all stored", async () => {
+  const teacher = await demoTeacher(BASE_URL);
+  const studentRes = await postJson(BASE_URL, "/api/v1/students", teacher.account_id, { name: "Concurrent Student" });
+  assert.equal(studentRes.status, 201);
+  const { student } = await studentRes.json();
+
+  // JSON 1 ファイルのころは、同時の書き込みが固定名の一時ファイルを奪い合っていた（計画書 2.2）。
+  const responses = await Promise.all(Array.from({ length: 50 }, (_, i) => postJson(
+    BASE_URL,
+    "/api/v1/training-results",
+    student.student_id,
+    { total_questions: 12, correct_count: i % 13, accuracy: (i % 13) / 12, average_reaction_ms: 1000 + i, missed_notes: [`C${4 + (i % 2)}`] }
+  )));
+  for (const res of responses) {
+    assert.equal(res.status, 201);
+  }
+  const posted = await Promise.all(responses.map((res) => res.json()));
+  const postedIds = new Set(posted.map(({ result }) => result.training_result_id));
+  assert.equal(postedIds.size, 50, "every response carries its own result id");
+
+  const { results } = await getJson(BASE_URL, `/api/v1/training-results?student_id=${student.student_id}`, teacher.account_id);
+  assert.equal(results.length, 50);
+  assert.deepEqual(new Set(results.map((item) => item.training_result_id)), postedIds);
+
+  const { progress } = await getJson(BASE_URL, `/api/v1/progress?student_id=${student.student_id}`, teacher.account_id);
+  assert.equal(progress.sessions, 50);
+  assert.equal(progress.average_reaction_ms, Math.round(1000 + 49 / 2));
+});
+
+test("students, assignments and results survive a server restart", async () => {
+  const dbFile = path.join(TEST_DB_DIR, "restart.sqlite");
+  const base = await startServer(RESTART_PORT, { ONKAN_ENV: "development" }, { dbFile });
+  const teacher = await demoTeacher(base);
+
+  const studentRes = await postJson(base, "/api/v1/students", teacher.account_id, { name: "Restart Student", email: "", level: "中級" });
+  assert.equal(studentRes.status, 201);
+  const { student } = await studentRes.json();
+  const assignmentRes = await postJson(base, "/api/v1/assignments", teacher.account_id, {
+    student_id: student.student_id,
+    title: "線の音",
+    mode: "single",
+    note_range: "E4-F5",
+    target_sessions: 4,
+    due_date: "2026-12-14"
+  });
+  assert.equal(assignmentRes.status, 201);
+  const { assignment } = await assignmentRes.json();
+  const resultRes = await postJson(base, "/api/v1/training-results", student.student_id, {
+    assignment_id: assignment.assignment_id,
+    mode: "single_notes",
+    total_questions: 16,
+    correct_count: 15,
+    accuracy: 0.938,
+    average_reaction_ms: 1312,
+    weak_notes: [{ note: "F5", count: 1 }],
+    missed_notes: ["F5"]
+  });
+  assert.equal(resultRes.status, 201);
+  const { result } = await resultRes.json();
+
+  const before = {
+    me: await getJson(base, "/api/v1/me", student.student_id),
+    students: await getJson(base, "/api/v1/students", teacher.account_id),
+    teacherAssignments: await getJson(base, "/api/v1/assignments", teacher.account_id),
+    studentAssignments: await getJson(base, "/api/v1/assignments", student.student_id),
+    results: await getJson(base, "/api/v1/training-results", student.student_id),
+    progress: await getJson(base, `/api/v1/progress?student_id=${student.student_id}`, teacher.account_id)
+  };
+  assert.deepEqual(before.results.results, [result]);
+  assert.deepEqual(before.studentAssignments.assignments, [assignment]);
+  assert.ok(before.students.students.some((item) => item.student_id === student.student_id));
+
+  const first = extraServers[extraServers.length - 1].child;
+  await stopServer(first);
+  // 同じ DB ファイルで起動し直す。マイグレーションは起動のたびに流れるので、2 回目の起動が
+  // 「適用済みのマイグレーションをもう一度流しても壊れない」ことの確かめにもなる。
+  const again = await startServer(RESTART_PORT, { ONKAN_ENV: "development" }, { dbFile });
+
+  const after = {
+    me: await getJson(again, "/api/v1/me", student.student_id),
+    students: await getJson(again, "/api/v1/students", teacher.account_id),
+    teacherAssignments: await getJson(again, "/api/v1/assignments", teacher.account_id),
+    studentAssignments: await getJson(again, "/api/v1/assignments", student.student_id),
+    results: await getJson(again, "/api/v1/training-results", student.student_id),
+    progress: await getJson(again, `/api/v1/progress?student_id=${student.student_id}`, teacher.account_id)
+  };
+  assert.deepEqual(after.me, before.me);
+  assert.deepEqual(after.students, before.students);
+  assert.deepEqual(after.teacherAssignments, before.teacherAssignments);
+  assert.deepEqual(after.studentAssignments, before.studentAssignments);
+  assert.deepEqual(after.results, before.results);
+  assert.deepEqual(after.progress, before.progress);
+
+  // デモの先生と生徒は DB が空のときだけ作る。起動し直しても増えない。
+  const demoStudents = after.students.students.filter((item) => item.student_id === "student_demo");
+  assert.equal(demoStudents.length, 1);
+});
+
+test("production returns 404 for the legacy game API and creates no demo accounts", async () => {
+  const base = await startServer(LEGACY_PRODUCTION_PORT, { ONKAN_ENV: "production" });
+
+  for (const [method, route, body] of LEGACY_GAME_REQUESTS) {
+    const response = await fetch(`${base}${route}`, {
+      method,
+      headers: { "Content-Type": "application/json", "X-Device-Id": DEVICE_ID },
+      body: body ? JSON.stringify(body) : undefined
+    });
+    assert.equal(response.status, 404, `${method} ${route} must be 404 in production`);
+    const payload = await response.json();
+    // 未知の経路と同じ応答にして、旧い機能があることを伏せる。
+    assert.equal(payload.error.code, "NOT_FOUND", `${method} ${route} error code`);
+  }
+
+  const health = await fetch(`${base}/api/v1/health`);
+  assert.equal(health.status, 200);
+  assert.equal((await health.json()).features.legacy_game_api, false);
+
+  // デモの先生と生徒は development でだけ作る。
+  const me = await fetch(`${base}/api/v1/me`, { headers: { "X-Account-Id": "teacher_demo" } });
+  assert.equal(me.status, 401);
+
+  // 旧ゲームと関係のない書き込み口は production でも動く。
+  const clientError = await fetch(`${base}/api/v1/client-errors`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ type: "window_error", message: "test" })
+  });
+  assert.equal(clientError.status, 202);
+});
+
+test("the SQLite files under data/runtime are not served", async () => {
+  for (const blockedPath of [
+    "/data/runtime/onkan.development.local.sqlite",
+    "/data/runtime/onkan.development.local.sqlite-wal",
+    "/data/runtime/onkan.development.local.sqlite-shm",
+    "/data/runtime/onkan.production.local.sqlite"
+  ]) {
+    const response = await fetch(`${BASE_URL}${blockedPath}`);
+    assert.equal(response.status, 404, `${blockedPath} must not be publicly readable`);
+  }
 });
