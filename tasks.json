@@ -667,7 +667,7 @@
         "T-703"
       ],
       "done_criteria": "先生はメールアドレスとパスワード、生徒は参加コードで入り、サーバー側セッションのクッキーで認証され、X-Account-Id が無視され、production でデモログインが 404 になり、他サイトからの POST と総当たりが拒否される",
-      "notes": "docs/RELEASE_IMPLEMENTATION_PLAN.md の WP-3 と D3 / D4。βは招待制（scripts/admin.js で先生を作り、1 回限りの設定用リンクを渡す）。生徒のメールアドレスは持たない。"
+      "notes": "docs/RELEASE_IMPLEMENTATION_PLAN.md の WP-3 と D3 / D4。βは招待制（scripts/admin.js で先生を作り、1 回限りの設定用リンクを渡す）。生徒のメールアドレスは持たない。 2026-12-07: サーバーの WP-3a と画面の WP-3b に分けると決めた。それぞれ実装のセッションと確認のセッションを分けて通す（計画書 0.2）。WP-3a が確認済みになったら DOING、WP-3b が確認済みになったら DONE にする。"
     },
     {
       "id": "T-705",

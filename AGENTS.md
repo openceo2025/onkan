@@ -254,6 +254,8 @@ Get-NetTCPConnection -LocalPort 8443 | ForEach-Object { Stop-Process -Id $_.Owni
   - `scripts/ensure_dev_cert.js`
   - `scripts/dev_https.js`
   - `.certs/` はローカル生成物でコミットしない。
+- サーバーを外から確かめる検査
+  - `scripts/verify_server.js`（`npm run verify:server`）
 - データ
   - `data/songs.json`
   - `data/charts/*.json`
@@ -314,6 +316,8 @@ Get-NetTCPConnection -LocalPort 8443 | ForEach-Object { Stop-Process -Id $_.Owni
 
 - 実装変更時は `AGENTS.md` を更新する。
 - `tasks.json` をタスク正本として扱う。
+- **クローズドβまでの作業パッケージは、実装のセッションと確認のセッションを分けて進める（2026-12-07 決定）。** 流れと依頼文は `docs/RELEASE_IMPLEMENTATION_PLAN.md` の 0.2〜0.4、いまどこまで終わったかは同じ文書の冒頭の表にある。確認のセッションはコードを直さない。分けるのは、実装した本人のテストが、本人の思いつかなかった壊れ方を捕まえないからである。WP-2 は完了条件と 305 件のテストが通った後に、別の手順の確認で「複数のプロセスが同じ DB を同時に開くと 120 回中 10〜12 回落ちる」不具合が見つかった。
+- サーバーを変えたら `npm test` に加えて `npm run verify:server` を流す。`scripts/verify_server.js` がサーバーを実際に起動し、production で配るべきファイルが 200、配ってはならないもの（`/server/`、`/.git/`、`/.certs/`、`/data/runtime/`、`/scripts/`、lab、許可リストの外へ出る書き方）と閉じた API（旧ゲーム用、デモログイン）が 200 でないこと、生徒・宿題・練習結果を混ぜた同時 380 件がすべて保存され、強制終了（SIGKILL）の後も残ることを確かめる（2026-12-07 時点で 78 件）。配るファイルや閉じる経路を変えたら同じコミットで一覧を直し、認証を変えたら `signIn()` を直す。**検査を通すために一覧から項目を消してはならない。** この検査を development のサーバーへ向けると 17 件が落ちることを確かめてある（落ちるべきときに落ちる）。
 - `.local.json` はローカル実行時の状態ファイルなのでコミットしない。`data/runtime/*.sqlite`（と `-wal`、`-shm`）も同じ。
 - **スキーマを変えるときは `server/db.js` の `MIGRATIONS` に次の番号を足す。適用済みのマイグレーションを書き換えてはならない。** 適用済みの番号は `schema_migrations` に残り、起動のたびに未適用のものだけが流れるので、書き換えても既存の DB には届かず、DB ごとに形が食い違う。マイグレーションは `BEGIN IMMEDIATE` の中で「適用済みか」を確かめてから流すので、2 回流しても二重に流れない（`tests/db.test.js`、`tests/api.test.js` の再起動）。この版のサーバーが知らない新しい番号を持つ DB を開くと、書き込む前に起動を止める（切り戻しで古いサーバーを新しい DB に向けたとき、知らない列を壊さないため）。
 - **複数のプロセスが同じ DB を同時に開いても落ちないよう、`openDatabase` は `busy_timeout` を最初に設定し、WAL への切り替えは BUSY ならやり直す。** 本番は 1 プロセスなので普段は当たらないが、デプロイで新旧のプロセスが重なるとき、バックアップ（WP-5）や運用の道具（WP-6）が動作中のサーバーと同じ DB を `server/db.js` で開くときに当たる。`tests/db.test.js` の「several processes」が、8 プロセスに同じ時刻を合わせて同じファイルを開かせて固定している（空の DB 10 回、既にある DB を 1〜6ms ずつずらして 12 回）。
