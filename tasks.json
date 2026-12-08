@@ -679,7 +679,7 @@
         "T-704"
       ],
       "done_criteria": "段階・スタンプ・シール・音ごとの記録がサーバーを正本として端末をまたいで続き、同じ結果の再送で二重に数えず、通信できないときの結果が後から届き、入力手段とマイクの聴き取り結果が練習ごとに記録される",
-      "notes": "docs/RELEASE_IMPLEMENTATION_PLAN.md の WP-4 と D5。スタンプの基準は ui/curriculum.js の値をサーバーが読んで使い、二重に持たない。先生側の連続日数を端末の日付（local_day）で数える。"
+      "notes": "docs/RELEASE_IMPLEMENTATION_PLAN.md の WP-4 と D5。スタンプの基準は ui/curriculum.js の値をサーバーが読んで使い、二重に持たない。先生側の連続日数を端末の日付（local_day）で数える。最初に、WP-3b の確認で見つかった app.js の守りのテストの穴を塞ぐ（2026-12-08 追加。守りを外すと npm test が落ちること）。"
     },
     {
       "id": "T-706",
@@ -691,7 +691,7 @@
         "T-705"
       ],
       "done_criteria": "production 設定で scripts/smoke.js が通り、応答ヘッダーと CSP が有効な状態で全画面とマイクの聴き取りが動き、Noto Music を自前配信し、規約とプライバシーポリシーが現在の機能に合い、配置・バックアップ・復元の手順が docs/DEPLOY.md にある",
-      "notes": "docs/RELEASE_IMPLEMENTATION_PLAN.md の WP-5 と D1 / D8。ドメイン、ホスティング先、運営者名と連絡先、フォントファイルの取得はユーザーに確認する。実サーバーへの配置は T-102 / T-103 と合わせてユーザーが行う。"
+      "notes": "docs/RELEASE_IMPLEMENTATION_PLAN.md の WP-5 と D1 / D8。2026-12-08 にユーザーが決めた: 本番は mind-atlas.org と同じ ConoHa VPS、ドメインは Onkan 専用（名前は未定）、Noto Music の取得は許可（WP-5 の節）。運営者名と連絡先はまだ聞いていない（規約は【要記入】）。実サーバーへの配置は T-102 / T-103 と合わせてユーザーが行う。"
     },
     {
       "id": "T-707",
@@ -703,7 +703,7 @@
         "T-705"
       ],
       "done_criteria": "scripts/beta_report.js が継続率・週あたりの練習日数・マイクの利用と聴き取りの数字を出し、画面からの意見が届いて CLI で読め、先生に渡す docs/BETA_TEACHER_GUIDE.md がある",
-      "notes": "docs/RELEASE_IMPLEMENTATION_PLAN.md の WP-6 と 6 章。利用者の音声は集めない。"
+      "notes": "docs/RELEASE_IMPLEMENTATION_PLAN.md の WP-6 と 6 章。利用者の音声は集めない。βの設定用リンクを送る前に、設定の画面にユーザー名の欄を足す（2026-12-08 追加。WP-3b の確認で見つかった）。"
     },
     {
       "id": "T-708",
