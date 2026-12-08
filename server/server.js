@@ -69,6 +69,7 @@ const ROOT_PUBLIC_FILES = new Set([
   "/ui/piano.js",
   "/ui/store.js",
   "/ui/songs.js",
+  "/ui/session.js",
   // T-605 の二段階検出資産。通常画面でも使うので lab フラグの内側へは置かない。
   "/audio/onset-worklet.js",
   "/audio/pitch-worker.js",

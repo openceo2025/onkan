@@ -49,6 +49,7 @@ const MUST_SERVE = [
   "/ui/piano.js",
   "/ui/store.js",
   "/ui/songs.js",
+  "/ui/session.js",
   "/audio/onset-worklet.js",
   "/audio/pitch-worker.js",
   "/terms.html",

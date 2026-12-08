@@ -12,10 +12,15 @@ import {
   notesForRange, buildSession, noteLabel, ALL_NOTES, NATURALS
 } from "./ui/curriculum.js";
 import { createKeyboard, keyForCode, playNote, preloadSamples, audioContext } from "./ui/piano.js";
-import { loadProgress, saveProgress, recordAnswer, todayKey, streakDays } from "./ui/store.js";
+import { loadProgress, saveProgress, recordAnswer, todayKey, streakDays, keepUnsentResult } from "./ui/store.js";
 import { SONGS, songById, songPages, parseScore, durationOf } from "./ui/songs.js";
+import {
+  ApiError, readLinkHash, joinLink, formatJoinCode, errorText, limitMessage, shouldKeepUnsent
+} from "./ui/session.js";
 
-const ACCOUNT_KEY = "onkan_account";
+// 以前の版がログインの代わりに置いていた写し。いまは認証にも画面の分岐にも使わず、見つけたら消す。
+// ログインしているかどうかは、いつもサーバーに聞く（GET /api/v1/me。クッキーのセッション）。
+const LEGACY_ACCOUNT_KEY = "onkan_account";
 const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 // 練習画面の譜面の 1 間（px）の上限。広い画面でも譜面を器いっぱいに伸ばさず、紙の上の大きさを保つ。
 const PRACTICE_SPACE_MAX = 32;
@@ -62,16 +67,33 @@ function toast(message, tone = "") {
   toast.timer = setTimeout(() => { t.className = "toast"; }, 3200);
 }
 
+/**
+ * サーバーの API を呼ぶ。ログインはクッキー（onkan_sid）だけで、ほかに何も付けない。
+ * 失敗は ApiError（status と code）で投げ、画面には errorText() で言葉にしてから出す。
+ * つながらなかったときは fetch の例外をそのまま投げる（errorText が「つながりませんでした」にする）。
+ * ログイン中に 401 が返ったら（期限切れ、先生があいことばを作り直した、ほかの端末でログアウトした）、
+ * ようこそ画面へ戻して理由を伝える。`keepOn401` を付けた呼び出しは、戻す前に自分で後始末をする。
+ */
 async function api(path, options = {}) {
-  const headers = { ...(app.account ? { "X-Account-Id": app.account.account_id } : {}) };
+  const headers = {};
   if (options.body) headers["Content-Type"] = "application/json";
   const res = await fetch(`/api/v1${path}`, {
     method: options.method || "GET",
     headers,
+    credentials: "same-origin",
     body: options.body ? JSON.stringify(options.body) : undefined
   });
   const payload = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(payload?.error?.message || `${res.status}`);
+  if (!res.ok) {
+    const err = new ApiError({
+      status: res.status,
+      code: payload?.error?.code || "",
+      details: payload?.error?.details || {},
+      retryAfter: Number(res.headers.get("Retry-After")) || 0
+    });
+    if (res.status === 401 && app.account && !path.startsWith("/auth/") && !options.keepOn401) sessionLost(err);
+    throw err;
+  }
   return payload;
 }
 
@@ -145,43 +167,127 @@ function stampSlots(filled, total) {
 // ---------------------------------------------------------------------------
 // アカウント
 // ---------------------------------------------------------------------------
+//
+// ログインしているかどうかは、いつもサーバーに聞く（GET /api/v1/me）。端末に残した写しで決めない。
+// 写しを信じると、localStorage を書き換えるだけで別の人の画面が開いてしまう（中身は 401 で読めないが、
+// 名前や端末内の記録は別の人のものが出る）。端末内の記録（ui/store.js）のキーも /me の ID から取る。
 
-async function login(role) {
-  const { account } = await api("/auth/demo-login", { method: "POST", body: { role } });
-  setAccount(account);
-  await route();
+/** 読み込みを始めたときの本人が、まだ入っているか。途中で切れた・入れ替わったら、古い画面を描かない。 */
+function stillSignedIn(account) {
+  return app.account !== null && app.account === account;
 }
 
 function setAccount(account) {
   app.account = account;
-  localStorage.setItem(ACCOUNT_KEY, JSON.stringify(account));
   app.progress = loadProgress(account.account_id);
   $("whoami").textContent = `${account.name}${account.role === "teacher" ? " 先生" : " さん"}`;
   renderNav();
 }
 
+function clearAccount() {
+  stopMic();
+  app.practice = null;
+  app.account = null;
+  app.progress = null;
+  $("whoami").textContent = "";
+  renderNav();
+  for (const d of document.querySelectorAll("dialog[open]")) d.close();
+}
+
+/** ログイン中にセッションが切れた。ようこそ画面へ戻して、理由を短く伝える。 */
+function sessionLost(err, notice) {
+  err.sessionLost = true;
+  const who = app.account?.role === "student" ? "student" : "teacher";
+  clearAccount();
+  renderWelcome({ notice: notice || errorText(err, { who }), tab: who });
+}
+
+/** 読み込みの失敗を伝える。セッション切れはようこそ画面が伝えるので、ここでは何もしない。 */
+function toastError(prefix, err, who) {
+  if (err?.sessionLost) return;
+  toast(`${prefix}${errorText(err, { who: who || app.account?.role || "teacher" })}`, "bad");
+}
+
 async function restore() {
-  const saved = localStorage.getItem(ACCOUNT_KEY);
-  if (!saved) return false;
   try {
-    app.account = JSON.parse(saved);
     const { account } = await api("/me");
     setAccount(account);
-    return true;
-  } catch {
-    localStorage.removeItem(ACCOUNT_KEY);
-    app.account = null;
-    return false;
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error };
   }
 }
 
-function logout() {
-  stopMic();
-  localStorage.removeItem(ACCOUNT_KEY);
-  app.account = null;
-  app.progress = null;
+async function signedIn(account) {
+  setAccount(account);
+  await route();
+}
+
+async function demoLogin(role) {
+  const { account } = await api("/auth/demo-login", { method: "POST", body: { role } });
+  await signedIn(account);
+}
+
+async function teacherLogin(email, password) {
+  const { account } = await api("/auth/login", { method: "POST", body: { email, password } });
+  await signedIn(account);
+}
+
+async function joinWithCode(code) {
+  const { account } = await api("/auth/join", { method: "POST", body: { code } });
+  await signedIn(account);
+}
+
+async function setupPassword(token, password) {
+  const { account } = await api("/auth/setup", { method: "POST", body: { token, password } });
+  await signedIn(account);
+}
+
+async function logout() {
   $("settings-sheet").close();
+  // サーバーのセッションを消す。つながらなくても画面からは出る（クッキーは期限まで残る）。
+  try {
+    await api("/auth/logout", { method: "POST" });
+  } catch {
+    // ignore
+  }
+  clearAccount();
   renderWelcome();
+}
+
+// ---------------------------------------------------------------------------
+// 参加リンク（#j=<コード>）と設定用リンク（#setup=<トークン>）
+// ---------------------------------------------------------------------------
+//
+// コードとトークンは、読んだらすぐ（通信やエラーの起こりうる処理より前に）アドレスから消す。
+// replaceState なので履歴にも残らず、「戻る」でも出てこない。読んだ値はこの変数と、送る本文にだけ置く。
+
+function takeLinkFromAddress() {
+  const hash = window.location.hash;
+  if (!/^#(j|setup)=/.test(hash)) return null;
+  const link = readLinkHash(hash);
+  history.replaceState(history.state, "", window.location.pathname + window.location.search);
+  return link;
+}
+
+const linkAtLoad = takeLinkFromAddress();
+
+async function openLink(link) {
+  if (!link) return renderWelcome();
+  // 練習の途中で貼られたら、その練習はやめる（記録は保存されない。「やめる」と同じ）。
+  if (app.practice) {
+    app.practice = null;
+    stopMic();
+  }
+  if (link.kind === "setup") return renderSetup(link.value);
+  // 先生が自分の生徒のリンクを開いた（試しに開いた）ときは、黙って生徒に入れ替えない。
+  if (app.account?.role === "teacher") return renderJoinChoice(link.value);
+  try {
+    await joinWithCode(link.value);
+  } catch (err) {
+    clearAccount();
+    renderWelcome({ notice: errorText(err, { who: "student" }), tab: "student" });
+  }
 }
 
 function renderNav() {
@@ -212,8 +318,7 @@ async function route() {
 // ようこそ
 // ---------------------------------------------------------------------------
 
-function renderWelcome() {
-  setScreen("welcome");
+function welcomeStage() {
   const stage = h("div", { class: "welcome-score paper" });
   const melody = ["E4", "G4", "C5", "B4", "A4", "F4", "D4", "C4"];
   const score = engraveInto(stage, melody.map((note) => ({ note, kind: "quarter" })), { time: "4/4", barline: "final", spacing: 3.9 });
@@ -224,7 +329,91 @@ function renderWelcome() {
   const mark = hanamaru(140, { petals: 7 });
   mark.classList.add("welcome-hanamaru");
   stage.appendChild(mark);
+  return stage;
+}
 
+/** サーバーの features（デモの入口を出すかどうか）。分からなければ出さない。 */
+async function loadFeatures() {
+  if (app.features) return app.features;
+  try {
+    const health = await api("/health");
+    app.features = health.features || {};
+  } catch {
+    return {};
+  }
+  return app.features;
+}
+
+/**
+ * 送信中はボタンを止め、失敗したら欄の下に言葉で出す。成功したら画面ごと切り替わるので何もしない。
+ * `who` は失敗の言葉づかい（生徒はひらがな多め）。
+ */
+function bindForm(form, who, submit) {
+  const error = form.querySelector(".form-error");
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const button = form.querySelector("button[type=submit]");
+    error.textContent = "";
+    button.disabled = true;
+    try {
+      await submit(new FormData(form));
+    } catch (err) {
+      error.textContent = typeof err === "string" ? err : errorText(err, { who });
+    } finally {
+      button.disabled = false;
+    }
+  });
+}
+
+function entryCard(tab) {
+  const joinForm = h("form", { class: "entry-form", "aria-label": "あいことばで はじめる" },
+    h("label", { class: "field" }, h("span", null, "あいことば"),
+      h("input", {
+        name: "code", required: true, autocomplete: "off", autocapitalize: "characters", spellcheck: "false",
+        maxlength: 24, placeholder: "れい：ABCDE-FGHJK", class: "code-input"
+      })),
+    h("p", { class: "form-error", role: "alert" }),
+    h("button", { class: "btn primary big", type: "submit" }, "はじめる"),
+    h("p", { class: "fineprint" }, "先生から もらった リンクを ひらくと、そのまま はいれます。"));
+  bindForm(joinForm, "student", (fd) => {
+    const code = String(fd.get("code") || "").trim();
+    if (!code) return Promise.reject("あいことばを いれてね。");
+    return joinWithCode(code);
+  });
+
+  const loginForm = h("form", { class: "entry-form", "aria-label": "先生のログイン" },
+    h("label", { class: "field" }, h("span", null, "メールアドレス"),
+      h("input", { name: "email", type: "email", required: true, autocomplete: "username", inputmode: "email" })),
+    h("label", { class: "field" }, h("span", null, "パスワード"),
+      h("input", { name: "password", type: "password", required: true, autocomplete: "current-password" })),
+    h("p", { class: "form-error", role: "alert" }),
+    h("button", { class: "btn primary big", type: "submit" }, "ログイン"),
+    h("p", { class: "fineprint" }, "はじめての方は、運営からお送りした設定用のリンクでパスワードを決めてください。パスワードを忘れたときも、運営に新しいリンクをお願いしてください。"));
+  bindForm(loginForm, "teacher", (fd) => teacherLogin(String(fd.get("email") || "").trim(), String(fd.get("password") || "")));
+
+  const panels = { student: joinForm, teacher: loginForm };
+  const tabs = h("div", { class: "entry-tabs", role: "tablist", "aria-label": "入り方" });
+  const select = (name, focus) => {
+    for (const [key, panel] of Object.entries(panels)) panel.hidden = key !== name;
+    for (const b of tabs.children) b.setAttribute("aria-selected", String(b.dataset.tab === name));
+    if (focus) panels[name].querySelector("input")?.focus();
+  };
+  tabs.append(
+    h("button", { type: "button", role: "tab", "data-tab": "student", onClick: () => select("student", true) }, "生徒の方"),
+    h("button", { type: "button", role: "tab", "data-tab": "teacher", onClick: () => select("teacher", true) }, "先生の方"));
+  select(tab === "teacher" ? "teacher" : "student", false);
+
+  const demo = h("div", { class: "entry-demo", hidden: true },
+    h("span", null, "体験用のアカウントで入る"),
+    h("button", { class: "btn ghost small", type: "button", onClick: () => demoLogin("student").catch((e) => toast(errorText(e, { context: "demo" }), "bad")) }, "生徒"),
+    h("button", { class: "btn ghost small", type: "button", onClick: () => demoLogin("teacher").catch((e) => toast(errorText(e, { context: "demo" }), "bad")) }, "先生"));
+  loadFeatures().then((f) => { demo.hidden = !f.demo_login; });
+
+  return h("div", { class: "entry paper" }, tabs, joinForm, loginForm, demo);
+}
+
+function renderWelcome({ notice = "", tab = "student" } = {}) {
+  setScreen("welcome");
   const hero = h("section", { class: "welcome" },
     h("div", { class: "welcome-copy" },
       h("p", { class: "eyebrow" }, "ピアノ教室の読譜を、毎日五分の手帳に"),
@@ -232,13 +421,9 @@ function renderWelcome() {
       h("p", { class: "welcome-lead" },
         "紙の楽譜と同じ約束で彫った譜面を、左から右へ読んで、あなたのピアノで答えます。",
         "正解には先生の赤ペンの丸。よく読めた日には、はなまる。"),
-      h("div", { class: "welcome-actions" },
-        h("button", { class: "btn primary big", type: "button", onClick: () => login("student").catch((e) => toast(`はじめられませんでした: ${e.message}`, "bad")) },
-          "生徒としてはじめる"),
-        h("button", { class: "btn ghost big", type: "button", onClick: () => login("teacher").catch((e) => toast(`はじめられませんでした: ${e.message}`, "bad")) },
-          "先生として入る")),
-      h("p", { class: "fineprint" }, "いまは体験版です。デモのアカウントで入ります。")),
-    h("div", { class: "welcome-visual" }, stage));
+      notice ? h("p", { class: "notice", role: "alert" }, notice) : null,
+      entryCard(tab)),
+    h("div", { class: "welcome-visual" }, welcomeStage()));
 
   const features = h("section", { class: "welcome-features" },
     feature("\u{1D11E}", "紙と同じ譜面", "符頭の傾き、符幹の長さ、加線の幅まで、印刷された楽譜の約束どおりに描きます。音符を記号として軽く扱いません。"),
@@ -246,6 +431,63 @@ function renderWelcome() {
     feature("\u{1D110}", "先生と手帳でつながる", "先生が出した宿題に、スタンプが一つずつ押されていきます。苦手な音も先生に届きます。"));
 
   view().replaceChildren(hero, features);
+}
+
+/** 設定用リンク（#setup=）から来た先生が、パスワードを決める。トークンはこの画面の中にだけ置く。 */
+function renderSetup(token) {
+  setScreen("welcome");
+  const form = h("form", { class: "entry-form", "aria-label": "パスワードを決める" },
+    h("label", { class: "field" }, h("span", null, "パスワード"),
+      h("input", { name: "password", type: "password", required: true, autocomplete: "new-password" })),
+    h("label", { class: "field" }, h("span", null, "もう一度"),
+      h("input", { name: "confirm", type: "password", required: true, autocomplete: "new-password" })),
+    h("p", { class: "fineprint" }, "10 文字以上。文字の種類の決まりはありません。覚えやすい長めの言葉がおすすめです。"),
+    h("p", { class: "form-error", role: "alert" }),
+    h("button", { class: "btn primary big", type: "submit" }, "決めて、ノートを開く"));
+  bindForm(form, "teacher", (fd) => {
+    const password = String(fd.get("password") || "");
+    if ([...password].length < 10) return Promise.reject("パスワードは 10 文字以上にしてください。");
+    if (password !== String(fd.get("confirm") || "")) return Promise.reject("2 つの欄のパスワードが同じではありません。");
+    return setupPassword(token, password);
+  });
+
+  view().replaceChildren(h("section", { class: "welcome" },
+    h("div", { class: "welcome-copy" },
+      h("p", { class: "eyebrow" }, "先生のノートの準備"),
+      h("h1", { class: "welcome-title small" }, "パスワードを", h("br"), "決めましょう。"),
+      h("p", { class: "welcome-lead" },
+        "Onkan へようこそ。先生のノートに入るためのパスワードを決めてください。",
+        "次からは、メールアドレスとこのパスワードでログインします。"),
+      h("div", { class: "entry paper" }, form),
+      h("button", { class: "btn ghost", type: "button", onClick: () => (app.account ? route() : renderWelcome({ tab: "teacher" })) }, app.account ? "もどる" : "ようこそ画面へ")),
+    h("div", { class: "welcome-visual" }, welcomeStage())));
+}
+
+/** 先生として入ったまま、生徒の参加リンクを開いたとき。黙って生徒に入れ替えない。 */
+function renderJoinChoice(code) {
+  setScreen("welcome");
+  const error = h("p", { class: "form-error", role: "alert" });
+  view().replaceChildren(h("section", { class: "welcome" },
+    h("div", { class: "welcome-copy" },
+      h("p", { class: "eyebrow" }, "生徒の参加リンク"),
+      h("h1", { class: "welcome-title small" }, "生徒として", h("br"), "入りますか？"),
+      h("p", { class: "welcome-lead" },
+        `いま ${app.account.name} 先生としてログインしています。このリンクは、生徒が自分の手帳に入るためのものです。`,
+        "生徒として入ると、この端末の先生のノートからはログアウトします。"),
+      h("div", { class: "welcome-actions" },
+        h("button", { class: "btn primary", type: "button", onClick: async (e) => {
+          const button = e.currentTarget;
+          button.disabled = true;
+          try {
+            await joinWithCode(code);
+          } catch (err) {
+            error.textContent = errorText(err, { who: "teacher" });
+            button.disabled = false;
+          }
+        } }, "生徒として入る"),
+        h("button", { class: "btn ghost", type: "button", onClick: () => route() }, "先生のノートにもどる")),
+      error),
+    h("div", { class: "welcome-visual" }, welcomeStage())));
 }
 
 function feature(glyph, title, text) {
@@ -263,13 +505,15 @@ async function renderHome() {
   setScreen("home");
   const skeleton = h("div", { class: "loading-note" }, "手帳を開いています…");
   view().replaceChildren(skeleton);
+  const me = app.account;
   let assignments = [];
   let results = [];
   try {
     [{ assignments }, { results }] = await Promise.all([api("/assignments"), api("/training-results")]);
   } catch (e) {
-    toast(`記録を読み込めませんでした: ${e.message}`, "bad");
+    toastError("記録を読み込めませんでした。", e);
   }
+  if (!stillSignedIn(me)) return;
   const p = app.progress;
   const step = currentStep(p);
   const st = stepStatus(p, step);
@@ -810,23 +1054,31 @@ async function finishPractice() {
   p.stickers.push({ id: prize.id, at: new Date().toISOString() });
   saveLocal();
 
+  const me = app.account;
+  const body = {
+    assignment_id: pr.config.assignmentId || "",
+    mode: pr.song ? `song_reading:${pr.song.id}` : pr.measure ? "measure_reading" : "single_notes",
+    total_questions: total,
+    correct_count: pr.correct,
+    accuracy: Number(accuracy.toFixed(3)),
+    average_reaction_ms: avg,
+    missed_notes: pr.misses,
+    weak_notes: weak
+  };
   let saved = true;
   try {
-    await api("/training-results", {
-      method: "POST",
-      body: {
-        assignment_id: pr.config.assignmentId || "",
-        mode: pr.song ? `song_reading:${pr.song.id}` : pr.measure ? "measure_reading" : "single_notes",
-        total_questions: total,
-        correct_count: pr.correct,
-        accuracy: Number(accuracy.toFixed(3)),
-        average_reaction_ms: avg,
-        missed_notes: pr.misses,
-        weak_notes: weak
-      }
-    });
-  } catch {
+    await api("/training-results", { method: "POST", body, keepOn401: true });
+  } catch (err) {
     saved = false;
+    // 送れなかった結果は捨てずに端末の置き場へ入れる（計画書 D5。送り直しは WP-4）。
+    const kept = shouldKeepUnsent(err) && keepUnsentResult(me.account_id, body);
+    if (err instanceof ApiError && err.status === 401) {
+      // 練習の途中でログインが切れた（先生があいことばを作り直した、など）。結果を置いてから戻す。
+      sessionLost(err, kept
+        ? "もういちど あいことばで はいってね。さっきの れんしゅうは この たんまつに のこっています。"
+        : "もういちど あいことばで はいってね。");
+      return;
+    }
   }
   renderResult({ accuracy, avg, weak, total, correct: pr.correct, bestCombo: pr.bestCombo, stampEarned, cleared, prize, isNew, saved, config: pr.config, songBest });
 }
@@ -882,7 +1134,7 @@ function renderResult(r) {
     stepBlock,
     songBlock,
     h("div", { class: "result-body" }, weakBlock, prize),
-    r.saved ? null : h("p", { class: "warn" }, "記録をサーバーへ送れませんでした。手帳（この端末）には残っています。"),
+    r.saved ? null : h("p", { class: "warn" }, "記録は まだ 先生に とどいていません。この たんまつの 手帳には のこっています。"),
     h("footer", { class: "result-actions" },
       h("button", { class: "btn ghost", type: "button", onClick: () => renderHome() }, "手帳にもどる"),
       next ? h("button", { class: "btn primary", type: "button", onClick: () => startPractice(configForStep(next)) }, "次のステップへ")
@@ -1161,17 +1413,22 @@ function updateMicChip() {
 // 先生のノート
 // ---------------------------------------------------------------------------
 
-async function renderTeacher() {
+async function renderTeacher({ added = null } = {}) {
   setScreen("teacher");
   view().replaceChildren(h("div", { class: "loading-note" }, "ノートを開いています…"));
+  const me = app.account;
   let students = [];
   let assignments = [];
   try {
     [{ students }, { assignments }] = await Promise.all([api("/students"), api("/assignments")]);
   } catch (e) {
-    toast(`読み込めませんでした: ${e.message}`, "bad");
+    toastError("読み込めませんでした。", e);
   }
-  const cards = await Promise.all(students.map(async (s) => {
+  if (!stillSignedIn(me)) return;
+  // アーカイブした生徒（名簿から外した生徒）も返ってくる。数えるのは外していない生徒だけ（計画書 D4）。
+  const active = students.filter((s) => !s.archived_at);
+  const archived = students.filter((s) => s.archived_at);
+  const cards = await Promise.all(active.map(async (s) => {
     try {
       const [{ progress }, { results }] = await Promise.all([
         api(`/progress?student_id=${encodeURIComponent(s.student_id)}`),
@@ -1182,34 +1439,168 @@ async function renderTeacher() {
       return studentCard(s, {}, [], []);
     }
   }));
+  if (!stillSignedIn(me)) return;
 
-  const addForm = h("form", { class: "add-student", onSubmit: async (e) => {
+  const limit = Number(me.student_limit) || 0;
+  const full = limit > 0 && active.length >= limit;
+
+  const addForm = h("form", { class: "add-student" },
+    h("input", { name: "name", placeholder: "生徒の呼び名", required: true, maxlength: 40, autocomplete: "off", "aria-label": "生徒の呼び名" }),
+    h("select", { name: "level", "aria-label": "レベル" }, ["初級", "中級", "上級"].map((l) => h("option", null, l))),
+    h("button", { class: "btn primary", type: "submit" }, "生徒を追加"));
+  addForm.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const fd = new FormData(e.target);
+    const fd = new FormData(addForm);
     const name = String(fd.get("name") || "").trim();
     if (!name) return;
+    const button = addForm.querySelector("button");
+    button.disabled = true;
     try {
-      await api("/students", { method: "POST", body: { name, email: String(fd.get("email") || ""), level: String(fd.get("level") || "初級") } });
+      const { student } = await api("/students", { method: "POST", body: { name, level: String(fd.get("level") || "初級") } });
       toast(`${name} さんを追加しました`, "good");
-      renderTeacher();
+      renderTeacher({ added: student });
     } catch (err) {
-      toast(`追加できませんでした: ${err.message}`, "bad");
+      button.disabled = false;
+      toastError("追加できませんでした。", err);
+      if (err.code === "STUDENT_LIMIT_REACHED") renderTeacher();
     }
-  } },
-  h("input", { name: "name", placeholder: "生徒の名前", required: true, "aria-label": "生徒の名前" }),
-  h("input", { name: "email", type: "email", placeholder: "連絡先（任意）", "aria-label": "連絡先" }),
-  h("select", { name: "level", "aria-label": "レベル" }, ["初級", "中級", "上級"].map((l) => h("option", null, l))),
-  h("button", { class: "btn primary", type: "submit" }, "生徒を追加"));
+  });
+
+  const addSection = h("section", { class: "card-soft" }, sectionHead("生徒を追加", limit ? `${active.length} / ${limit} 人` : ""),
+    full
+      ? h("div", { class: "limit-note" },
+        h("p", null, limitMessage(me.plan, limit)),
+        h("p", { class: "hint" }, "人数を増やしたいときは、運営にご連絡ください。"))
+      : h("div", { class: "add-wrap" }, addForm,
+        h("p", { class: "hint" }, "呼び名だけで追加できます。本名やメールアドレスは要りません。追加すると、その生徒の「あいことば」と参加リンクができます。")));
+
+  const addedPanel = added && !added.archived_at
+    ? h("section", { class: "card-soft added" },
+      sectionHead(`${added.name} さんを追加しました`, ""),
+      h("p", { class: "teacher-lead" }, "下のリンクを保護者の方へ送ってください。生徒の端末でリンクを開くと、そのまま手帳が開きます。"),
+      joinPanel(added))
+    : null;
+
+  const archivedSection = archived.length
+    ? h("section", null, sectionHead("名簿から外した生徒", `${archived.length} 人`),
+      h("p", { class: "hint" }, "外している間は手帳に入れません。記録は残っています。"),
+      h("ul", { class: "archived-list" }, archived.map((s) => h("li", null,
+        h("span", { class: "archived-name" }, `${s.name} さん`),
+        h("span", { class: "archived-meta" }, `${formatDay(s.archived_at)} に外しました`),
+        h("button", { class: "btn ghost small", type: "button", onClick: () => renderStudentDetail(s) }, "記録を見る"),
+        h("button", { class: "btn ghost small", type: "button", onClick: (e) => setArchived(s, false, e.currentTarget) }, "名簿にもどす")))))
+    : null;
 
   view().replaceChildren(h("div", { class: "teacher" },
     h("header", { class: "teacher-head" },
-      h("div", null, h("p", { class: "eyebrow" }, "先生のノート"), h("h1", null, `${app.account.name} 先生のクラス`),
+      h("div", null, h("p", { class: "eyebrow" }, "先生のノート"), h("h1", null, `${me.name} 先生のクラス`),
         h("p", { class: "teacher-lead" }, "生徒ごとの読めている音・迷っている音と、宿題の進み具合をひと目で。")),
       h("div", { class: "teacher-summary" },
-        stat(String(students.length), "人", "生徒"),
+        stat(String(active.length), "人", "生徒"),
         stat(String(assignments.length), "つ", "出している宿題"))),
-    h("section", null, sectionHead("生徒", ""), cards.length ? h("div", { class: "student-grid" }, cards) : h("p", { class: "empty" }, "まだ生徒がいません。下から追加してください。")),
-    h("section", { class: "card-soft" }, sectionHead("生徒を追加", ""), addForm)));
+    addedPanel,
+    h("section", null, sectionHead("生徒", cards.length ? "名前をさわると、記録とあいことば" : ""),
+      cards.length ? h("div", { class: "student-grid" }, cards) : h("p", { class: "empty" }, "まだ生徒がいません。下から追加してください。")),
+    addSection,
+    archivedSection));
+  if (addedPanel) addedPanel.scrollIntoView({ block: "start", behavior: "auto" });
+}
+
+/** 名簿から外す（アーカイブ）・もどす。もどすと上限を超えるならサーバーが断る（計画書 D4）。 */
+async function setArchived(s, archived, button) {
+  if (button) button.disabled = true;
+  try {
+    await api(`/students/${encodeURIComponent(s.student_id)}`, { method: "PATCH", body: { archived } });
+    toast(archived ? `${s.name} さんを名簿から外しました` : `${s.name} さんを名簿にもどしました`, "good");
+    renderTeacher();
+  } catch (err) {
+    if (button) button.disabled = false;
+    toastError(archived ? "外せませんでした。" : "もどせませんでした。", err);
+  }
+}
+
+/** 画面の中で確かめる小さな欄。`confirm()` はブラウザの枠を出し、手帳の見た目から浮くので使わない。 */
+function inlineConfirm({ trigger, message, ok, onOk, tone = "danger" }) {
+  const wrap = h("div", { class: "inline-confirm" });
+  const ask = () => {
+    wrap.replaceChildren(h("div", { class: "confirm-box", role: "group" },
+      h("p", null, message),
+      h("div", { class: "confirm-actions" },
+        h("button", { class: `btn small ${tone}`, type: "button", onClick: async (e) => {
+          e.currentTarget.disabled = true;
+          await onOk();
+          reset();
+        } }, ok),
+        h("button", { class: "btn ghost small", type: "button", onClick: () => { reset(); wrap.querySelector("button")?.focus(); } }, "やめる"))));
+    wrap.querySelector(".confirm-actions .btn")?.focus();
+  };
+  const reset = () => wrap.replaceChildren(h("button", { class: "btn ghost small", type: "button", onClick: ask }, trigger));
+  reset();
+  return wrap;
+}
+
+async function copyText(text, input) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // http の LAN など、clipboard が使えない環境では欄を選んでコピーする。
+  }
+  try {
+    input.focus();
+    input.select();
+    return document.execCommand("copy");
+  } catch {
+    return false;
+  }
+}
+
+/** 生徒ごとのあいことばと参加リンク。コピー、共有、作り直し。 */
+function joinPanel(s) {
+  const panel = h("div", { class: "join-panel" });
+  const draw = () => {
+    const link = joinLink(window.location.origin, s.join_code);
+    const linkInput = h("input", { class: "join-link", readonly: true, value: link, "aria-label": `${s.name} さんの参加リンク`, onFocus: (e) => e.target.select() });
+    const actions = h("div", { class: "join-actions" },
+      h("button", { class: "btn secondary small", type: "button", onClick: async () => {
+        toast(await copyText(link, linkInput)
+          ? "リンクをコピーしました。保護者の方へ送ってください。"
+          : "コピーできませんでした。リンクの欄を長押しして選んでください。", "good");
+      } }, "リンクをコピー"),
+      typeof navigator.share === "function"
+        ? h("button", { class: "btn ghost small", type: "button", onClick: async () => {
+          try {
+            await navigator.share({ title: "Onkan 読譜手帳", text: `${s.name} さんの読譜手帳に入るリンクです。`, url: link });
+          } catch {
+            // 共有をやめたときも何もしない。
+          }
+        } }, "共有する")
+        : null);
+    panel.replaceChildren(
+      h("div", { class: "join-code-row" },
+        h("span", { class: "join-label" }, "あいことば"),
+        h("span", { class: "join-code", translate: "no" }, formatJoinCode(s.join_code))),
+      linkInput,
+      actions,
+      h("p", { class: "hint" }, "リンクを開けないときは、ようこそ画面の「あいことば」の欄に上のことばを入れても入れます。家のスマホとタブレットのように、いくつの端末からでも入れます。"),
+      inlineConfirm({
+        trigger: "あいことばを作り直す",
+        ok: "作り直す",
+        message: "作り直すと、いまのあいことばとリンクは使えなくなり、この生徒はいま入っている端末からも出ます。新しいリンクを送り直してください。",
+        onOk: async () => {
+          try {
+            const { student } = await api(`/students/${encodeURIComponent(s.student_id)}/join-code`, { method: "POST" });
+            s.join_code = student.join_code;
+            toast("あいことばを作り直しました。新しいリンクを送ってください。", "good");
+            draw();
+          } catch (err) {
+            toastError("作り直せませんでした。", err);
+          }
+        }
+      }));
+  };
+  draw();
+  return panel;
 }
 
 function studentCard(s, progress, results, assignments) {
@@ -1232,6 +1623,7 @@ function studentCard(s, progress, results, assignments) {
 async function renderStudentDetail(s) {
   setScreen("teacher");
   view().replaceChildren(h("div", { class: "loading-note" }, `${s.name} さんの記録を開いています…`));
+  const me = app.account;
   let progress = {};
   let results = [];
   let assignments = [];
@@ -1245,8 +1637,9 @@ async function renderStudentDetail(s) {
     results = rRes.results;
     assignments = aRes.assignments.filter((a) => a.student_id === s.student_id);
   } catch (e) {
-    toast(`読み込めませんでした: ${e.message}`, "bad");
+    toastError("読み込めませんでした。", e);
   }
+  if (!stillSignedIn(me)) return;
   const weak = (progress.weak_notes || []).map((w) => w.note).filter((n) => ALL_NOTES.includes(n));
 
   view().replaceChildren(h("div", { class: "teacher detail" },
@@ -1266,7 +1659,21 @@ async function renderStudentDetail(s) {
     h("section", { class: "card-soft" }, sectionHead("宿題を出す", ""), assignmentForm(s, weak)),
     h("section", null, sectionHead("出している宿題", assignments.length ? `${assignments.length} つ` : ""),
       assignments.length ? h("div", { class: "hw-grid" }, assignments.map((a) => teacherHomework(a, results))) : h("p", { class: "empty" }, "まだありません。")),
-    h("section", null, sectionHead("練習の記録", ""), results.length ? historyList(results.slice(0, 10)) : h("p", { class: "empty" }, "まだ練習の記録がありません。"))));
+    h("section", null, sectionHead("練習の記録", ""), results.length ? historyList(results.slice(0, 10)) : h("p", { class: "empty" }, "まだ練習の記録がありません。")),
+    s.archived_at
+      ? h("section", { class: "card-soft" }, sectionHead("名簿", ""),
+        h("p", { class: "teacher-lead" }, `${formatDay(s.archived_at)} に名簿から外しました。いまは手帳に入れません。記録は残っています。`),
+        h("button", { class: "btn primary", type: "button", onClick: (e) => setArchived(s, false, e.currentTarget) }, "名簿にもどす"))
+      : h("div", { class: "detail-grid" },
+        h("section", { class: "card-soft" }, sectionHead("あいことば", ""), joinPanel(s)),
+        h("section", { class: "card-soft" }, sectionHead("名簿", ""),
+          h("p", { class: "teacher-lead" }, "練習をやめた生徒は、名簿から外せます。外すと手帳に入れなくなりますが、記録は消えません。あとで名簿にもどせます。"),
+          inlineConfirm({
+            trigger: "名簿から外す",
+            ok: "外す",
+            message: `${s.name} さんを名簿から外します。いま入っている端末からも出ます。記録は残ります。`,
+            onOk: () => setArchived(s, true)
+          })))));
 }
 
 function teacherHomework(a, results) {
@@ -1327,7 +1734,7 @@ function assignmentForm(s, weak) {
       toast("宿題を出しました", "good");
       renderStudentDetail(s);
     } catch (err) {
-      toast(`出せませんでした: ${err.message}`, "bad");
+      toastError("出せませんでした。", err);
     }
   } },
   h("label", { class: "field" }, h("span", null, "宿題の名前"), h("input", { name: "title", placeholder: "例：線の音をすらすら" })),
@@ -1413,11 +1820,25 @@ function bindChrome() {
 
 async function boot() {
   bindChrome();
-  if (await restore()) await route();
-  else renderWelcome();
+  try {
+    localStorage.removeItem(LEGACY_ACCOUNT_KEY);
+  } catch {
+    // ignore
+  }
+  // 開いている画面に参加リンクや設定用リンクを貼り直したとき（# だけが変わり、読み込み直さない）。
+  window.addEventListener("hashchange", () => {
+    const link = takeLinkFromAddress();
+    if (link) openLink(link);
+  });
+  const restored = await restore();
+  if (linkAtLoad) return openLink(linkAtLoad);
+  if (restored.ok) return route();
+  // セッションが無い（401）のはふつうのこと。つながらなかったときだけ伝える。
+  const quiet = restored.error instanceof ApiError && restored.error.status === 401;
+  renderWelcome({ notice: quiet ? "" : errorText(restored.error) });
 }
 
 boot().catch((e) => {
   console.error(e);
-  toast(`画面を開けませんでした: ${e.message}`, "bad");
+  toast("画面を開けませんでした。読み込み直してください。", "bad");
 });

@@ -42,12 +42,15 @@ const ENVIRONMENTS = ["development", "staging", "production"];
 // `npm run dev` と `npm run dev:https` だけが config/development.env から入れる（`npm start` は入れない）。
 // 大文字小文字も揃っていなければ断る。Windows と macOS はファイル名の大文字小文字を区別しないので、
 // `Production` でも config/env.production.json が読めてしまい、`=== "production"` の判定だけが外れる。
-function requireEnvironment(value) {
+// 未設定のときの案内は、起動のしかたで違う（サーバーは npm run dev が入れるが、admin.js は何も読まない）。
+const SERVER_UNSET_HINT = "npm run dev and npm run dev:https set development; npm start does not";
+
+function requireEnvironment(value, unsetHint = SERVER_UNSET_HINT) {
   const raw = value === undefined || value === null ? "" : String(value).trim();
   if (!raw) {
     throw new Error(
       "ONKAN_ENV is not set. Set it to one of development, staging or production " +
-      "(npm run dev and npm run dev:https set development; npm start does not)"
+      `(${unsetHint})`
     );
   }
   if (!ENVIRONMENTS.includes(raw)) {
@@ -56,8 +59,8 @@ function requireEnvironment(value) {
   return raw;
 }
 
-function loadSettings(env = process.env) {
-  const onkanEnv = requireEnvironment(env.ONKAN_ENV);
+function loadSettings(env = process.env, { unsetHint } = {}) {
+  const onkanEnv = requireEnvironment(env.ONKAN_ENV, unsetHint);
   return {
     env: onkanEnv,
     // 先生・生徒・宿題・練習結果・エラー報告・セッションの保存先（SQLite）。

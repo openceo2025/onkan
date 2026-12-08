@@ -10,10 +10,19 @@
     return value;
   }
 
+  // 送る URL から # 以降を落とす。参加リンク（#j=<コード>）や設定用リンク（#setup=<トークン>）を
+  // 開いた直後にエラーが起きると、コードがそのままエラー報告に残るため。app.js も読んだ直後に
+  // アドレスから消すが、それより前に起きたエラーもあるので、ここでも必ず落とす（二重の守り）。
+  function pageHref() {
+    const href = String(window.location.href || "");
+    const i = href.indexOf("#");
+    return i < 0 ? href : href.slice(0, i);
+  }
+
   function reportClientError(payload) {
     const body = JSON.stringify({
       ...payload,
-      href: window.location.href,
+      href: pageHref(),
       user_agent: navigator.userAgent
     });
 

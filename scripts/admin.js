@@ -225,7 +225,12 @@ function main() {
   }
   let settings;
   try {
-    settings = loadSettings();
+    // admin.js は config/development.env を読まない（npm run dev と違う）。呼び方を案内する。
+    settings = loadSettings(process.env, {
+      unsetHint: "this script reads no env file; run it as " +
+        "`node --env-file=config/development.env scripts/admin.js ...` on a development machine, " +
+        "or set ONKAN_ENV in the shell to the same value as the server"
+    });
   } catch (err) {
     console.error(err.message);
     return 1;

@@ -761,6 +761,10 @@ test("without ONKAN_ENV neither the server nor admin.js starts, and nothing is w
     const admin = await runAdmin(["list-teachers"], { ONKAN_ENV: value, ONKAN_DB_PATH: dbFile });
     assert.equal(admin.code, 1, `admin.js with ONKAN_ENV=${JSON.stringify(value)}`);
     assert.match(admin.stderr, /ONKAN_ENV is not set/);
+    // admin.js は env ファイルを読まないので、npm run dev の案内ではなく自分の呼び方を案内する。
+    assert.match(admin.stderr, /node --env-file=config\/development\.env scripts\/admin\.js/);
+    assert.doesNotMatch(admin.stderr, /npm run dev/);
+    assert.match(server.stderr, /npm run dev/);
   }
   // 大文字小文字の違いと綴りの間違いも断る。Windows と macOS はファイル名の大文字小文字を区別しないので、
   // `Production` でも config/env.production.json が読めてしまい、`=== "production"` の判定だけが外れる。

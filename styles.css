@@ -316,6 +316,29 @@ body[data-screen="welcome"] .view { min-height: 100vh; }
 .welcome-lead { font-size: clamp(15px, 1.4vw, 18px); color: var(--ink-2); max-width: 32em; margin: 0 0 28px; }
 .welcome-actions { display: flex; flex-wrap: wrap; gap: 12px; }
 .fineprint { font-size: 13px; color: var(--muted); margin-top: 14px; }
+
+/* 入口（生徒のあいことば / 先生のログイン）。手帳の紙の上に置いた小さな記入欄。 */
+.welcome-title.small { font-size: clamp(36px, 5.4vw, 64px); }
+.notice { margin: -8px 0 18px; padding: 10px 14px; border-left: 3px solid var(--vermilion); background: var(--vermilion-soft); color: var(--ink); border-radius: 4px 10px 10px 4px; font-size: 15px; max-width: 32em; }
+.entry { padding: 18px clamp(16px, 3vw, 24px) 16px; max-width: 30rem; display: grid; gap: 12px; }
+.entry-tabs { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1.5px solid var(--line); }
+.entry-tabs button { background: none; border: 0; border-bottom: 3px solid transparent; margin-bottom: -1.5px; padding: 10px 8px; font-weight: 700; color: var(--muted); cursor: pointer; letter-spacing: .06em; }
+.entry-tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--vermilion); }
+.entry-tabs button:focus-visible { outline: 2px solid var(--indigo-2); outline-offset: -2px; }
+.entry-form { display: grid; gap: 12px; }
+.entry-form[hidden] { display: none; }
+.entry-form .fineprint { margin: 0; line-height: 1.6; }
+.entry-form .btn { justify-self: stretch; }
+.entry-form input { width: 100%; }
+.code-input { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-size: 20px; letter-spacing: .14em; text-transform: uppercase; }
+.code-input::placeholder { letter-spacing: .04em; text-transform: none; font-family: var(--sans); font-size: 15px; }
+.form-error { margin: 0; color: var(--vermilion); font-size: 14px; font-weight: 700; min-height: 0; }
+.form-error:empty { display: none; }
+.entry-demo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px dashed var(--line); font-size: 13px; color: var(--muted); }
+.entry-demo[hidden] { display: none; }
+.entry-demo span { margin-right: auto; }
+.btn.small { min-height: 38px; padding: 6px 14px; font-size: 14px; }
+.btn.danger { background: var(--vermilion); border-color: var(--vermilion); color: #fff; }
 .welcome-visual { position: relative; }
 .welcome-score { padding: 34px 28px 30px; transform: rotate(-1.4deg); }
 .welcome-score::before, .welcome-score::after {
@@ -731,7 +754,26 @@ body[data-screen="practice"] .score-paper { box-shadow: 0 30px 70px -30px rgba(0
 .sc-weak .note-chart { max-width: 220px; }
 .sc-ok, .sc-hw { margin: 0; font-size: 14px; color: var(--ink-2); }
 .card-soft { background: var(--sheet); border: 1px solid var(--line-soft); border-radius: var(--radius-lg); padding: clamp(18px, 3vw, 28px); box-shadow: var(--shadow-card); }
-.add-student { display: grid; grid-template-columns: 2fr 2fr 1fr auto; gap: 10px; }
+.add-wrap { display: grid; gap: 4px; }
+.limit-note p { margin: 0 0 4px; }
+.added { border-color: var(--gold); scroll-margin-top: 88px; }
+.join-panel { display: grid; gap: 12px; }
+.join-code-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 14px; }
+.join-label { font-size: 13px; font-weight: 700; color: var(--ink-2); letter-spacing: .06em; }
+.join-code { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-size: clamp(22px, 3vw, 28px); font-weight: 700; letter-spacing: .12em; color: var(--indigo-ink); }
+.join-link { width: 100%; min-width: 0; font-size: 14px; color: var(--ink-2); background: var(--paper); }
+.join-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.join-panel .hint { margin: 0; }
+.inline-confirm { display: grid; justify-items: start; }
+.card-soft > .teacher-lead + .inline-confirm, .card-soft > .teacher-lead + .btn { margin-top: 14px; }
+.confirm-box { display: grid; gap: 10px; padding: 12px 14px; border: 1.5px dashed var(--vermilion); border-radius: 12px; background: #fff; max-width: 34rem; }
+.confirm-box p { margin: 0; font-size: 14px; line-height: 1.7; }
+.confirm-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.archived-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
+.archived-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 10px 14px; background: var(--sheet); border: 1px solid var(--line-soft); border-radius: var(--radius); }
+.archived-name { font-weight: 700; }
+.archived-meta { font-size: 13px; color: var(--muted); margin-right: auto; }
+.add-student { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto; gap: 10px; }
 input, select {
   min-height: 44px;
   border: 1.5px solid var(--line);
@@ -847,7 +889,8 @@ input:focus, select:focus { outline: none; border-color: var(--indigo-2); box-sh
   .today-body { grid-template-columns: 1fr; }
   .lesson-preview { order: -1; }
   .home-pair, .detail-grid, .result-body { grid-template-columns: 1fr; }
-  .add-student { grid-template-columns: 1fr 1fr; }
+  .add-student { grid-template-columns: minmax(0, 1fr) auto; }
+  .add-student .btn { grid-column: 1 / -1; }
   .history-row { grid-template-columns: 1fr auto auto; }
   .history-row .history-sub { display: none; }
   .whoami { display: none; }
@@ -865,6 +908,10 @@ input:focus, select:focus { outline: none; border-color: var(--indigo-2); box-sh
   .result-stats .stat-num { font-size: 28px; }
   .teacher-summary { gap: 16px; }
   .add-student { grid-template-columns: 1fr; }
+  /* 右へ 40px はみ出すと、375 幅で画面が横へ 34px 広がる（ようこそ画面の横スクロール）。 */
+  .welcome-hanamaru { right: -6px; }
+  /* 重ねた紙（.welcome-score の ::before）は回して右へ 10px ずらしてあり、画面の端を 1px 越える。 */
+  .welcome { overflow-x: clip; }
 }
 
 @media (prefers-reduced-motion: reduce) {

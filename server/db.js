@@ -336,7 +336,6 @@ function createStore(db) {
     studentById: db.prepare("SELECT * FROM students WHERE id = ?"),
     activeStudentById: db.prepare("SELECT * FROM students WHERE id = ? AND archived_at IS NULL"),
     activeStudentByJoinCode: db.prepare("SELECT * FROM students WHERE join_code = ? AND archived_at IS NULL"),
-    // デモログイン（development）が入る先。無効にした先生とアーカイブした生徒には入らない。
     countTeachers: db.prepare("SELECT COUNT(*) AS n FROM teachers"),
     insertTeacher: db.prepare(`
       INSERT INTO teachers (id, email, name, plan, created_at)
