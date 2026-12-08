@@ -32,6 +32,93 @@ export function readLinkHash(hash) {
   return { kind: m[1] === "j" ? "join" : "setup", value };
 }
 
+/**
+ * いまのアドレス（`location` の hash・pathname・search）から参加リンクか設定用リンクを取り出し、
+ * コードやトークンを消したアドレス（`cleanUrl`）を返す。`#j=` / `#setup=` で始まらなければ null。
+ * 値が空のリンク（`#j=` だけ）でも、アドレスからは消す（`link` が null になる）。
+ *
+ * app.js はこれを読み込みの最初（通信より前）と hashchange で呼び、返った `cleanUrl` で
+ * history.replaceState する（tests/app-guards.test.js がソースと動きの両方で確かめる）。
+ */
+export function takeLinkFromLocation(location) {
+  const hash = String(location?.hash || "");
+  if (!/^#(j|setup)=/.test(hash)) return null;
+  return {
+    link: readLinkHash(hash),
+    cleanUrl: `${location?.pathname || "/"}${location?.search || ""}`
+  };
+}
+
+/**
+ * API が 401 を返したときに、ようこそ画面へ戻すか。ログインしていて、ログインの経路（/auth/...）の
+ * 失敗でなく、呼び出し側が自分で後始末をする（keepOn401）のでもないときだけ戻す。
+ * /auth/ の 401 は「あいことばが違う」「パスワードが違う」で、ログイン中の人を追い出す理由にならない。
+ */
+export function shouldEndSession({ status, signedIn, path, keepOn401 } = {}) {
+  return status === 401 && Boolean(signedIn) && !String(path || "").startsWith("/auth/") && !keepOn401;
+}
+
+/**
+ * 送れなかった練習結果を置いておく持ち主（端末の置き場のキー）。ログインしている本人の ID で、
+ * ログインしていなければ null。**送る前に**取っておくこと: 送っている間にログインが切れたり
+ * 別の人に入れ替わったりすると、送った後の本人は結果の持ち主ではない。送り直しも、この ID の置き場だけを送る。
+ */
+export function unsentOwnerId(account) {
+  const id = account && typeof account.account_id === "string" ? account.account_id : "";
+  return id || null;
+}
+
+/**
+ * 練習結果を送れなかったときの判断。`keep` は端末の置き場へ入れるか（shouldKeepUnsent）、
+ * `toWelcome` はようこそ画面へ戻すか（ログインが切れた 401 だけ）。
+ */
+export function sendFailurePlan(err) {
+  return {
+    keep: shouldKeepUnsent(err),
+    toWelcome: err instanceof ApiError && err.status === 401
+  };
+}
+
+/** 練習の終わりにログインが切れていたときの、ようこそ画面の言葉。置き場へ入れられたかで変える。 */
+export function unsentNotice(kept) {
+  return kept
+    ? "もういちど あいことばで はいってね。さっきの れんしゅうは この たんまつに のこっています。"
+    : "もういちど あいことばで はいってね。";
+}
+
+/**
+ * マイクを使えなかったときの言葉。ブラウザや検出器の例外の文（英語のことがある）はそのまま出さず、
+ * 決まった文の中から選ぶ。どれにも当たらなければ一般的な文にする。
+ */
+export function micErrorText(err) {
+  const name = String(err?.name || "");
+  const text = String(err?.message || "");
+  if (/HTTP|対応していません/.test(text)) {
+    return "このブラウザでは、マイクを使えません。画面の鍵盤で答えてください。";
+  }
+  if (name === "NotAllowedError" || name === "SecurityError" || /許可/.test(text)) {
+    return "マイクを使うことが許可されていません。ブラウザの設定でこのページのマイクを許可してから、もう一度おしてください。";
+  }
+  if (name === "NotFoundError" || /見つかりません/.test(text)) {
+    return "マイクが見つかりませんでした。マイクのある端末で開くか、画面の鍵盤で答えてください。";
+  }
+  if (name === "NotReadableError" || /他のアプリ/.test(text)) {
+    return "マイクを開けませんでした。ほかのアプリがマイクを使っていないか、たしかめてください。";
+  }
+  return "マイクを使えませんでした。もう一度おすか、画面の鍵盤で答えてください。";
+}
+
+/**
+ * マイクの聴き取り方の知らせ。二段階の聴き取り（full）を始められなかった端末では、そのことを
+ * 画面に出す（AGENTS.md 2 章: 黙って劣化させない）。検出器の文（理由の英語を含む）は出さない。
+ */
+export function micModeNotice(capability) {
+  if (capability && capability.mode === "legacy_pitch_only") {
+    return "この端末では、かんたんな聴き取り方で動いています。聴き取りにくいときは、画面の鍵盤でも答えられます。";
+  }
+  return "";
+}
+
 /** 生徒へ渡す参加リンク。コードは `#` の後ろに置く（サーバーのログにも Referer にも残らない）。 */
 export function joinLink(origin, code) {
   return `${String(origin).replace(/\/+$/, "")}/#j=${encodeURIComponent(code)}`;

@@ -76,6 +76,9 @@ const MUST_NOT_SERVE = [
   "/server/rate-limit.js",
   "/server/settings.js",
   "/server/plans.js",
+  "/server/notebook.js",
+  // ui/ の ES モジュールを Node が読むための印（WP-4a）。画面は使わない。
+  "/ui/package.json",
   "/scripts/verify_server.js",
   "/scripts/admin.js",
   "/data/",
@@ -130,7 +133,12 @@ const CLOSED_DEMO_LOGIN = [
 // newStudents は生徒の上限を超える数を同時に送る。デモの先生を beta（30 人まで）にしてから送るので、
 // 受け付けるのは 30 −（デモの生徒 1 + students）人だけで、残りは 403 STUDENT_LIMIT_REACHED になる。
 // WP-2 のころは上限が無く、同時 380 件がすべて 201 だった。
-const BURST = { students: 5, results: 300, newStudents: 40, assignments: 40, planLimit: 30 };
+// 合計（results + newStudents + assignments + notebookResults）は 380 に保つ。Windows の手元では、同時の接続が多いと
+// OS の受け付け待ちの列があふれて ECONNREFUSED になる。WP-4a で手帳の 60 件を足して 440 にしたら 9 回中 9 回止まり、
+// results を 300 → 240 にして 380 に戻すと 3 回中 3 回通った（2026-12-08）。
+// notebookResults は手帳を更新する結果（計画書 D5、WP-4a）。notebookIds 種類の client_result_id を 3 回ずつ
+// 同時に送り、1 種類につき 1 件だけ保存され（201）、残りは同じ結果の再送（200）になることを確かめる。
+const BURST = { students: 5, results: 240, newStudents: 40, assignments: 40, planLimit: 30, notebookResults: 60, notebookIds: 20 };
 
 const failures = [];
 let checks = 0;
@@ -486,9 +494,53 @@ async function verifyConcurrentWrites(workDir) {
     for (let i = 0; i < BURST.assignments; i += 1) {
       jobs.push(post("/assignments", { student_id: studentIds[i % studentIds.length], title: `verify-${i}` }));
     }
+    const notebookStudent = studentIds[0];
+    const today = new Date().toISOString().slice(0, 10);
+    const notebookJobs = [];
+    for (let i = 0; i < BURST.notebookResults; i += 1) {
+      notebookJobs.push(post("/training-results", {
+        student_id: notebookStudent,
+        client_result_id: `verify-notebook-${i % BURST.notebookIds}`,
+        kind: "step",
+        step_id: "doremi",
+        total_questions: 12,
+        correct_count: 12,
+        accuracy: 1,
+        local_day: today,
+        note_stats: { C4: { n: 1, ok: 1, ms: 900 } }
+      }));
+    }
+    const [responses, notebookResponses] = await Promise.all([Promise.all(jobs), Promise.all(notebookJobs)]);
+    const notebookStatuses = {};
+    const savedIds = new Map();
+    for (const response of notebookResponses) {
+      notebookStatuses[response.status] = (notebookStatuses[response.status] || 0) + 1;
+      const payload = await response.json().catch(() => null);
+      const clientId = payload?.result?.client_result_id;
+      if (clientId) savedIds.set(clientId, new Set([...(savedIds.get(clientId) || []), payload.result.training_result_id]));
+    }
+    check(
+      notebookStatuses[201] === BURST.notebookIds && notebookStatuses[200] === BURST.notebookResults - BURST.notebookIds,
+      `手帳を更新する結果 ${BURST.notebookResults} 件（${BURST.notebookIds} 種類の ID を 3 回ずつ同時に）のうち、保存は ${BURST.notebookIds} 件だけで残りは再送の 200`,
+      JSON.stringify(notebookStatuses)
+    );
+    check(
+      savedIds.size === BURST.notebookIds && [...savedIds.values()].every((ids) => ids.size === 1),
+      "同じ client_result_id の再送には、どれも同じ保存済みの結果を返す"
+    );
+    const readNotebook = async () => {
+      const response = await fetch(`${base}/api/v1/students/${notebookStudent}/notebook`, { headers: session.headers });
+      return response.status === 200 ? (await response.json()).notebook : null;
+    };
+    const notebookAfterBurst = await readNotebook();
+    check(
+      notebookAfterBurst?.steps?.doremi?.stamps === BURST.notebookIds && notebookAfterBurst?.note_stats?.C4?.n === BURST.notebookIds,
+      `手帳のスタンプと音の記録は ${BURST.notebookIds} 回ぶん（二重にも数えず、取りこぼしもしない）`,
+      JSON.stringify(notebookAfterBurst?.steps?.doremi)
+    );
     const statuses = {};
     const refusals = {};
-    for (const response of await Promise.all(jobs)) {
+    for (const response of responses) {
       statuses[response.status] = (statuses[response.status] || 0) + 1;
       if (response.status !== 201) {
         const code = (await response.json().catch(() => null))?.error?.code || "?";
@@ -511,7 +563,7 @@ async function verifyConcurrentWrites(workDir) {
     const expected = {
       students: before + BURST.students + acceptedStudents,
       assignments: BURST.assignments,
-      results: BURST.results
+      results: BURST.results + BURST.notebookIds
     };
     check(expected.students === BURST.planLimit, `生徒は上限の ${BURST.planLimit} 人ちょうど`, `期待 ${expected.students}`);
     const count = async () => {
@@ -533,6 +585,11 @@ async function verifyConcurrentWrites(workDir) {
     check(me.status === 200, "強制終了して起動し直した後も同じクッキーで入れる", `実際は ${me.status}`);
     const afterRestart = await count();
     check(JSON.stringify(afterRestart) === JSON.stringify(expected), "強制終了して起動し直した後も同じ件数", `期待 ${JSON.stringify(expected)} / 実際 ${JSON.stringify(afterRestart)}`);
+    const notebookAfterRestart = await readNotebook();
+    check(
+      JSON.stringify(notebookAfterRestart) === JSON.stringify(notebookAfterBurst),
+      "強制終了して起動し直した後も手帳は同じ"
+    );
   } finally {
     await killServer(child);
   }

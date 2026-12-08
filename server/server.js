@@ -10,6 +10,7 @@ const { loadSettings, parseBoolean } = require("./settings");
 const auth = require("./auth");
 const { studentLimit } = require("./plans");
 const { createWindowLimiter, createBackoff } = require("./rate-limit");
+const notebooks = require("./notebook");
 
 const ROOT_DIR = path.resolve(__dirname, "..");
 const DATA_DIR = path.join(ROOT_DIR, "data");
@@ -124,6 +125,9 @@ let appConfig = {
 let store = null;
 // features.legacy_game_api が無効な環境では null のまま。旧ゲーム用の経路は登録されず 404 になる。
 let legacyGame = null;
+// 手帳の判定の基準（段階・曲・音名・シール、スタンプの基準）。start() で ui/ のモジュールから読む。
+// 読めなければサーバーは起動しない（server/notebook.js の loadRules）。
+let rules = null;
 
 // ---------------------------------------------------------------------------
 // 認証（計画書 D3）
@@ -349,42 +353,33 @@ function canAccessStudent(account, studentId) {
   return teacherOwnsStudent(account, studentId);
 }
 
-function computeProgress(results) {
-  const total = results.length;
-  if (total === 0) {
-    return {
-      sessions: 0,
-      average_accuracy: 0,
-      average_reaction_ms: 0,
-      streak_days: 0,
-      weak_notes: []
-    };
-  }
-  const accuracy = results.reduce((sum, item) => sum + Number(item.accuracy || 0), 0) / total;
-  const reaction = results.reduce((sum, item) => sum + Number(item.average_reaction_ms || 0), 0) / total;
-  const misses = new Map();
-  for (const result of results) {
-    for (const note of result.missed_notes || []) {
-      misses.set(note, (misses.get(note) || 0) + 1);
-    }
-  }
-  const days = [...new Set(results.map((item) => String(item.created_at).slice(0, 10)))].sort().reverse();
-  let streak = 0;
-  let cursor = new Date();
-  cursor.setUTCHours(0, 0, 0, 0);
-  for (const day of days) {
-    const expected = cursor.toISOString().slice(0, 10);
-    if (day !== expected) break;
-    streak += 1;
-    cursor.setUTCDate(cursor.getUTCDate() - 1);
-  }
-  return {
-    sessions: total,
-    average_accuracy: Number(accuracy.toFixed(3)),
-    average_reaction_ms: Math.round(reaction),
-    streak_days: streak,
-    weak_notes: [...misses.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([note, count]) => ({ note, count }))
-  };
+// 進み具合（GET /api/v1/progress）の集計は server/notebook.js の computeProgress。連続日数は
+// 端末の日付（local_day）で数える（計画書 D5、WP-4a）。
+
+// 手帳の読み出し（GET /api/v1/notebook と GET /api/v1/students/{id}/notebook）。まだ練習が無ければ空の手帳。
+// 誰の手帳を返してよいかは呼ぶ側が確かめる。
+function sendNotebook(res, studentId) {
+  const saved = store.notebookFor(studentId);
+  const notebook = notebooks.normalizeNotebook(saved && saved.data);
+  sendJson(res, 200, {
+    student_id: studentId,
+    notebook,
+    summary: notebooks.summarize(rules, notebook),
+    updated_at: saved ? saved.updated_at : null
+  });
+}
+
+// D5 の結果への答え。新しく保存したら 201、同じ client_result_id の再送なら 200 で、保存済みの結果・
+// そのときの outcome・いまの手帳を返す。
+function sendNotebookResult(res, saved) {
+  const notebook = notebooks.normalizeNotebook(saved.notebook);
+  sendJson(res, saved.duplicate ? 200 : 201, {
+    result: saved.result,
+    notebook,
+    summary: notebooks.summarize(rules, notebook),
+    outcome: saved.outcome,
+    duplicate: saved.duplicate
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -816,12 +811,36 @@ async function handleApi(req, res, url) {
     if (!account) return;
     const body = await readObjectBody(req);
     const studentId = account.role === "student" ? account.account_id : String(body.student_id || "");
-    if (!studentId || typeof body.accuracy !== "number" || !Number.isFinite(body.accuracy) || body.accuracy < 0 || body.accuracy > 1) {
+    if (!studentId) {
       sendError(res, 400, "INVALID_REQUEST", "student_id and accuracy are required");
       return;
     }
     if (!canAccessStudent(account, studentId)) {
       sendError(res, 403, "FORBIDDEN", "student is not accessible");
+      return;
+    }
+    // 再送（計画書 D5）。その生徒が既に送った client_result_id なら、本文の検査と宿題の持ち主の確認より
+    // 前に、保存済みの結果を 200 で返す。置き場の結果は遅れて届くので、その間に段階・曲・音名の一覧が
+    // 変わっていても、保存済みの結果の再送が 400 にならないようにする。
+    if (notebooks.isClientResultId(body.client_result_id)) {
+      const saved = store.findSavedResult(studentId, body.client_result_id);
+      if (saved) {
+        sendNotebookResult(res, saved);
+        return;
+      }
+    }
+    if (typeof body.accuracy !== "number" || !Number.isFinite(body.accuracy) || body.accuracy < 0 || body.accuracy > 1) {
+      sendError(res, 400, "INVALID_REQUEST", "student_id and accuracy are required");
+      return;
+    }
+    let isNotebookResult;
+    try {
+      isNotebookResult = notebooks.isNotebookResult(body);
+      // D5 の結果の assignment_id は文字列だけ。0 や false が次の持ち主の確認をすり抜けないように、先に断る。
+      if (isNotebookResult) notebooks.checkAssignmentIdType(body);
+    } catch (err) {
+      if (!(err instanceof notebooks.ResultError)) throw err;
+      sendError(res, 400, "INVALID_REQUEST", err.message, { field: err.field });
       return;
     }
     if (body.assignment_id) {
@@ -831,8 +850,32 @@ async function handleApi(req, res, url) {
         return;
       }
     }
+    const trainingResultId = `trn_${randomUUID().replace(/-/g, "").slice(0, 10)}`;
+    const createdAt = new Date().toISOString();
+
+    // 手帳を更新する結果（計画書 D5。client_result_id がある）。値を検査し、結果の保存と手帳の更新を
+    // 1 つのトランザクションで行い、更新後の手帳を返す。同じ client_result_id の再送は 200 で、
+    // 保存済みの結果・そのときの outcome・いまの手帳をそのまま返す。
+    let notebookResult;
+    try {
+      notebookResult = isNotebookResult
+        ? notebooks.validateResult(rules, body, new Date(createdAt), store.findStudent(studentId).created_at)
+        : null;
+    } catch (err) {
+      if (!(err instanceof notebooks.ResultError)) throw err;
+      sendError(res, 400, "INVALID_REQUEST", err.message, { field: err.field });
+      return;
+    }
+    if (notebookResult) {
+      const result = { training_result_id: trainingResultId, student_id: studentId, created_at: createdAt, ...notebookResult };
+      const saved = store.recordTrainingResult(result, (current) => notebooks.applyResult(rules, current, result));
+      sendNotebookResult(res, saved);
+      return;
+    }
+
+    // いまの画面が送る形（D5 の項目が無い）。今までどおり保存し、手帳は触らない。
     const result = {
-      training_result_id: `trn_${randomUUID().replace(/-/g, "").slice(0, 10)}`,
+      training_result_id: trainingResultId,
       student_id: studentId,
       assignment_id: String(body.assignment_id || ""),
       mode: String(body.mode || "random_notes"),
@@ -842,10 +885,32 @@ async function handleApi(req, res, url) {
       average_reaction_ms: Number(body.average_reaction_ms || 0),
       weak_notes: Array.isArray(body.weak_notes) ? body.weak_notes : [],
       missed_notes: Array.isArray(body.missed_notes) ? body.missed_notes : [],
-      created_at: new Date().toISOString()
+      created_at: createdAt
     };
-    store.insertTrainingResult(result);
-    sendJson(res, 201, { result });
+    const saved = store.recordTrainingResult(result);
+    sendJson(res, 201, { result: saved.result });
+    return;
+  }
+
+  if (method === "GET" && route === "/api/v1/notebook") {
+    const account = requireAccount(req, res);
+    if (!account) return;
+    if (account.role !== "student") {
+      sendError(res, 403, "FORBIDDEN", "only students have a notebook; teachers read /api/v1/students/{id}/notebook");
+      return;
+    }
+    sendNotebook(res, account.account_id);
+    return;
+  }
+
+  if (method === "GET" && parts.length === 5 && route.startsWith("/api/v1/students/") && parts[4] === "notebook") {
+    const account = requireTeacher(req, res);
+    if (!account) return;
+    if (!teacherOwnsStudent(account, parts[3])) {
+      sendError(res, 403, "FORBIDDEN", "student does not belong to this teacher");
+      return;
+    }
+    sendNotebook(res, parts[3]);
     return;
   }
 
@@ -862,7 +927,7 @@ async function handleApi(req, res, url) {
       return;
     }
     const results = store.listTrainingResultsForStudentInOrder(studentId);
-    sendJson(res, 200, { student_id: studentId, progress: computeProgress(results) });
+    sendJson(res, 200, { student_id: studentId, progress: notebooks.computeProgress(results, new Date()) });
     return;
   }
 
@@ -1059,6 +1124,8 @@ async function start() {
     throw new Error(`ONKAN_PUBLIC_ORIGIN must be set when ONKAN_ENV is ${ONKAN_ENV} (for example https://onkan.example.com)`);
   }
   await loadConfig();
+  // スタンプの基準などを画面のモジュールから読む。読めなければ、ここで起動をやめる（黙って判定を飛ばさない）。
+  rules = await notebooks.loadRules();
   store = openDatabase(DB_FILE);
   if (IS_DEVELOPMENT) {
     store.seedDemoIfEmpty();

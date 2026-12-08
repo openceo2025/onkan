@@ -15,7 +15,8 @@ import { createKeyboard, keyForCode, playNote, preloadSamples, audioContext } fr
 import { loadProgress, saveProgress, recordAnswer, todayKey, streakDays, keepUnsentResult } from "./ui/store.js";
 import { SONGS, songById, songPages, parseScore, durationOf } from "./ui/songs.js";
 import {
-  ApiError, readLinkHash, joinLink, formatJoinCode, errorText, limitMessage, shouldKeepUnsent
+  ApiError, takeLinkFromLocation, shouldEndSession, unsentOwnerId, sendFailurePlan, unsentNotice,
+  micErrorText, micModeNotice, joinLink, formatJoinCode, errorText, limitMessage
 } from "./ui/session.js";
 
 // 以前の版がログインの代わりに置いていた写し。いまは認証にも画面の分岐にも使わず、見つけたら消す。
@@ -73,6 +74,7 @@ function toast(message, tone = "") {
  * つながらなかったときは fetch の例外をそのまま投げる（errorText が「つながりませんでした」にする）。
  * ログイン中に 401 が返ったら（期限切れ、先生があいことばを作り直した、ほかの端末でログアウトした）、
  * ようこそ画面へ戻して理由を伝える。`keepOn401` を付けた呼び出しは、戻す前に自分で後始末をする。
+ * 戻すかどうかの判定は ui/session.js の shouldEndSession（tests/app-guards.test.js がこの関数ごと動かして確かめる）。
  */
 async function api(path, options = {}) {
   const headers = {};
@@ -91,7 +93,7 @@ async function api(path, options = {}) {
       details: payload?.error?.details || {},
       retryAfter: Number(res.headers.get("Retry-After")) || 0
     });
-    if (res.status === 401 && app.account && !path.startsWith("/auth/") && !options.keepOn401) sessionLost(err);
+    if (shouldEndSession({ status: res.status, signedIn: Boolean(app.account), path, keepOn401: options.keepOn401 })) sessionLost(err);
     throw err;
   }
   return payload;
@@ -261,13 +263,14 @@ async function logout() {
 //
 // コードとトークンは、読んだらすぐ（通信やエラーの起こりうる処理より前に）アドレスから消す。
 // replaceState なので履歴にも残らず、「戻る」でも出てこない。読んだ値はこの変数と、送る本文にだけ置く。
+// 下の linkAtLoad はモジュールの読み込み中（boot() より前）に走る。boot() の中へ動かすと、
+// /me の通信やエラー報告が、コードの残ったアドレスのまま走る（tests/app-guards.test.js）。
 
 function takeLinkFromAddress() {
-  const hash = window.location.hash;
-  if (!/^#(j|setup)=/.test(hash)) return null;
-  const link = readLinkHash(hash);
-  history.replaceState(history.state, "", window.location.pathname + window.location.search);
-  return link;
+  const taken = takeLinkFromLocation(window.location);
+  if (!taken) return null;
+  history.replaceState(history.state, "", taken.cleanUrl);
+  return taken.link;
 }
 
 const linkAtLoad = takeLinkFromAddress();
@@ -1016,6 +1019,9 @@ function quitPractice() {
 
 async function finishPractice() {
   const pr = app.practice;
+  // 送れなかったときの置き場の持ち主。送る前に取る（送っている間に切れたり入れ替わったりしても、
+  // この練習をした本人の置き場へ入れる）。
+  const ownerId = unsentOwnerId(app.account);
   stopMic();
   const total = pr.total;
   const accuracy = total ? pr.correct / total : 0;
@@ -1054,7 +1060,6 @@ async function finishPractice() {
   p.stickers.push({ id: prize.id, at: new Date().toISOString() });
   saveLocal();
 
-  const me = app.account;
   const body = {
     assignment_id: pr.config.assignmentId || "",
     mode: pr.song ? `song_reading:${pr.song.id}` : pr.measure ? "measure_reading" : "single_notes",
@@ -1070,13 +1075,12 @@ async function finishPractice() {
     await api("/training-results", { method: "POST", body, keepOn401: true });
   } catch (err) {
     saved = false;
-    // 送れなかった結果は捨てずに端末の置き場へ入れる（計画書 D5。送り直しは WP-4）。
-    const kept = shouldKeepUnsent(err) && keepUnsentResult(me.account_id, body);
-    if (err instanceof ApiError && err.status === 401) {
+    // 送れなかった結果は捨てずに端末の置き場へ入れる（計画書 D5。送り直しは WP-4b）。
+    const plan = sendFailurePlan(err);
+    const kept = plan.keep && ownerId !== null && keepUnsentResult(ownerId, body);
+    if (plan.toWelcome) {
       // 練習の途中でログインが切れた（先生があいことばを作り直した、など）。結果を置いてから戻す。
-      sessionLost(err, kept
-        ? "もういちど あいことばで はいってね。さっきの れんしゅうは この たんまつに のこっています。"
-        : "もういちど あいことばで はいってね。");
+      sessionLost(err, unsentNotice(kept));
       return;
     }
   }
@@ -1371,7 +1375,10 @@ async function startMic() {
     saveLocal();
     const cap = det.getCapability?.();
     const notice = det.getInputNotice?.();
-    state.textContent = notice || (cap && cap.mode !== "full" ? cap.message || "" : "");
+    // 検出器の知らせの文は理由の英語を含むので、画面には決まった言葉だけを出す。
+    // 理由は開発者がコンソールで見られるように残す。
+    if (cap && cap.mode !== "full") console.warn("[mic] capability", cap.mode, cap.reason);
+    state.textContent = notice || micModeNotice(cap);
     updateMicChip();
     // 閉じずに、その場で音の大きさを見せる。置き場所を決めるのに使う。
     $("mic-log").hidden = false;
@@ -1379,7 +1386,9 @@ async function startMic() {
     $("mic-lead").textContent = "スマホを置いたら、ピアノを一つ弾いてみてください。下の帯が赤まで届くときは、少し離します。";
     renderStrikeLog();
   } catch (e) {
-    state.textContent = `マイクを使えません: ${e.message}`;
+    // ブラウザや検出器の例外の文（英語のことがある）は画面に出さない。開発者向けにコンソールへ残す。
+    console.warn("[mic]", e);
+    state.textContent = micErrorText(e);
     stopMic();
   } finally {
     btn.disabled = false;

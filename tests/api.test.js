@@ -254,6 +254,8 @@ test("repository internals and local secrets are not served", async () => {
     "/server/rate-limit.js",
     "/server/settings.js",
     "/server/plans.js",
+    "/server/notebook.js",
+    "/ui/package.json",
     "/scripts/admin.js",
     "/data/runtime/state.test.json",
     "/data/runtime/state.development.local.json",

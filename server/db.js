@@ -177,6 +177,38 @@ const MIGRATIONS = [
       }
       db.exec("CREATE UNIQUE INDEX students_by_join_code ON students(join_code)");
     }
+  },
+  {
+    version: 3,
+    name: "notebooks",
+    // 手帳はサーバーが正本（計画書 D5、WP-4a）。練習結果に D5 の項目を足し、手帳の表を作る。
+    // いまの画面が送る結果（D5 の項目が無い）は、足した列がどれも NULL のまま今までどおり入る。
+    // client_result_id は同じ生徒の中で一意（別の生徒が同じ ID を送っても別の結果）。NULL どうしは
+    // 一意の索引でぶつからないが、索引を client_result_id のある行だけに張って意図をはっきりさせる。
+    // JSON の列（note_stats など）は検査済みの値を JSON.stringify したもの。outcome は、その結果で
+    // スタンプが押されたかなど（同じ client_result_id の再送に、そのまま返す）。
+    sql: `
+      ALTER TABLE training_results ADD COLUMN client_result_id TEXT;
+      ALTER TABLE training_results ADD COLUMN kind TEXT CHECK (kind IN ('step', 'assignment', 'song', 'weak'));
+      ALTER TABLE training_results ADD COLUMN step_id TEXT;
+      ALTER TABLE training_results ADD COLUMN song_id TEXT;
+      ALTER TABLE training_results ADD COLUMN local_day TEXT;
+      ALTER TABLE training_results ADD COLUMN note_stats TEXT;
+      ALTER TABLE training_results ADD COLUMN sticker_id TEXT;
+      ALTER TABLE training_results ADD COLUMN input_counts TEXT;
+      ALTER TABLE training_results ADD COLUMN mic_stats TEXT;
+      ALTER TABLE training_results ADD COLUMN screen TEXT;
+      ALTER TABLE training_results ADD COLUMN duration_ms INTEGER;
+      ALTER TABLE training_results ADD COLUMN outcome TEXT;
+      CREATE UNIQUE INDEX training_results_by_client_id
+        ON training_results(student_id, client_result_id) WHERE client_result_id IS NOT NULL;
+
+      CREATE TABLE notebooks (
+        student_id TEXT PRIMARY KEY REFERENCES students(id),
+        data TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+    `
   }
 ];
 
@@ -311,6 +343,16 @@ function assignmentRecord(row) {
   };
 }
 
+function parseJsonOrNull(text) {
+  return text === null || text === undefined ? null : JSON.parse(text);
+}
+
+function jsonOrNull(value) {
+  return value === null || value === undefined ? null : JSON.stringify(value);
+}
+
+// D5 の項目（client_result_id から duration_ms まで）は、いまの画面が送る形の結果ではどれも null。
+// outcome は返さない（POST の応答にだけ載せる）。
 function trainingResultRecord(row) {
   return {
     training_result_id: row.id,
@@ -323,6 +365,17 @@ function trainingResultRecord(row) {
     average_reaction_ms: row.average_reaction_ms,
     weak_notes: JSON.parse(row.weak_notes),
     missed_notes: JSON.parse(row.missed_notes),
+    client_result_id: row.client_result_id ?? null,
+    kind: row.kind ?? null,
+    step_id: row.step_id ?? null,
+    song_id: row.song_id ?? null,
+    local_day: row.local_day ?? null,
+    note_stats: parseJsonOrNull(row.note_stats),
+    sticker_id: row.sticker_id ?? null,
+    input_counts: parseJsonOrNull(row.input_counts),
+    mic_stats: parseJsonOrNull(row.mic_stats),
+    screen: parseJsonOrNull(row.screen),
+    duration_ms: row.duration_ms ?? null,
     created_at: row.created_at
   };
 }
@@ -414,11 +467,22 @@ function createStore(db) {
     insertTrainingResult: db.prepare(`
       INSERT INTO training_results (
         id, student_id, assignment_id, mode, total_questions, correct_count,
-        accuracy, average_reaction_ms, weak_notes, missed_notes, created_at
+        accuracy, average_reaction_ms, weak_notes, missed_notes, created_at,
+        client_result_id, kind, step_id, song_id, local_day, note_stats, sticker_id,
+        input_counts, mic_stats, screen, duration_ms, outcome
       ) VALUES (
         :id, :student_id, :assignment_id, :mode, :total_questions, :correct_count,
-        :accuracy, :average_reaction_ms, :weak_notes, :missed_notes, :created_at
+        :accuracy, :average_reaction_ms, :weak_notes, :missed_notes, :created_at,
+        :client_result_id, :kind, :step_id, :song_id, :local_day, :note_stats, :sticker_id,
+        :input_counts, :mic_stats, :screen, :duration_ms, :outcome
       )
+    `),
+    resultById: db.prepare("SELECT * FROM training_results WHERE id = ?"),
+    resultByClientId: db.prepare("SELECT * FROM training_results WHERE student_id = ? AND client_result_id = ?"),
+    notebookByStudent: db.prepare("SELECT data, updated_at FROM notebooks WHERE student_id = ?"),
+    saveNotebook: db.prepare(`
+      INSERT INTO notebooks (student_id, data, updated_at) VALUES (:student_id, :data, :updated_at)
+      ON CONFLICT(student_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at
     `),
     insertClientError: db.prepare("INSERT INTO client_errors (created_at, payload) VALUES (?, ?)"),
     insertBillingWebhookEvent: db.prepare("INSERT INTO billing_webhook_events (received_at, body) VALUES (?, ?)")
@@ -712,7 +776,7 @@ function createStore(db) {
       return sql.resultsForStudentInOrder.all(studentId).map(trainingResultRecord);
     },
 
-    insertTrainingResult(result) {
+    insertTrainingResult(result, outcome = null) {
       sql.insertTrainingResult.run({
         id: result.training_result_id,
         student_id: result.student_id,
@@ -724,8 +788,82 @@ function createStore(db) {
         average_reaction_ms: finiteOrNull(result.average_reaction_ms),
         weak_notes: JSON.stringify(result.weak_notes),
         missed_notes: JSON.stringify(result.missed_notes),
-        created_at: result.created_at
+        created_at: result.created_at,
+        client_result_id: result.client_result_id ?? null,
+        kind: result.kind ?? null,
+        step_id: result.step_id ?? null,
+        song_id: result.song_id ?? null,
+        local_day: result.local_day ?? null,
+        note_stats: jsonOrNull(result.note_stats),
+        sticker_id: result.sticker_id ?? null,
+        input_counts: jsonOrNull(result.input_counts),
+        mic_stats: jsonOrNull(result.mic_stats),
+        screen: jsonOrNull(result.screen),
+        duration_ms: finiteOrNull(result.duration_ms),
+        outcome: jsonOrNull(outcome)
       });
+    },
+
+    /**
+     * 練習結果を 1 件保存する（計画書 D5）。`update` があれば、同じトランザクションの中で
+     * その生徒の手帳を読み、`update(いまの手帳 | null)` が返す `{ notebook, outcome }` で書き換える。
+     * `update` は同期関数でなければならない。
+     *
+     * client_result_id が同じ生徒の結果に既にあれば、何も書かずに、保存済みの結果・そのときの
+     * outcome・いまの手帳を `duplicate: true` で返す（二重に数えない）。確かめるのは BEGIN IMMEDIATE
+     * の中なので、同じ結果が同時に届いても（別のプロセスからでも）保存されるのは 1 件だけ。
+     * 調べるのは同じ生徒の中だけで、別の生徒の結果や手帳を返すことはない。
+     *
+     * 返す result は保存した行を読み直したもの（GET /api/v1/training-results と同じ形）。
+     */
+    /**
+     * その生徒が既に送った client_result_id の結果（再送への答え）。無ければ null。server.js は本文を検査する
+     * より前にこれで答える（ID の一覧が変わった後の再送も 200 で返すため）。recordTrainingResult も、
+     * トランザクションの中でもう一度これと同じことを確かめる。
+     */
+    findSavedResult(studentId, clientResultId) {
+      const existing = sql.resultByClientId.get(String(studentId), String(clientResultId));
+      if (!existing) return null;
+      const saved = sql.notebookByStudent.get(existing.student_id);
+      return {
+        duplicate: true,
+        result: trainingResultRecord(existing),
+        outcome: parseJsonOrNull(existing.outcome),
+        notebook: saved ? JSON.parse(saved.data) : null
+      };
+    },
+
+    recordTrainingResult(result, update = null) {
+      return atomically(() => {
+        if (result.client_result_id) {
+          const duplicate = store.findSavedResult(result.student_id, result.client_result_id);
+          if (duplicate) return duplicate;
+        }
+        let notebook = null;
+        let outcome = null;
+        if (update) {
+          const saved = sql.notebookByStudent.get(result.student_id);
+          const next = update(saved ? JSON.parse(saved.data) : null);
+          if (!next || typeof next.then === "function") {
+            throw new Error("notebook update must return { notebook, outcome } synchronously");
+          }
+          ({ notebook, outcome } = next);
+          sql.saveNotebook.run({ student_id: result.student_id, data: JSON.stringify(notebook), updated_at: result.created_at });
+        }
+        store.insertTrainingResult(result, outcome);
+        return {
+          duplicate: false,
+          result: trainingResultRecord(sql.resultById.get(result.training_result_id)),
+          outcome,
+          notebook
+        };
+      });
+    },
+
+    /** 生徒の手帳（notebooks.data）と最後に書き換えた時刻。まだ無ければ null。 */
+    notebookFor(studentId) {
+      const saved = sql.notebookByStudent.get(studentId);
+      return saved ? { data: JSON.parse(saved.data), updated_at: saved.updated_at } : null;
     },
 
     insertClientError(createdAt, payload) {
