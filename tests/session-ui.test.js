@@ -52,6 +52,7 @@ test("errorText never shows the server's English message and follows the wording
     [429, "TOO_MANY_REQUESTS", { retry_after_seconds: 30 }, 30],
     [429, "TOO_MANY_REQUESTS", { retry_after_seconds: 900 }, 900],
     [401, "UNAUTHORIZED", {}, 0],
+    [409, "ACCOUNT_MISMATCH", {}, 0],
     [403, "FORBIDDEN_ORIGIN", {}, 0],
     [415, "UNSUPPORTED_MEDIA_TYPE", {}, 0],
     [500, "INTERNAL_ERROR", {}, 0],
@@ -89,6 +90,84 @@ test("shouldKeepUnsent keeps results that can be sent again later", async () => 
   assert.equal(shouldKeepUnsent(new ApiError({ status: 429, code: "TOO_MANY_REQUESTS" })), true);
   assert.equal(shouldKeepUnsent(new ApiError({ status: 400, code: "INVALID_REQUEST" })), false);
   assert.equal(shouldKeepUnsent(new ApiError({ status: 403, code: "FORBIDDEN" })), false);
+  // 練習した生徒といま入っている生徒が違う（送っている間に入れ替わった）。捨てると練習した生徒の結果が消える（WP-4b の F2）。
+  assert.equal(shouldKeepUnsent(new ApiError({ status: 409, code: "ACCOUNT_MISMATCH" })), true);
+});
+
+test("switchCheck: a 409 is a switch on any tab; a teacher's plain 403 is asked about; nothing else (F4)", async () => {
+  const { ApiError, switchCheck } = await loadSession();
+  const teacher = { account_id: "teacher_demo", role: "teacher" };
+  const student = { account_id: "stu_a", role: "student" };
+  const mismatch = new ApiError({ status: 409, code: "ACCOUNT_MISMATCH" });
+  assert.equal(switchCheck(mismatch, student), "switched");
+  assert.equal(switchCheck(mismatch, teacher), "switched");
+  assert.equal(switchCheck(new ApiError({ status: 403, code: "FORBIDDEN" }), teacher), "ask");
+  assert.equal(switchCheck(new ApiError({ status: 403, code: "FORBIDDEN" }), student), "no", "a student's tab has its own guards (F3)");
+  assert.equal(switchCheck(new ApiError({ status: 403, code: "STUDENT_LIMIT_REACHED" }), teacher), "no");
+  assert.equal(switchCheck(new ApiError({ status: 403, code: "FORBIDDEN_ORIGIN" }), teacher), "no");
+  for (const status of [400, 401, 404, 429, 500]) assert.equal(switchCheck(new ApiError({ status, code: "X" }), teacher), "no", String(status));
+  assert.equal(switchCheck(new TypeError("Failed to fetch"), teacher), "no");
+  assert.equal(switchCheck(mismatch, null), "no", "not signed in");
+});
+
+test("the switch notice speaks to whoever was watching: hiragana for a student, plain words for a teacher (F4)", async () => {
+  const { accountSwitchedNotice } = await loadSession();
+  const forStudent = [accountSwitchedNotice(true), accountSwitchedNotice(false), accountSwitchedNotice(true, { viewer: "student", now: "teacher" })];
+  for (const text of forStudent) {
+    assert.doesNotMatch(text, TECHNICAL);
+    assert.doesNotMatch(text, /先生のノート|ログイン/, "a child's words");
+  }
+  const forTeacher = [
+    accountSwitchedNotice(true, { viewer: "teacher", now: "student" }),
+    accountSwitchedNotice(true, { viewer: "teacher", now: "teacher" }),
+    accountSwitchedNotice(false, { viewer: "teacher" })
+  ];
+  for (const text of forTeacher) {
+    assert.doesNotMatch(text, TECHNICAL);
+    assert.doesNotMatch(text, /はいった|あいことば/, "not the child's words");
+    assert.match(text, /ログイン/);
+  }
+  assert.equal(new Set(forTeacher).size, 3);
+  assert.match(forTeacher[0], /別のタブで生徒として入った/);
+  assert.match(forTeacher[0], /先生のノートに戻るには、ログインし直してください/);
+});
+
+test("the tab names who it is on every call except signing in, /me, /health and error reports (F5)", async () => {
+  const { tabAccountHeaders, TAB_ACCOUNT_HEADER } = await loadSession();
+  const teacher = { account_id: "tch_a", role: "teacher" };
+  assert.equal(TAB_ACCOUNT_HEADER, "X-Onkan-Account");
+  for (const route of ["/students", "/assignments", "/progress?student_id=stu_b", "/students/stu_b/join-code", "/notebook", "/training-results", "/students/stu_b/notebook"]) {
+    assert.deepEqual(tabAccountHeaders(route, teacher), { "X-Onkan-Account": "tch_a" }, route);
+  }
+  for (const route of ["/auth/login", "/auth/join", "/auth/setup", "/auth/logout", "/auth/demo-login", "/me", "/me?x=1", "/health", "/client-errors"]) {
+    assert.deepEqual(tabAccountHeaders(route, teacher), {}, route);
+  }
+  assert.deepEqual(tabAccountHeaders("/students", null), {}, "nobody signed in");
+  assert.deepEqual(tabAccountHeaders("/students", {}), {}, "an account without an id");
+});
+
+test("the notebook that waited out another tab's turn says to try later, not to check the internet (O6)", async () => {
+  const { NOTEBOOK_BUSY_TEXT } = await loadSession();
+  assert.doesNotMatch(NOTEBOOK_BUSY_TEXT, TECHNICAL);
+  assert.doesNotMatch(NOTEBOOK_BUSY_TEXT, /インターネット|つながり/);
+  assert.match(NOTEBOOK_BUSY_TEXT, /もういちど/);
+});
+
+test("a 409 (the student who practised is not the one signed in now) is kept and marks the tab as switched", async () => {
+  const { ApiError, sendFailurePlan, isAccountMismatch, accountSwitchedNotice } = await loadSession();
+  const mismatch = new ApiError({ status: 409, code: "ACCOUNT_MISMATCH" });
+  assert.equal(isAccountMismatch(mismatch), true);
+  assert.deepEqual(sendFailurePlan(mismatch), { keep: true, toWelcome: false, switched: true });
+  for (const other of [new ApiError({ status: 401, code: "UNAUTHORIZED" }), new ApiError({ status: 400, code: "INVALID_REQUEST" }), new TypeError("Failed to fetch")]) {
+    assert.equal(isAccountMismatch(other), false);
+    assert.equal(sendFailurePlan(other).switched, false);
+  }
+  for (const signedIn of [true, false]) assert.doesNotMatch(accountSwitchedNotice(signedIn), TECHNICAL);
+  assert.notEqual(accountSwitchedNotice(true), accountSwitchedNotice(false));
+  // C9: 409 の言葉は、一般の「うまく いきませんでした」に落とさない。
+  const { errorText } = await loadSession();
+  assert.equal(errorText(mismatch, { who: "student" }), "ほかの 人が はいっています。もういちど あいことばで はいってね。");
+  assert.equal(errorText(mismatch, { who: "teacher" }), "別の方がログインしています。もう一度ログインしてください。");
 });
 
 test("keepUnsentResult stores results per account and keeps the newest 50", async () => {

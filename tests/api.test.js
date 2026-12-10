@@ -217,6 +217,7 @@ test("only intended frontend static assets are served", async () => {
     "/detector.js",
     "/monitoring.js",
     "/ui/session.js",
+    "/ui/sync.js",
     "/ui/store.js",
     "/audio/onset-worklet.js",
     "/audio/pitch-worker.js",

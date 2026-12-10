@@ -263,6 +263,15 @@ function isNotebookResult(body) {
   return false;
 }
 
+/**
+ * 手帳に関わる項目（client_result_id か D5 の項目のどれか）を持つ本文か。値の検査はしない。
+ * server.js は、これを持つ本文を生徒本人からだけ受ける（先生は 403。WP-4b）。先生が送った D5 の結果は
+ * 生徒の練習と見分けられず、βの数字（6 章）へ生徒の練習として入ってしまうため。
+ */
+function hasNotebookFields(body) {
+  return present(body.client_result_id) || NOTEBOOK_FIELDS.some((key) => present(body[key]));
+}
+
 /** 再送の判定に使ってよい client_result_id の形か。 */
 function isClientResultId(value) {
   return typeof value === "string" && CLIENT_RESULT_ID.test(value);
@@ -528,6 +537,7 @@ module.exports = {
   isLocalDayShape,
   isAcceptableLocalDay,
   isClientResultId,
+  hasNotebookFields,
   checkAssignmentIdType,
   isNotebookResult,
   validateResult,

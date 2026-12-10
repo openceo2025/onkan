@@ -394,16 +394,26 @@ test("a student who joined with a code sees and writes only their own records", 
   const assignments = await student.get("/api/v1/assignments");
   assert.deepEqual(assignments.body.assignments.map((item) => item.assignment_id), [a1.body.assignment.assignment_id]);
 
-  // 本文や URL に他人の ID を入れても、自分のものとして扱われる。
-  const posted = await student.post("/api/v1/training-results", { student_id: s2.student_id, accuracy: 0.75, total_questions: 4, correct_count: 3 });
+  // 練習結果の本文に他人の ID を書くと、練習した生徒とセッションの生徒が違うので 409 で断る（保存しない。
+  // WP-4b の F2）。自分の ID なら、書いても書かなくても自分の結果。URL の student_id は読まない。
+  const mismatch = await student.post("/api/v1/training-results", { student_id: s2.student_id, accuracy: 0.75, total_questions: 4, correct_count: 3 });
+  assert.equal(mismatch.status, 409);
+  assert.equal(mismatch.body.error.code, "ACCOUNT_MISMATCH");
+  assert.equal(mismatch.body.result, undefined);
+  const posted = await student.post("/api/v1/training-results", { student_id: s1.student_id, accuracy: 0.75, total_questions: 4, correct_count: 3 });
   assert.equal(posted.status, 201);
   assert.equal(posted.body.result.student_id, s1.student_id);
   const othersAssignment = await student.post("/api/v1/training-results", { assignment_id: a2.body.assignment.assignment_id, accuracy: 1 });
   assert.equal(othersAssignment.status, 403);
+  // 別の生徒を指定した読み出しは、本人の分を返さずに 409（WP-4b の F4。以前は指定を読まずに本人の分を返した）。
   const results = await student.get(`/api/v1/training-results?student_id=${s2.student_id}`);
-  assert.deepEqual(results.body.results.map((item) => item.student_id), [s1.student_id]);
+  assert.equal(results.status, 409);
+  assert.equal(results.body.results, undefined);
   const progress = await student.get(`/api/v1/progress?student_id=${s3.student_id}`);
-  assert.equal(progress.body.student_id, s1.student_id);
+  assert.equal(progress.status, 409);
+  assert.equal(progress.body.student_id, undefined);
+  assert.deepEqual((await student.get("/api/v1/training-results")).body.results.map((item) => item.student_id), [s1.student_id]);
+  assert.equal((await student.get("/api/v1/progress")).body.student_id, s1.student_id);
   assert.equal((await teacherA.get(`/api/v1/training-results?student_id=${s2.student_id}`)).body.results.length, 0);
 
   // 先生の操作は生徒にはできない。
@@ -455,6 +465,64 @@ test("X-Account-Id is ignored", async () => {
   const me = await studentSession.get("/api/v1/me", { headers: { "X-Account-Id": account.account_id } });
   assert.equal(me.body.account.account_id, student.student_id, "the cookie decides who you are");
   assert.equal((await studentSession.get("/api/v1/students", { headers: { "X-Account-Id": account.account_id } })).status, 403);
+});
+
+test("a tab that names someone other than the cookie's account is turned down with 409 before anything changes (F5)", async () => {
+  // 同じブラウザで先生 A のタブを開いたまま、別のタブで先生 B が入った: A のタブのクッキーは B のものになり、
+  // A のタブは自分を A だと書いて送る。以前は B のクラスの一覧・追加・宿題・名簿から外す・あいことばの作り直しが通った。
+  const HEADER = "X-Onkan-Account";
+  const { session: teacherA, account: a } = await signedInTeacher(main, { plan: "beta" });
+  const { session: teacherB, account: b } = await signedInTeacher(main, { plan: "beta" });
+  const bStudent = await addStudent(teacherB, "先生Bの生徒");
+  const studentSession = await joinedStudent(main, bStudent.join_code);
+  const asA = { headers: { [HEADER]: a.account_id } };
+  const classOfB = async () => ({
+    students: (await teacherB.get("/api/v1/students")).body.students,
+    assignments: (await teacherB.get("/api/v1/assignments")).body.assignments
+  });
+  const before = await classOfB();
+  const id = encodeURIComponent(bStudent.student_id);
+  const tries = [
+    ["get", "/api/v1/students"],
+    ["get", "/api/v1/assignments"],
+    ["get", `/api/v1/progress?student_id=${id}`],
+    ["get", `/api/v1/training-results?student_id=${id}`],
+    ["get", `/api/v1/students/${id}/notebook`],
+    ["post", "/api/v1/students", { name: "Aのタブから足した生徒" }],
+    ["post", "/api/v1/assignments", { student_id: bStudent.student_id, title: "Aのタブの宿題", mode: "single" }],
+    ["patch", `/api/v1/students/${id}`, { archived: true }],
+    ["post", `/api/v1/students/${id}/join-code`, {}]
+  ];
+  for (const [method, route, body] of tries) {
+    const response = method === "get" ? await teacherB.get(route, asA) : await teacherB[method](route, body, asA);
+    assert.equal(response.status, 409, `${method} ${route}`);
+    assert.equal(response.body.error.code, "ACCOUNT_MISMATCH", `${method} ${route}`);
+    assert.deepEqual(Object.keys(response.body), ["error"], `${method} ${route}: nothing else comes back`);
+  }
+  assert.deepEqual(await classOfB(), before, "B's class did not change");
+  assert.equal((await studentSession.get("/api/v1/me")).status, 200, "B's student is still signed in (the join code was not made again)");
+
+  // 生徒のタブ: 別の生徒を名乗る書き込みも同じ。
+  const asOther = { headers: { [HEADER]: "stu_someone_else" } };
+  const posted = await studentSession.post("/api/v1/training-results", {
+    client_result_id: "f5-header-0001", kind: "step", step_id: "doremi", mode: "single_notes",
+    total_questions: 10, correct_count: 10, accuracy: 1, average_reaction_ms: 900, missed_notes: [], weak_notes: []
+  }, asOther);
+  assert.equal(posted.status, 409);
+  assert.equal((await studentSession.get("/api/v1/notebook", asOther)).status, 409);
+  assert.deepEqual((await studentSession.get("/api/v1/training-results")).body.results, [], "nothing was saved");
+
+  // /me は、名乗りが違っても、いまクッキーで入っている人を答える（タブが入れ替わりに従うため）。
+  const me = await teacherB.get("/api/v1/me", asA);
+  assert.equal(me.status, 200);
+  assert.equal(me.body.account.account_id, b.account_id);
+  // 名乗りが無い・空・本人なら今までどおり（古いタブや、ほかの道具）。名乗りは認証ではない: クッキーが無ければ 401。
+  assert.equal((await teacherB.get("/api/v1/students")).status, 200);
+  assert.equal((await teacherB.get("/api/v1/students", { headers: { [HEADER]: "" } })).status, 200);
+  assert.equal((await teacherB.get("/api/v1/students", { headers: { [HEADER]: b.account_id } })).status, 200);
+  assert.equal((await teacherA.get("/api/v1/students", asA)).status, 200);
+  const nobody = createHttpSession(main.base);
+  assert.equal((await nobody.get("/api/v1/students", { headers: { [HEADER]: b.account_id } })).status, 401);
 });
 
 test("state-changing requests from another site are refused before anything changes", async () => {

@@ -71,6 +71,7 @@ const ROOT_PUBLIC_FILES = new Set([
   "/ui/store.js",
   "/ui/songs.js",
   "/ui/session.js",
+  "/ui/sync.js",
   // T-605 の二段階検出資産。通常画面でも使うので lab フラグの内側へは置かない。
   "/audio/onset-worklet.js",
   "/audio/pitch-worker.js",
@@ -252,10 +253,28 @@ function authenticate(req, res) {
   return account;
 }
 
-function requireAccount(req, res) {
+// 画面のタブが「自分は誰のつもりか」を書くヘッダー（WP-4b の F5）。認証ではない: 本人はクッキーだけで決める。
+// このヘッダーは、同じブラウザの別のタブでほかの人が入り、クッキーが替わったことに気づくためだけに使う。
+// 書いてあってクッキーの本人と違えば、何もせずに 409 で断る。書いていなければ今までどおり（古いタブ、ほかの道具）。
+const TAB_ACCOUNT_HEADER = "x-onkan-account";
+
+function tabAccountMismatch(req, account) {
+  const claimed = req.headers[TAB_ACCOUNT_HEADER];
+  if (claimed === undefined) return false;
+  const value = String(claimed).trim();
+  return value !== "" && value !== account.account_id;
+}
+
+// ログインが要る経路は全部ここを通る。`/me` だけは `tabCheck: false` で呼ぶ（いま誰が入っているかを知るための
+// 経路なので、タブの思っている人と違っても答える）。
+function requireAccount(req, res, { tabCheck = true } = {}) {
   const account = authenticate(req, res);
   if (!account) {
     sendError(res, 401, "UNAUTHORIZED", "account is required");
+    return null;
+  }
+  if (tabCheck && tabAccountMismatch(req, account)) {
+    sendError(res, 409, "ACCOUNT_MISMATCH", "this tab was signed in as someone else");
     return null;
   }
   return account;
@@ -346,6 +365,18 @@ async function loadConfig() {
 
 function teacherOwnsStudent(account, studentId) {
   return account.role === "teacher" && store.teacherOwnsStudent(account.account_id, studentId);
+}
+
+// 生徒のセッションの読み出しに、別の生徒を指す student_id の指定（問い合わせ）があれば、本人の分を黙って返さずに
+// 409 ACCOUNT_MISMATCH で断り、何も返さない（WP-4b の F4）。先生のノートを開いたまま、別のタブで生徒として入ると、
+// そのタブのクッキーは生徒のものになる。以前はここで本人（入った生徒）の記録を返したので、先生のタブに、入った
+// 生徒の記録が別の生徒の名前の下に出た。本人を指す指定と、指定の無い（空の）ときは今までどおり本人の分を返す。
+// 断ったら true。
+function rejectOtherStudent(res, account, requested) {
+  if (account.role !== "student" || requested === null || requested === undefined || requested === "") return false;
+  if (String(requested) === account.account_id) return false;
+  sendError(res, 409, "ACCOUNT_MISMATCH", "student_id does not match the signed-in student");
+  return true;
 }
 
 function canAccessStudent(account, studentId) {
@@ -720,7 +751,7 @@ async function handleApi(req, res, url) {
   }
 
   if (method === "GET" && route === "/api/v1/me") {
-    const account = requireAccount(req, res);
+    const account = requireAccount(req, res, { tabCheck: false });
     if (!account) return;
     sendJson(res, 200, { account });
     return;
@@ -799,6 +830,7 @@ async function handleApi(req, res, url) {
     const account = requireAccount(req, res);
     if (!account) return;
     const studentId = url.searchParams.get("student_id");
+    if (rejectOtherStudent(res, account, studentId)) return;
     const results = account.role === "teacher"
       ? store.listTrainingResultsForTeacherNewestFirst(account.account_id, studentId || "")
       : store.listTrainingResultsForStudentNewestFirst(account.account_id);
@@ -810,7 +842,27 @@ async function handleApi(req, res, url) {
     const account = requireAccount(req, res);
     if (!account) return;
     const body = await readObjectBody(req);
+    // 手帳を更新する結果（D5）は、練習した生徒本人のセッションでだけ受ける（WP-4b）。それ以外は入れ替わりとして
+    // 409 で断り、保存せず何も返さない。先生が送ると、生徒の練習と見分けられずに手帳とβの数字へ入る。
+    // 再送の照会より前に断るので、先生は保存済みの D5 の結果も読み出せない。
+    // 403 ではなく 409 にするのは（WP-4b の F3、2026-12-10）、先生のセッションに D5 が届くのは、同じブラウザで
+    // 先生が入って生徒のタブのクッキーが替わったときだけだから。403 だと生徒の画面は「送り直しても通らない」と
+    // 読んでその結果を置き場から捨てた。409 なら置き場に残し、生徒がまた入ったときに届く。
+    // いまの画面の形の結果（D5 の項目が無い）は、先生も今までどおり送れる。
+    if (account.role !== "student" && notebooks.hasNotebookFields(body)) {
+      sendError(res, 409, "ACCOUNT_MISMATCH", "a notebook result is only accepted from the student who practised");
+      return;
+    }
     const studentId = account.role === "student" ? account.account_id : String(body.student_id || "");
+    // 練習した生徒（本文の student_id）とセッションの生徒が違えば、保存せずに 409 で断る（WP-4b の F2）。
+    // 結果を送っている間に、同じタブの参加リンクや別のタブの参加でクッキーが別の生徒に替わると、
+    // A の練習が B の分として保存されていた。D5 と従来の形のどちらでも、再送の照会より前に断る（A の保存済みの
+    // 結果も B には返さない）。再送の照会は、これまでどおりセッションの生徒で引く（二重の守り）。
+    if (account.role === "student" && body.student_id !== undefined && body.student_id !== null
+      && String(body.student_id) !== account.account_id) {
+      sendError(res, 409, "ACCOUNT_MISMATCH", "student_id does not match the signed-in student");
+      return;
+    }
     if (!studentId) {
       sendError(res, 400, "INVALID_REQUEST", "student_id and accuracy are required");
       return;
@@ -917,6 +969,7 @@ async function handleApi(req, res, url) {
   if (method === "GET" && route === "/api/v1/progress") {
     const account = requireAccount(req, res);
     if (!account) return;
+    if (rejectOtherStudent(res, account, url.searchParams.get("student_id"))) return;
     const studentId = account.role === "student" ? account.account_id : url.searchParams.get("student_id");
     if (!studentId) {
       sendError(res, 400, "INVALID_REQUEST", "student_id is required");
@@ -927,7 +980,15 @@ async function handleApi(req, res, url) {
       return;
     }
     const results = store.listTrainingResultsForStudentInOrder(studentId);
-    sendJson(res, 200, { student_id: studentId, progress: notebooks.computeProgress(results, new Date()) });
+    // 先生のノートに、生徒ごとの「いまのステップ」とスタンプの数を出すための手帳の要約（WP-4b）。
+    // 生徒 30 人ぶん /students/{id}/notebook を並べて呼ばずに済むよう、進み具合と一緒に返す。
+    const saved = store.notebookFor(studentId);
+    sendJson(res, 200, {
+      student_id: studentId,
+      progress: notebooks.computeProgress(results, new Date()),
+      summary: notebooks.summarize(rules, notebooks.normalizeNotebook(saved && saved.data)),
+      notebook_updated_at: saved ? saved.updated_at : null
+    });
     return;
   }
 

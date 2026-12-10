@@ -12,12 +12,20 @@ import {
   notesForRange, buildSession, noteLabel, ALL_NOTES, NATURALS
 } from "./ui/curriculum.js";
 import { createKeyboard, keyForCode, playNote, preloadSamples, audioContext } from "./ui/piano.js";
-import { loadProgress, saveProgress, recordAnswer, todayKey, streakDays, keepUnsentResult } from "./ui/store.js";
+import {
+  loadProgress, saveProgress, recordAnswer, todayKey, streakDays, keepUnsentResult, unsentResults, removeUnsentResult
+} from "./ui/store.js";
 import { SONGS, songById, songPages, parseScore, durationOf } from "./ui/songs.js";
 import {
-  ApiError, takeLinkFromLocation, shouldEndSession, unsentOwnerId, sendFailurePlan, unsentNotice,
+  ApiError, takeLinkFromLocation, shouldEndSession, unsentOwnerId, unsentNotice, isAccountMismatch, accountSwitchedNotice, switchCheck, tabAccountHeaders, NOTEBOOK_BUSY_TEXT,
   micErrorText, micModeNotice, joinLink, formatJoinCode, errorText, limitMessage
 } from "./ui/session.js";
+import {
+  shouldSendResult, applyResult, replaceCopy, ownedStickers, emptyInputCounts, countInput,
+  emptyMicStats, countMicAttack, countMicPitch, micMode, newClientResultId, buildResultBody, flushUnsent,
+  submitResult, createExclusive, resultNotice, settleCopy, stepResultText, withOwner,
+  SEND_TIMEOUT_MS, SENDING_NOTICE_MS, SENDING_TEXT, timeLeft
+} from "./ui/sync.js";
 
 // 以前の版がログインの代わりに置いていた写し。いまは認証にも画面の分岐にも使わず、見つけたら消す。
 // ログインしているかどうかは、いつもサーバーに聞く（GET /api/v1/me。クッキーのセッション）。
@@ -31,8 +39,13 @@ const app = {
   progress: null,
   practice: null,
   mic: { on: false, subs: [], log: [], level: null },
-  lastConfig: null
+  lastConfig: null,
+  // パソコンのキーで鍵盤を押している最中だけ "computer"。画面の鍵盤との区別に使う（input_counts）。
+  pressSource: null
 };
+
+// 置き場の送り直しと写しの置き換えは、1 本ずつ順に走らせる（ui/sync.js の createExclusive）。
+const syncExclusive = createExclusive(typeof navigator !== "undefined" ? navigator.locks : null);
 
 // ---------------------------------------------------------------------------
 // 小さな道具
@@ -77,15 +90,34 @@ function toast(message, tone = "") {
  * 戻すかどうかの判定は ui/session.js の shouldEndSession（tests/app-guards.test.js がこの関数ごと動かして確かめる）。
  */
 async function api(path, options = {}) {
-  const headers = {};
+  // タブの本人をヘッダーで伝える（WP-4b の F5）。別のタブでほかの人が入ってクッキーが替わっていれば、サーバーは
+  // 何もせずに 409 で断る（先生 A のタブから先生 B のクラスを書き換えない）。/auth/*・/me・/health には付けない。
+  const headers = { ...tabAccountHeaders(path, app.account) };
+  // この呼び出しを始めたときに入っていた人。答えが来るまでに入れ替わりに従っていたら、もう一度は従わない。
+  const startedAs = app.account;
   if (options.body) headers["Content-Type"] = "application/json";
-  const res = await fetch(`/api/v1${path}`, {
-    method: options.method || "GET",
-    headers,
-    credentials: "same-origin",
-    body: options.body ? JSON.stringify(options.body) : undefined
-  });
-  const payload = await res.json().catch(() => ({}));
+  // `timeoutMs` を付けた呼び出しは、その時間で打ち切る（本文の読み込みも含む）。打ち切ると fetch が AbortError を
+  // 投げ、つながらないときと同じに扱われる（ui/session.js の shouldKeepUnsent が「残す」に分ける）。
+  const controller = options.timeoutMs ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), options.timeoutMs) : null;
+  let res;
+  let payload;
+  try {
+    res = await fetch(`/api/v1${path}`, {
+      method: options.method || "GET",
+      headers,
+      credentials: "same-origin",
+      body: options.body ? JSON.stringify(options.body) : undefined,
+      signal: controller ? controller.signal : undefined
+    });
+    payload = await res.json().catch((e) => {
+      // 本文の途中で打ち切ったときは、空の答え（{}）にしない（手帳が空として読まれ、写しが消える）。
+      if (controller && controller.signal.aborted) throw e;
+      return {};
+    });
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
   if (!res.ok) {
     const err = new ApiError({
       status: res.status,
@@ -93,14 +125,31 @@ async function api(path, options = {}) {
       details: payload?.error?.details || {},
       retryAfter: Number(res.headers.get("Retry-After")) || 0
     });
-    if (shouldEndSession({ status: res.status, signedIn: Boolean(app.account), path, keepOn401: options.keepOn401 })) sessionLost(err);
+    if (shouldEndSession({ status: res.status, signedIn: Boolean(app.account), path, keepOn401: options.keepOn401 })) {
+      sessionLost(err);
+    } else if (!options.keepOn401 && await switchedAway(err)) {
+      // 別のタブでほかの人が入り、クッキーが替わっていた（WP-4b の F4）。入れ替わりに従う。`keepOn401` を付けた
+      // 呼び出し（練習の結果の送信と手帳の読み込み）は、置き場に残すかどうかを自分で決めるので、ここでは従わない。
+      // いくつもの読み出しが同時に失敗したときや、遅れた答えが従い終えた後に届いたときは、従い直さない。
+      err.switched = true;
+      if (app.account === startedAs) followSwitch();
+    }
     throw err;
   }
   return payload;
 }
 
+/**
+ * 設定（鍵盤の文字・音・マイク）を保存する。端末にいま保存されている写しを読み直して、その settings だけを
+ * 書き換える。メモリの写しごと保存すると、開きっぱなしの古いタブが、別のタブの保存した新しいスタンプや
+ * シールを古いもので上書きする。
+ */
 function saveLocal() {
-  if (app.account) saveProgress(app.account.account_id, app.progress);
+  if (!app.account) return;
+  const id = app.account.account_id;
+  const stored = loadProgress(id);
+  stored.settings = { ...stored.settings, ...app.progress.settings };
+  saveProgress(id, stored);
 }
 
 function labelStyle() {
@@ -204,9 +253,64 @@ function sessionLost(err, notice) {
   renderWelcome({ notice: notice || errorText(err, { who }), tab: who });
 }
 
-/** 読み込みの失敗を伝える。セッション切れはようこそ画面が伝えるので、ここでは何もしない。 */
+/**
+ * 練習した生徒と、いまサーバーに入っている生徒が違った（送った結果が 409 で断られた・手帳の読み込みが別の生徒の
+ * 手帳を返した）。同じタブの参加リンクか、別のタブでの参加で、クッキーが替わっている（WP-4b の F2）。練習した
+ * 生徒の結果はその人の置き場に残っていて、その人がまた入ると届く。このタブは、サーバーにいま入っている人に
+ * 従う: 聞き直して、その人の手帳を開き、入れ替わったことを短く伝える。入っていなければようこそ画面へ。
+ */
+async function accountChanged() {
+  // 言葉は、このタブで見ていた人に通じるものにする（WP-4b の F4）。先生のタブなら先生向け、生徒のタブならひらがな。
+  const viewer = app.account?.role === "teacher" ? "teacher" : "student";
+  clearAccount();
+  const restored = await restore();
+  if (!restored.ok) {
+    const quiet = restored.error instanceof ApiError && restored.error.status === 401;
+    renderWelcome({ notice: quiet ? accountSwitchedNotice(false, { viewer }) : errorText(restored.error, { who: viewer }), tab: viewer });
+    return;
+  }
+  await route();
+  toast(accountSwitchedNotice(true, { viewer, now: app.account?.role === "teacher" ? "teacher" : "student" }));
+}
+
+/**
+ * 入れ替わりに従う（WP-4b の F4）。いくつもの読み出しが同時に入れ替わりで失敗しても、従うのは 1 回だけ。
+ * 待たない: `accountChanged` は最初に（同期的に）`clearAccount` するので、読み出しを待っていた画面は
+ * `stillSignedIn(me)` で止まり、別の人の記録を前の人の名前の下に描かない。
+ */
+let followingSwitch = null;
+function followSwitch() {
+  if (!followingSwitch) followingSwitch = accountChanged().finally(() => { followingSwitch = null; });
+  return followingSwitch;
+}
+
+/**
+ * この失敗が入れ替わり（別のタブでほかの人が入り、クッキーが替わった）によるものか（WP-4b の F4）。409
+ * `ACCOUNT_MISMATCH` はそれだけで入れ替わり。先生のタブの 403 は、本物の 403 と見分けるため `/me` を聞き直し、
+ * 入っている人が替わっていれば入れ替わり。聞き直しはこの関数の中で直接 fetch する（`api()` を通すと、
+ * その失敗でまたここへ来る）。聞き直している間に別の入れ替わりに従い始めていたら（このタブの人が替わった）、
+ * 入れ替わりとして扱い（言葉を出さない）、従うのはそちらに任せる（`api()` の `startedAs`）。
+ */
+async function switchedAway(err) {
+  const before = app.account;
+  const check = switchCheck(err, before);
+  if (check === "switched") return true;
+  if (check !== "ask") return false;
+  try {
+    const res = await fetch("/api/v1/me", { credentials: "same-origin" });
+    if (app.account !== before) return true;
+    if (res.status === 401) return true;
+    if (!res.ok) return false;
+    const { account } = await res.json();
+    return !account || account.account_id !== before.account_id;
+  } catch {
+    return false;
+  }
+}
+
+/** 読み込みの失敗を伝える。セッション切れはようこそ画面が、入れ替わりは `accountChanged` が伝えるので、ここでは何もしない。 */
 function toastError(prefix, err, who) {
-  if (err?.sessionLost) return;
+  if (err?.sessionLost || err?.switched || followingSwitch) return;
   toast(`${prefix}${errorText(err, { who: who || app.account?.role || "teacher" })}`, "bad");
 }
 
@@ -255,6 +359,92 @@ async function logout() {
   }
   clearAccount();
   renderWelcome();
+}
+
+// ---------------------------------------------------------------------------
+// 手帳の同期（計画書 D5、WP-4b）
+// ---------------------------------------------------------------------------
+//
+// 正本はサーバーの手帳。端末の写し（app.progress）はすぐ表示するためのもので、送れなかった結果は
+// 置き場（ui/store.js）に入れて、写しには端末で数えておく。置き場は、手帳を開くたび（起動時・
+// ログイン時を含む）と練習の終わりに、古い順に送り直す。写しをサーバーの手帳で置き換えるのは、
+// 置き場が空になってから（置き場の結果は写しには数えてあってサーバーには無いので、先に置き換えると
+// 子どもが見たスタンプが一度消える）。どれも syncExclusive の中で 1 本ずつ走る。
+
+/**
+ * 練習結果を送る。本文に練習した生徒（置き場の持ち主）の student_id を載せる（withOwner）。サーバーは、いま
+ * 入っている生徒と違えば保存せずに 409 で断る（送っている間にクッキーが別の生徒に替わっても、A の練習が
+ * B の分にならない。WP-4b の F2）。401 のときは置き場に残したまま止める（ようこそ画面へ戻すのは呼ぶ側）。
+ * `deadline` があればその時刻まで、無ければ SEND_TIMEOUT_MS で打ち切る。
+ */
+function sendResult(ownerId, body, deadline = null) {
+  return api("/training-results", {
+    method: "POST", body: withOwner(body, ownerId), keepOn401: true,
+    timeoutMs: deadline === null ? SEND_TIMEOUT_MS : timeLeft(deadline)
+  });
+}
+
+/** その人の置き場を送り直すための道具。送るのも外すのも、渡された持ち主の置き場だけ。 */
+function unsentQueue(ownerId, deadline = null) {
+  return {
+    list: () => unsentResults(ownerId),
+    remove: (entry) => removeUnsentResult(ownerId, entry),
+    send: (body) => sendResult(ownerId, body, deadline)
+  };
+}
+
+// 手帳を開くとき、送り直しと手帳の読み込みを始めるのに要る残りの時間。これより少なければ始めない（O6）。
+const SYNC_MIN_MS = 1000;
+
+/**
+ * 置き場を送り直してから、サーバーの手帳で写しを置き換える。生徒本人のときだけ。送り直しが途中で
+ * 止まった（つながらない、など）・置き場に結果が残っているときは、写しをそのまま使う。
+ * 返り値の `lostSession` は、送り直しで 401 が返ったか（ようこそ画面へ戻すのは呼ぶ側）。
+ * `deadline`（`Date.now()` の値）があれば、手帳の読み込みはその時刻までで打ち切る。
+ * 返り値の `busy` は、別のタブの順番を待つうちに締め切りが近づき、送り直しも読み込みもしなかったか（O6）。
+ */
+async function syncNotebook(account, deadline = Date.now() + SEND_TIMEOUT_MS) {
+  if (!shouldSendResult(account)) return { ok: false };
+  const ownerId = unsentOwnerId(account);
+  try {
+    const synced = await syncExclusive(async () => {
+      // 別のタブの送り直しの順番を待つうちに締め切りが近づいたら、送り直しも読み込みもしない（WP-4b の O6）。
+      // 残り数ミリ秒で打ち切って「つながりませんでした」と出すと、実際と合わない。
+      if (deadline - Date.now() < SYNC_MIN_MS) return { ok: false, busy: true };
+      const flushed = await flushUnsent(unsentQueue(ownerId, deadline));
+      if (!flushed.ok) {
+        return {
+          ok: false, lostSession: flushed.error instanceof ApiError && flushed.error.status === 401,
+          switched: isAccountMismatch(flushed.error), error: flushed.error
+        };
+      }
+      const answer = await api("/notebook", { keepOn401: true, timeoutMs: timeLeft(deadline) });
+      // 答えの手帳が持ち主のものでなければ（別のタブの参加でクッキーが替わった）、写しを置き換えない。
+      if (!answer || answer.student_id !== ownerId) return { ok: false, switched: true };
+      const { notebook } = answer;
+      if (unsentResults(ownerId).length > 0 || !notebook || typeof notebook !== "object") return { ok: false };
+      // 端末にいま保存されている写しを読み直して、手帳の欄だけを置き換える（設定は残す）。メモリの写しを
+      // 保存すると、古いタブの設定や記録で、別のタブが保存したものを上書きする。
+      const copy = loadProgress(ownerId);
+      replaceCopy(copy, notebook);
+      saveProgress(ownerId, copy);
+      return { ok: true, copy };
+    }, { deadline });
+    // 読み込みの間に切れた・入れ替わったら、別の人の写しを画面に入れない。
+    if (synced.copy && stillSignedIn(account)) app.progress = synced.copy;
+    return synced;
+  } catch (error) {
+    // 生徒の手帳の読み込み（GET /notebook）が 403 になるのは、このタブのクッキーが先生のものに替わったときだけ
+    // （同じブラウザで先生が入った。生徒のセッションにはこの答えは返らない）。WP-4b の F3。F2 の 409 と同じく
+    // 入れ替わりとして扱い、写しを置き換えず、宿題と記録も読まない（先生のデータをこの生徒の名前で出さない）。
+    // 409 は、タブの本人とクッキーの本人が違う（WP-4b の F5。どのタブでも入れ替わり）。順番が来ないまま締め切りを
+    // 過ぎた（TimeoutError）ときは、待ち切ったのであって、つながらないのではない（O6）。
+    return {
+      ok: false, lostSession: error instanceof ApiError && error.status === 401,
+      switched: error instanceof ApiError && (error.status === 403 || isAccountMismatch(error)),
+      busy: error?.name === "TimeoutError", error
+    };
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -511,12 +701,41 @@ async function renderHome() {
   const me = app.account;
   let assignments = [];
   let results = [];
-  try {
-    [{ assignments }, { results }] = await Promise.all([api("/assignments"), api("/training-results")]);
-  } catch (e) {
-    toastError("記録を読み込めませんでした。", e);
+  // 置き場を送り直してから、サーバーの手帳で写しを置き換える。届かなくても写しで手帳を開く。
+  // 練習の記録は送り直しの後に読む（送り直した結果も記録に並ぶように）。
+  // 止まった接続でも手帳がおよそ 10 秒で出るよう、ここからの読み込み全部を 1 つの締め切りで区切る。
+  const deadline = Date.now() + SEND_TIMEOUT_MS;
+  const sync = await syncNotebook(me, deadline);
+  if (!stillSignedIn(me)) return;
+  if (sync.lostSession) {
+    sessionLost(sync.error);
+    return;
+  }
+  if (sync.switched) {
+    await accountChanged();
+    return;
+  }
+  if (sync.busy) {
+    // 別のタブの順番を待ち切った。写しで手帳を描き、宿題と記録は読みに行かない（残りの時間がほとんど無い）。
+    toast(NOTEBOOK_BUSY_TEXT, "bad");
+  } else {
+    try {
+      // 読み込みが止まっても、端末の写しで手帳を描けるよう時間を区切る。
+      [{ assignments }, { results }] = await Promise.all([
+        api("/assignments", { timeoutMs: timeLeft(deadline) }),
+        api("/training-results", { timeoutMs: timeLeft(deadline) })
+      ]);
+    } catch (e) {
+      toastError("記録を読み込めませんでした。", e);
+    }
   }
   if (!stillSignedIn(me)) return;
+  // 手帳を読んだ後に別のタブで先生や別の生徒が入ると、宿題と記録はその人のものが返る（WP-4b の F3）。
+  // その人のデータをこの生徒の名前で出さず、入れ替わりに従う。
+  if (me.role === "student" && [...(assignments || []), ...(results || [])].some((x) => x && x.student_id !== me.account_id)) {
+    await accountChanged();
+    return;
+  }
   const p = app.progress;
   const step = currentStep(p);
   const st = stepStatus(p, step);
@@ -573,11 +792,12 @@ async function renderHome() {
       h("span", { class: "lg unseen" }, "まだ"), h("span", { class: "lg learning" }, "練習中"), h("span", { class: "lg known" }, "読める"), h("span", { class: "lg fluent" }, "すらすら")));
 
   // ---- シール帳 ----
-  const owned = p.stickers.map((s) => s.id);
+  // シールは種類ごとの枚数で持つ（サーバーの手帳と同じ形）。
+  const owned = ownedStickers(p);
   const book2 = h("section", { class: "stickers-book", "data-section": "stickers" },
-    sectionHead("シール帳", `${new Set(owned).size} / ${STICKERS.length} しゅるい`),
+    sectionHead("シール帳", `${owned.length} / ${STICKERS.length} しゅるい`),
     h("div", { class: "sticker-grid" }, STICKERS.map((s) => {
-      const count = owned.filter((id) => id === s.id).length;
+      const count = Number(p.stickers[s.id]) || 0;
       return h("div", { class: "sticker-cell" }, sticker(s, { size: 64, earned: count > 0 }),
         count ? h("span", { class: "sticker-name" }, s.name) : null, count > 1 ? h("span", { class: "sticker-count" }, `×${count}`) : null);
     })));
@@ -610,7 +830,7 @@ function weekDots(p) {
 }
 
 function weakNotes(p, limit = 6) {
-  return Object.entries(p.noteStats)
+  return Object.entries(p.note_stats)
     .filter(([, s]) => s.n >= 2 && s.ok / s.n < 0.8)
     .sort((a, b) => a[1].ok / a[1].n - b[1].ok / b[1].n)
     .slice(0, limit)
@@ -679,7 +899,7 @@ function pathItem(s) {
 }
 
 function mastery(p, note) {
-  const s = p.noteStats[note];
+  const s = p.note_stats[note];
   if (!s || s.n === 0) return "unseen";
   const acc = s.ok / s.n;
   const avg = s.ok ? s.ms / s.ok : 9999;
@@ -758,14 +978,18 @@ function startPractice(config) {
   const songBars = song ? songPages(song, window.matchMedia("(max-width: 640px)").matches ? 1 : 2) : null;
   const pages = song
     ? songBars.map((bars) => bars.flat().filter((i) => !i.rest).map((i) => i.note))
-    : buildSession(config, app.progress.noteStats);
+    : buildSession(config, app.progress.note_stats);
   const measure = config.mode === "measure" || Boolean(song);
   const total = pages.reduce((a, pg) => a + pg.length, 0);
   app.practice = {
+    // 練習した本人。結果はこの人のものとして送る・置く（終わるまでに入れ替わったら、送らずにこの人の置き場へ）。
+    account: app.account,
     config, pages, measure, total, song, songBars,
     page: 0, index: 0, answered: 0, correct: 0,
     attempts: 0, combo: 0, bestCombo: 0,
-    misses: [], reactions: [], startedAt: 0, lockUntil: 0, score: null, done: false
+    misses: [], reactions: [], startedAt: 0, lockUntil: 0, score: null, done: false, paused: false, advancing: false,
+    // この練習 1 回ぶんの記録。終わりに結果の本文（note_stats・input_counts・mic_stats・duration_ms）になる。
+    noteStats: {}, inputs: emptyInputCounts(), mic: emptyMicStats(), micUsed: app.mic.on, beganAt: performance.now()
   };
   setScreen("practice");
   renderPracticeShell();
@@ -778,7 +1002,7 @@ function renderPracticeShell() {
   const micChip = h("button", { type: "button", class: `mic-chip${app.mic.on ? " on" : ""}`, id: "mic-chip", onClick: openMic },
     h("span", { class: "mic-chip-dot" }), h("span", { class: "mic-chip-text" }, app.mic.on ? "ピアノを聴いています" : "ピアノで答える"));
   const top = h("header", { class: "practice-top" },
-    h("button", { type: "button", class: "icon-btn close", "aria-label": "やめる", onClick: quitPractice }, "×"),
+    h("button", { type: "button", class: "icon-btn close", id: "quit-x", "aria-label": "やめる", onClick: quitPractice }, "×"),
     h("div", { class: "practice-title" }, h("span", null, pr.config.title), dots),
     micChip);
   const combo = h("div", { class: "combo", id: "combo", "aria-live": "polite" });
@@ -790,10 +1014,7 @@ function renderPracticeShell() {
   const counter = h("div", { class: "practice-counter", id: "counter" });
   view().replaceChildren(h("div", { class: "practice" }, top, h("div", { class: "practice-main" }, counter, sheet, feedback), kb));
   app.keyboard = createKeyboard(kb, {
-    onPress: (note) => {
-      if (app.progress.settings.sound && !app.mic.on) playNote(note);
-      answer(note, "key");
-    },
+    onPress: pressedKey,
     labelStyle: (note) => {
       const s = app.progress.settings.keyLabels;
       if (s === "none" || !s) return null;
@@ -801,6 +1022,30 @@ function renderPracticeShell() {
     }
   });
   updateCounter();
+}
+
+/**
+ * 鍵盤が押された。画面の鍵盤（タッチ・クリック）とパソコンのキー（pressComputerKey）は、どちらも
+ * 鍵盤の press を通ってここへ来る。パソコンのキーで押している最中だけ app.pressSource が "computer"。
+ */
+function pressedKey(note) {
+  if (app.progress.settings.sound && !app.mic.on) playNote(note);
+  answer(note, app.pressSource === "computer" ? "computer" : "screen");
+}
+
+/** パソコンのキー（A/W/S/E...）で答える。鍵盤を押した形にして、答えの入力手段を computer にする。 */
+function pressComputerKey(e) {
+  if (!app.practice || app.practice.paused || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (document.querySelector("dialog[open]")) return;
+  const k = keyForCode(e.code);
+  if (!k) return;
+  e.preventDefault();
+  app.pressSource = "computer";
+  try {
+    app.keyboard?.press(k.note);
+  } finally {
+    app.pressSource = null;
+  }
 }
 
 function updateCounter() {
@@ -821,6 +1066,9 @@ function showPage(first) {
     ? { time: pr.page === 0 ? "4/4" : null, barline: pr.page === pr.pages.length - 1 ? "final" : "single", spacing: 4.4 }
     : { barline: "final", spacing: 4 };
   const render = () => {
+    // めくりの 0.26 秒の間に練習が終わった・やめた・次の練習が始まったら、何もしない。描くと、もう無い練習
+    // （null）を読んで例外になるか、次の練習の「いまの音」を最初の音へ戻し、答えを待つ印（advancing）を外す。
+    if (app.practice !== pr) return;
     if (pr.song) {
       // 段のはじめには毎回ト音記号と調号を書く（紙の楽譜と同じ）。拍子は最初の段だけ。
       pr.score = engraveBars(pr.songBars[pr.page], {
@@ -893,6 +1141,8 @@ function setCurrent(i) {
   const pr = app.practice;
   pr.index = i;
   pr.attempts = 0;
+  // 次の音が「いまの音」になった。ここから答えを受け付ける（answer の pr.advancing）。
+  pr.advancing = false;
   pr.startedAt = performance.now();
   pr.score.notes.forEach((n, k) => {
     n.g.classList.toggle("current", k === i);
@@ -913,10 +1163,15 @@ function setFeedback(text, tone) {
 
 function answer(note, source) {
   const pr = app.practice;
-  if (!pr || pr.done || !pr.score) return;
+  // 正解の後、次の音が「いまの音」になるまで（pr.advancing）は受け付けない。受け付けると、同じ音への
+  // 2 回目として数えられ（正しく読めた音が note_stats で間違いになる）、advance の予約が二重になって
+  // 次の音やページを飛ばす（最後のページを越えると練習が止まり、結果が送られない）。
+  if (!pr || pr.done || pr.paused || pr.advancing || !pr.score) return;
   const now = performance.now();
   if (now < pr.lockUntil) return;
   pr.lockUntil = now + (source === "mic" ? 260 : 120);
+  // 答えの入力手段（mic / screen / computer）を数える（βの計測。6 章）。受け付けた答えだけ。
+  countInput(pr.inputs, source);
   const expected = pr.pages[pr.page][pr.index];
   const target = pr.score.notes[pr.index];
   const ms = Math.round(now - pr.startedAt);
@@ -930,7 +1185,7 @@ function answer(note, source) {
       pr.bestCombo = Math.max(pr.bestCombo, pr.combo);
       pr.reactions.push(ms);
     }
-    recordAnswer(app.progress, expected, firstTry, ms);
+    recordAnswer(pr.noteStats, expected, firstTry, ms);
     pr.answered += 1;
     target.g.classList.add("read");
     target.g.classList.toggle("second-try", !firstTry);
@@ -942,12 +1197,13 @@ function answer(note, source) {
     app.keyboard?.flash(note, "good");
     showCombo(pr.combo, firstTry);
     setFeedback(firstTry ? praise(pr.combo) : "そう、それです。", "good");
+    pr.advancing = true;
     advance();
   } else {
     pr.combo = 0;
     showCombo(0, false);
     if (firstTry) pr.misses.push(expected);
-    recordAnswer(app.progress, expected, false, ms);
+    recordAnswer(pr.noteStats, expected, false, ms);
     target.g.querySelectorAll(".ghost").forEach((g) => g.remove());
     ghostHead(pr.score, pr.index, note);
     if (firstTry) redTick(pr.score, pr.index);
@@ -963,7 +1219,6 @@ function answer(note, source) {
       setFeedback(`弾いたのは ${said}。薄く書いた音符と、もう一度くらべてみましょう。`, "bad");
     }
   }
-  saveLocal();
   updateCounter();
 }
 
@@ -987,104 +1242,179 @@ function showCombo(n, fresh) {
   }
 }
 
+/**
+ * 正解の後、次の音（またはページ）へ進む。次の位置は予約した時点で決める（発火した時の pr.index から
+ * 数えると、予約が 2 つあったときに音を飛ばす）。進み先はページと練習の長さを越えない。
+ * 進むまでの間は答えを受け付けない（pr.advancing。setCurrent が外す）。
+ */
 function advance() {
   const pr = app.practice;
   const pageLen = pr.pages[pr.page].length;
-  if (pr.index + 1 < pageLen) {
+  const nextIndex = pr.index + 1;
+  if (nextIndex < pageLen) {
     // 小節の中は間を置かずに次の音へ。目は先へ進んでいるので、待たせない。
-    setTimeout(() => { if (app.practice === pr && !pr.done) setCurrent(pr.index + 1); }, 140);
+    const page = pr.page;
+    setTimeout(() => {
+      if (app.practice !== pr || pr.done || pr.page !== page || pr.index !== nextIndex - 1) return;
+      setCurrent(nextIndex);
+    }, 140);
     return;
   }
-  if (pr.page + 1 < pr.pages.length) {
+  const nextPage = pr.page + 1;
+  if (nextPage < pr.pages.length) {
     setTimeout(() => {
-      if (app.practice !== pr || pr.done) return;
-      pr.page += 1;
+      if (app.practice !== pr || pr.done || pr.page !== nextPage - 1) return;
+      pr.page = nextPage;
       showPage(false);
     }, pr.measure ? 520 : 560);
     return;
   }
   pr.done = true;
-  setTimeout(() => finishPractice(), 700);
+  // 予約した時点の練習を渡す（0.7 秒の間に app.practice が変わっても、この練習の結果を送る）。
+  setTimeout(() => finishPractice(pr), 700);
 }
 
 function quitPractice() {
   const pr = app.practice;
-  if (pr && pr.answered > 0 && !pr.done) {
-    if (!window.confirm("ここでやめますか？ ここまでの記録は保存されません。")) return;
+  // 最後の音に答えた後（pr.done）は、結果画面がすぐ出る。ここで練習を捨てると結果が送られないので、何もしない。
+  if (pr && pr.done) return;
+  if (pr && pr.answered > 0) {
+    askQuit(pr);
+    return;
   }
-  app.practice = null;
-  stopMic();
-  renderHome();
+  leavePractice();
 }
 
-async function finishPractice() {
-  const pr = app.practice;
-  // 送れなかったときの置き場の持ち主。送る前に取る（送っている間に切れたり入れ替わったりしても、
-  // この練習をした本人の置き場へ入れる）。
-  const ownerId = unsentOwnerId(app.account);
+function leavePractice() {
+  app.practice = null;
+  stopMic();
+  route();
+}
+
+/**
+ * 練習の途中で「やめる」を押した。画面の中の欄で確かめる（window.confirm() はブラウザの枠を出し、
+ * 手帳の見た目から浮く。ブラウザのプレビューでは自動で取り消されて、練習から出られない）。
+ * 確かめている間は答えを受け付けない（pr.paused）。
+ */
+function askQuit(pr) {
+  if (document.querySelector(".quit-confirm")) return;
+  pr.paused = true;
+  const close = () => {
+    box.remove();
+    document.removeEventListener("keydown", onKey, true);
+    if (app.practice === pr) pr.paused = false;
+  };
+  const onKey = (e) => {
+    // 欄が「つづける」「やめる」を通らずに消えた（練習の途中で貼ったリンクで画面が替わった、など）。
+    // 後に開く欄の Escape を横取りしないよう、ここで外す。
+    if (!box.isConnected) {
+      document.removeEventListener("keydown", onKey, true);
+      return;
+    }
+    if (e.key === "Escape") {
+      e.preventDefault();
+      close();
+      $("quit-x")?.focus();
+    }
+  };
+  const box = h("div", { class: "quit-confirm", role: "alertdialog", "aria-modal": "true", "aria-labelledby": "quit-title" },
+    h("div", { class: "quit-card" },
+      h("p", { id: "quit-title" }, "ここで やめますか？ ここまでの きろくは のこりません。"),
+      h("div", { class: "confirm-actions" },
+        h("button", { class: "btn primary", type: "button", onClick: () => { close(); $("quit-x")?.focus(); } }, "つづける"),
+        h("button", { class: "btn danger", type: "button", onClick: () => { close(); leavePractice(); } }, "やめる"))));
+  document.addEventListener("keydown", onKey, true);
+  document.querySelector(".practice")?.appendChild(box);
+  box.querySelector(".btn")?.focus();
+}
+
+async function finishPractice(practice) {
+  const pr = practice;
+  // 練習した本人（練習を始めたときに取った）。置き場と写しは、この人のもの。先生の試しの練習は送らない
+  // （shouldSendResult）。写しは、送った後に端末にいま保存されているものを読み直して数える（settleCopy）。
+  const account = pr.account;
+  const ownerId = unsentOwnerId(account);
+  const sends = shouldSendResult(account);
+  const capability = pr.micUsed ? window.onkanPitchDetector?.getCapability?.() : null;
   stopMic();
   const total = pr.total;
   const accuracy = total ? pr.correct / total : 0;
   const avg = pr.reactions.length ? Math.round(pr.reactions.reduce((a, b) => a + b, 0) / pr.reactions.length) : 0;
   const weak = [...new Set(pr.misses)];
+  const prize = drawSticker(accuracy, ownedStickers(loadProgress(ownerId)));
 
-  // 手帳の記録
-  const p = app.progress;
-  p.days[todayKey()] = (p.days[todayKey()] || 0) + 1;
-  let stampEarned = false;
-  let cleared = false;
-  if (pr.config.kind === "step") {
-    const rec = p.steps[pr.config.stepId] || { stamps: 0, best: 0, sessions: 0 };
-    const wasCleared = rec.stamps >= STAMPS_TO_CLEAR;
-    rec.sessions += 1;
-    rec.best = Math.max(rec.best, accuracy);
-    if (accuracy >= STAMP_ACCURACY) {
-      rec.stamps += 1;
-      stampEarned = true;
-    }
-    p.steps[pr.config.stepId] = rec;
-    cleared = !wasCleared && rec.stamps >= STAMPS_TO_CLEAR;
-  }
-  let songBest = false;
-  if (pr.config.kind === "song") {
-    p.songs = p.songs || {};
-    const rec = p.songs[pr.config.songId] || { best: 0, plays: 0 };
-    songBest = rec.plays > 0 && accuracy > rec.best;
-    rec.plays += 1;
-    rec.best = Math.max(rec.best, accuracy);
-    p.songs[pr.config.songId] = rec;
-  }
-  const owned = p.stickers.map((s) => s.id);
-  const prize = drawSticker(accuracy, owned);
-  const isNew = !owned.includes(prize.id);
-  p.stickers.push({ id: prize.id, at: new Date().toISOString() });
-  saveLocal();
+  // client_result_id と local_day はここで決め、置き場へ入れても作り直さない（ui/sync.js の buildResultBody）。
+  const body = buildResultBody({
+    config: pr.config, song: pr.song, measure: pr.measure, total, correct: pr.correct, averageMs: avg,
+    misses: pr.misses, noteStats: pr.noteStats, stickerId: prize.id,
+    clientResultId: newClientResultId(), localDay: todayKey(),
+    inputCounts: pr.inputs,
+    micStats: pr.micUsed ? { mode: micMode(capability), ...pr.mic } : null,
+    screen: { width: window.innerWidth, height: window.innerHeight },
+    durationMs: performance.now() - pr.beganAt
+  });
+  const shown = { accuracy, avg, weak, total, correct: pr.correct, bestCombo: pr.bestCombo, prize, config: pr.config };
 
-  const body = {
-    assignment_id: pr.config.assignmentId || "",
-    mode: pr.song ? `song_reading:${pr.song.id}` : pr.measure ? "measure_reading" : "single_notes",
-    total_questions: total,
-    correct_count: pr.correct,
-    accuracy: Number(accuracy.toFixed(3)),
-    average_reaction_ms: avg,
-    missed_notes: pr.misses,
-    weak_notes: weak
-  };
-  let saved = true;
+  if (!sends) {
+    // 先生の試し: 送らず、置き場にも入れず、端末の写しも書き換えない。結果画面は同じ基準で見せる。
+    const trial = applyResult(loadProgress(ownerId), body);
+    if (app.practice === pr) renderResult({ ...shown, outcome: trial.outcome, notebook: trial.notebook, status: "trial" });
+    return;
+  }
+
+  if (!stillSignedIn(account)) {
+    // 最後の音から結果画面までの間に、ログインが切れた・別の人に入れ替わった（参加リンクを貼った、など）。
+    // いまのクッキーは練習した本人のものではないので送らない。本人の置き場へ入れて写しに数え（次にその人が
+    // 入ったときに送り直す）、画面はもう別の人のものなので描かない。
+    await syncExclusive(() => {
+      const kept = keepUnsentResult(ownerId, body);
+      const copy = loadProgress(ownerId);
+      if (settleCopy(copy, { status: kept ? "kept" : "lost" }, body, unsentResults(ownerId).length).save) saveProgress(ownerId, copy);
+    });
+    return;
+  }
+
+  // 送信が 1 秒を超えたら、練習画面の言葉の欄でそう伝える（結果画面は送り終えてから出る）。
+  const slow = setTimeout(() => {
+    if (app.practice === pr) setFeedback(SENDING_TEXT, "soft");
+  }, SENDING_NOTICE_MS);
+  // 置き場に結果が残っていれば先にそれを古い順に送り、それからこの練習の結果を送る（ui/sync.js の submitResult）。
+  // 写しを数える・置き換える・保存するのも同じ順番の中で行う（別のタブの送り直しと交ざらない）。
+  let settled;
   try {
-    await api("/training-results", { method: "POST", body, keepOn401: true });
-  } catch (err) {
-    saved = false;
-    // 送れなかった結果は捨てずに端末の置き場へ入れる（計画書 D5。送り直しは WP-4b）。
-    const plan = sendFailurePlan(err);
-    const kept = plan.keep && ownerId !== null && keepUnsentResult(ownerId, body);
-    if (plan.toWelcome) {
-      // 練習の途中でログインが切れた（先生があいことばを作り直した、など）。結果を置いてから戻す。
-      sessionLost(err, unsentNotice(kept));
-      return;
-    }
+    settled = await syncExclusive(async () => {
+      const done = await submitResult({
+        body,
+        flush: () => flushUnsent(unsentQueue(ownerId)),
+        send: (b) => sendResult(ownerId, b),
+        keep: (b) => keepUnsentResult(ownerId, b)
+      });
+      // rejected（送り直しても通らない）・lost（置けなかった）は、写しに数えず（スタンプを押さない）、保存もしない。
+      const copy = loadProgress(ownerId);
+      const { outcome, save } = settleCopy(copy, done, body, unsentResults(ownerId).length);
+      if (save) saveProgress(ownerId, copy);
+      return { ...done, outcome, copy };
+    });
+  } finally {
+    clearTimeout(slow);
   }
-  renderResult({ accuracy, avg, weak, total, correct: pr.correct, bestCombo: pr.bestCombo, stampEarned, cleared, prize, isNew, saved, config: pr.config, songBest });
+  // 送っている間に切れた・入れ替わったら、別の人の画面と写しには触らない（結果は本人の置き場と写しにある）。
+  if (!stillSignedIn(account)) return;
+  app.progress = settled.copy;
+  if (settled.toWelcome) {
+    // 練習の途中でログインが切れた（先生があいことばを作り直した、など）。結果を置いてから戻す。
+    sessionLost(settled.error, unsentNotice(settled.status === "kept"));
+    return;
+  }
+  if (settled.switched) {
+    // 送っている間に別のタブの参加でクッキーが替わった（409）。結果は練習した本人の置き場に入れて写しに
+    // 数えてある。別の人の手帳の outcome では結果画面を出さず、いま入っている人に従う。
+    await accountChanged();
+    return;
+  }
+  // 練習の画面がほかへ移っていたら（貼った設定用リンクの画面など）、結果画面で上書きしない。
+  if (app.practice !== pr) return;
+  renderResult({ ...shown, outcome: settled.outcome, notebook: settled.copy, status: settled.status });
 }
 
 // ---------------------------------------------------------------------------
@@ -1098,9 +1428,14 @@ function renderResult(r) {
   const mark = grade === "a" ? hanamaru(200, { petals: 7 }) : stamp(grade === "b" ? "よくできました" : "がんばりました", grade === "b" ? "vermilion" : "indigo");
   mark.classList.add("result-mark");
 
+  // r.outcome はサーバーが決めたもの（送れたとき）か、端末で同じ基準で数えたもの（置き場へ入れたとき・
+  // 先生の試し）。送り直しても通らなかった結果は null で、スタンプもシールも出さない。
+  const outcome = r.outcome || null;
+  const cleared = Boolean(outcome?.step_cleared);
   const step = r.config.kind === "step" ? stepById(r.config.stepId) : null;
-  const st = step ? stepStatus(app.progress, step) : null;
-  const next = step && r.cleared ? STEPS[STEPS.indexOf(step) + 1] : null;
+  const st = step ? stepStatus(r.notebook, step) : null;
+  const next = step && cleared ? STEPS.find((s) => s.id === outcome.next_step_id) || null : null;
+  const stepText = step ? stepResultText(outcome, { nextTitle: next ? next.title : null, stampAccuracy: STAMP_ACCURACY }) : "";
 
   const weakBlock = r.weak.length
     ? h("section", { class: "review" },
@@ -1110,22 +1445,24 @@ function renderResult(r) {
       h("button", { class: "btn secondary", type: "button", onClick: () => startPractice(configForWeak(r.weak)) }, "見直す音だけ練習する"))
     : h("section", { class: "review clean" }, h("h3", null, "見直す音"), h("p", null, "ひとつもありません。一度目で全部読めました。"));
 
-  const prize = h("div", { class: "prize" },
-    h("p", { class: "prize-caption" }, r.isNew ? "あたらしいシール" : "シール"),
-    sticker(r.prize, { size: 96 }),
-    h("p", { class: "prize-name" }, r.prize.name));
+  const prize = outcome
+    ? h("div", { class: "prize" },
+      h("p", { class: "prize-caption" }, outcome.sticker_new ? "あたらしいシール" : "シール"),
+      sticker(r.prize, { size: 96 }),
+      h("p", { class: "prize-name" }, r.prize.name))
+    : null;
 
   const stepBlock = step
-    ? h("div", { class: `step-progress${r.cleared ? " cleared" : ""}` },
+    ? h("div", { class: `step-progress${cleared ? " cleared" : ""}` },
       h("span", { class: "step-no" }, `ステップ ${step.no}　${step.title}`),
-      stampSlots(Math.min(st.stamps, STAMPS_TO_CLEAR), STAMPS_TO_CLEAR),
-      h("p", null, r.cleared
-        ? `ステップクリア！${next ? `次は「${next.title}」です。` : "読譜の道をすべて歩きました。"}`
-        : r.stampEarned ? "スタンプをひとつ押しました。" : `正解率 ${Math.round(STAMP_ACCURACY * 100)}% でスタンプがもらえます。`))
+      stampSlots(Math.min(st.stamps || 0, STAMPS_TO_CLEAR), STAMPS_TO_CLEAR),
+      // 記録できなかった（outcome が null）ときは何も言わない（stepResultText）。
+      stepText ? h("p", null, stepText) : null)
     : null;
 
   const song = r.config.kind === "song" ? songById(r.config.songId) : null;
-  const songBlock = song ? songSheet(song, r.songBest) : null;
+  const songBlock = song ? songSheet(song, Boolean(outcome?.song_best)) : null;
+  const notice = resultNotice(r.status);
 
   const card = h("article", { class: "result paper" },
     h("div", { class: "result-head" },
@@ -1138,14 +1475,14 @@ function renderResult(r) {
     stepBlock,
     songBlock,
     h("div", { class: "result-body" }, weakBlock, prize),
-    r.saved ? null : h("p", { class: "warn" }, "記録は まだ 先生に とどいていません。この たんまつの 手帳には のこっています。"),
+    notice ? h("p", { class: r.status === "trial" ? "hint" : "warn" }, notice) : null,
     h("footer", { class: "result-actions" },
       h("button", { class: "btn ghost", type: "button", onClick: () => renderHome() }, "手帳にもどる"),
       next ? h("button", { class: "btn primary", type: "button", onClick: () => startPractice(configForStep(next)) }, "次のステップへ")
         : h("button", { class: "btn primary", type: "button", onClick: () => startPractice(app.lastConfig) }, "もう一度")));
 
   view().replaceChildren(h("div", { class: "result-wrap" }, card));
-  if (r.cleared) celebrate();
+  if (cleared) celebrate();
 }
 
 /** 読み終えた曲の全体を、紙の楽譜のように段で並べる。「聴いてみる」で旋律を鳴らす。 */
@@ -1347,30 +1684,11 @@ async function startMic() {
       answer(payload.note, "mic");
     }));
     app.mic.subs.push(det.onFrame?.((frame) => updateMeter(frame)) || null);
-    app.mic.subs.push(det.onAttack?.((a) => {
-      logStrike(a);
-      const chip = $("mic-chip");
-      chip?.classList.remove("hear");
-      void chip?.offsetWidth;
-      chip?.classList.add("hear");
-      const cur = app.practice?.score?.notes?.[app.practice.index];
-      if (cur && !a.clipping) {
-        cur.g.classList.remove("listen");
-        void cur.g.getBBox();
-        cur.g.classList.add("listen");
-      }
-      if (a.clipping) setFeedback("音が大きすぎて聴き取れません。端末を少し離してください。", "bad");
-    }) || null);
-    app.mic.subs.push(det.onPitch?.((p) => {
-      logPitch(p);
-      // 音の変わり目から立てた attack（レガート）は、確定できなくても何も言わない。
-      // こちらは「鳴ったことは確かだが読めなかった」ではなく「変わったかもしれない」
-      // という入口なので、外れたときに弾き直しを求めると、押さえているだけで注意が出る。
-      if (p.status !== "resolved" && p.attack_source !== "pitch_change" && app.practice && !app.practice.done) {
-        setFeedback(p.reject_reason === "clipped" ? "音が大きすぎます。端末を少し離してください。" : "聴き取れませんでした。もう一度、はっきり弾いてください。", "soft");
-      }
-    }) || null);
+    app.mic.subs.push(det.onAttack?.(heardAttack) || null);
+    app.mic.subs.push(det.onPitch?.(heardPitch) || null);
     app.mic.on = true;
+    // この練習はマイクを使った（結果の mic_stats を送る）。
+    if (app.practice) app.practice.micUsed = true;
     app.progress.settings.micPreferred = true;
     saveLocal();
     const cap = det.getCapability?.();
@@ -1393,6 +1711,40 @@ async function startMic() {
   } finally {
     btn.disabled = false;
     document.querySelector(".mic-illu")?.classList.remove("listening");
+  }
+}
+
+/** 打鍵が鳴った（第1段の attack）。練習中なら数える（mic_stats.attacks。音の変わり目からの attack は数えない）。 */
+function heardAttack(a) {
+  const pr = app.practice;
+  if (pr && !pr.done) countMicAttack(pr.mic, a);
+  logStrike(a);
+  const chip = $("mic-chip");
+  chip?.classList.remove("hear");
+  void chip?.offsetWidth;
+  chip?.classList.add("hear");
+  const cur = pr?.score?.notes?.[pr.index];
+  if (cur && !a.clipping) {
+    cur.g.classList.remove("listen");
+    void cur.g.getBBox();
+    cur.g.classList.add("listen");
+  }
+  if (a.clipping) setFeedback("音が大きすぎて聴き取れません。端末を少し離してください。", "bad");
+}
+
+/**
+ * 音名が決まった・決まらなかった（第2段の terminal pitch）。練習中なら数える（mic_stats の resolved・
+ * unresolved・clipped。音の変わり目からの attack の「決まらなかった」は数えない）。
+ */
+function heardPitch(p) {
+  const pr = app.practice;
+  if (pr && !pr.done) countMicPitch(pr.mic, p);
+  logPitch(p);
+  // 音の変わり目から立てた attack（レガート）は、確定できなくても何も言わない。
+  // こちらは「鳴ったことは確かだが読めなかった」ではなく「変わったかもしれない」
+  // という入口なので、外れたときに弾き直しを求めると、押さえているだけで注意が出る。
+  if (p.status !== "resolved" && p.attack_source !== "pitch_change" && pr && !pr.done) {
+    setFeedback(p.reject_reason === "clipped" ? "音が大きすぎます。端末を少し離してください。" : "聴き取れませんでした。もう一度、はっきり弾いてください。", "soft");
   }
 }
 
@@ -1439,13 +1791,13 @@ async function renderTeacher({ added = null } = {}) {
   const archived = students.filter((s) => s.archived_at);
   const cards = await Promise.all(active.map(async (s) => {
     try {
-      const [{ progress }, { results }] = await Promise.all([
+      const [{ progress, summary }, { results }] = await Promise.all([
         api(`/progress?student_id=${encodeURIComponent(s.student_id)}`),
         api(`/training-results?student_id=${encodeURIComponent(s.student_id)}`)
       ]);
-      return studentCard(s, progress, results, assignments.filter((a) => a.student_id === s.student_id));
+      return studentCard(s, progress, results, assignments.filter((a) => a.student_id === s.student_id), summary);
     } catch {
-      return studentCard(s, {}, [], []);
+      return studentCard(s, {}, [], [], null);
     }
   }));
   if (!stillSignedIn(me)) return;
@@ -1612,7 +1964,30 @@ function joinPanel(s) {
   return panel;
 }
 
-function studentCard(s, progress, results, assignments) {
+/**
+ * 生徒の手帳の「いまのステップ」とスタンプ（GET /api/v1/progress の summary。サーバーの手帳から）。
+ * 読めなかったときは何も出さない。
+ */
+function stepSummary(summary, { compact = false } = {}) {
+  if (!summary || !summary.current_step_id) return null;
+  const step = STEPS.find((x) => x.id === summary.current_step_id);
+  if (!step) return null;
+  const toClear = Number(summary.stamps_to_clear) || STAMPS_TO_CLEAR;
+  const all = Number(summary.cleared_steps) >= STEPS.length;
+  // 枠は見せるだけ。読み上げは横の「スタンプ n / 3」に任せる（同じことを二度読ませない）。
+  const slots = all ? null : stampSlots(Math.min(Number(summary.current_step_stamps) || 0, toClear), toClear);
+  slots?.setAttribute("aria-hidden", "true");
+  return h("div", { class: `sc-step${compact ? " compact" : ""}` },
+    h("div", { class: "sc-step-text" },
+      h("span", { class: "sc-step-no" }, all ? "読譜の道を すべてクリア" : `いまは ステップ ${step.no}`),
+      all ? null : h("strong", { class: "sc-step-title" }, step.title),
+      h("span", { class: "sc-step-meta" }, `クリアしたステップ ${Number(summary.cleared_steps) || 0} / ${STEPS.length}`)),
+    all ? null : h("div", { class: "sc-step-stamps" },
+      slots,
+      h("span", { class: "sc-step-caption" }, `スタンプ ${Math.min(Number(summary.current_step_stamps) || 0, toClear)} / ${toClear}`)));
+}
+
+function studentCard(s, progress, results, assignments, summary) {
   const acc = progress?.average_accuracy || 0;
   const last = results[0];
   const weak = (progress?.weak_notes || []).map((w) => w.note).filter((n) => ALL_NOTES.includes(n)).slice(0, 4);
@@ -1621,6 +1996,7 @@ function studentCard(s, progress, results, assignments) {
   h("div", { class: "sc-top" },
     h("span", { class: "avatar" }, Array.from(s.name || "生")[0]),
     h("div", null, h("h3", null, s.name), h("span", { class: "sc-meta" }, `${s.level}${last ? `・最後の練習 ${formatDay(last.created_at)}` : "・まだ練習なし"}`))),
+  stepSummary(summary, { compact: true }),
   h("div", { class: "sc-stats" },
     stat(String(progress?.sessions || 0), "回", "練習"),
     stat(pct(acc), "%", "正解率"),
@@ -1634,6 +2010,7 @@ async function renderStudentDetail(s) {
   view().replaceChildren(h("div", { class: "loading-note" }, `${s.name} さんの記録を開いています…`));
   const me = app.account;
   let progress = {};
+  let summary = null;
   let results = [];
   let assignments = [];
   try {
@@ -1643,6 +2020,7 @@ async function renderStudentDetail(s) {
       api("/assignments")
     ]);
     progress = pRes.progress;
+    summary = pRes.summary || null;
     results = rRes.results;
     assignments = aRes.assignments.filter((a) => a.student_id === s.student_id);
   } catch (e) {
@@ -1660,6 +2038,7 @@ async function renderStudentDetail(s) {
         stat(pct(progress.average_accuracy), "%", "平均正解率"),
         stat(secondsLabel(progress.average_reaction_ms), "秒", "1 音の速さ"),
         stat(String(progress.streak_days || 0), "日", "れんぞく"))),
+    summary ? h("section", { class: "card-soft" }, sectionHead("読譜の道", ""), stepSummary(summary)) : null,
     h("div", { class: "detail-grid" },
       h("section", { class: "card-soft" }, sectionHead("正解率の移り変わり", `最近 ${Math.min(results.length, 16)} 回`), trendChart(results.slice(0, 16).reverse())),
       h("section", { class: "card-soft" }, sectionHead("迷っている音", weak.length ? `${weak.length} つ` : ""),
@@ -1810,14 +2189,7 @@ function bindChrome() {
   form.sensitivity.addEventListener("input", () => { $("sens-out").textContent = form.sensitivity.value; });
   $("mic-start").addEventListener("click", startMic);
   document.querySelectorAll("#mic-sheet [data-close]").forEach((b) => b.addEventListener("click", () => $("mic-sheet").close()));
-  window.addEventListener("keydown", (e) => {
-    if (!app.practice || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
-    if (document.querySelector("dialog[open]")) return;
-    const k = keyForCode(e.code);
-    if (!k) return;
-    e.preventDefault();
-    app.keyboard?.press(k.note);
-  });
+  window.addEventListener("keydown", pressComputerKey);
   window.addEventListener("pagehide", stopMic);
   // 向きや窓の大きさが変わったら、練習中のページの譜面を置き直す（小節の割り付けは変えない）。
   // requestAnimationFrame へ回さずにその場で行う。置き直しは軽く（幅を 1 つ書くだけ）、

@@ -805,18 +805,6 @@ function createStore(db) {
     },
 
     /**
-     * 練習結果を 1 件保存する（計画書 D5）。`update` があれば、同じトランザクションの中で
-     * その生徒の手帳を読み、`update(いまの手帳 | null)` が返す `{ notebook, outcome }` で書き換える。
-     * `update` は同期関数でなければならない。
-     *
-     * client_result_id が同じ生徒の結果に既にあれば、何も書かずに、保存済みの結果・そのときの
-     * outcome・いまの手帳を `duplicate: true` で返す（二重に数えない）。確かめるのは BEGIN IMMEDIATE
-     * の中なので、同じ結果が同時に届いても（別のプロセスからでも）保存されるのは 1 件だけ。
-     * 調べるのは同じ生徒の中だけで、別の生徒の結果や手帳を返すことはない。
-     *
-     * 返す result は保存した行を読み直したもの（GET /api/v1/training-results と同じ形）。
-     */
-    /**
      * その生徒が既に送った client_result_id の結果（再送への答え）。無ければ null。server.js は本文を検査する
      * より前にこれで答える（ID の一覧が変わった後の再送も 200 で返すため）。recordTrainingResult も、
      * トランザクションの中でもう一度これと同じことを確かめる。
@@ -833,6 +821,18 @@ function createStore(db) {
       };
     },
 
+    /**
+     * 練習結果を 1 件保存する（計画書 D5）。`update` があれば、同じトランザクションの中で
+     * その生徒の手帳を読み、`update(いまの手帳 | null)` が返す `{ notebook, outcome }` で書き換える。
+     * `update` は同期関数でなければならない。
+     *
+     * client_result_id が同じ生徒の結果に既にあれば、何も書かずに、保存済みの結果・そのときの
+     * outcome・いまの手帳を `duplicate: true` で返す（二重に数えない）。確かめるのは BEGIN IMMEDIATE
+     * の中なので、同じ結果が同時に届いても（別のプロセスからでも）保存されるのは 1 件だけ。
+     * 調べるのは同じ生徒の中だけで、別の生徒の結果や手帳を返すことはない。
+     *
+     * 返す result は保存した行を読み直したもの（GET /api/v1/training-results と同じ形）。
+     */
     recordTrainingResult(result, update = null) {
       return atomically(() => {
         if (result.client_result_id) {

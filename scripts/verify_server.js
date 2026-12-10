@@ -50,6 +50,7 @@ const MUST_SERVE = [
   "/ui/store.js",
   "/ui/songs.js",
   "/ui/session.js",
+  "/ui/sync.js",
   "/audio/onset-worklet.js",
   "/audio/pitch-worker.js",
   "/terms.html",
@@ -255,6 +256,18 @@ async function signIn(base) {
   if (!cookie) throw new Error("demo login did not set a session cookie; update signIn() for the current authentication");
   const headers = { "Content-Type": "application/json", Origin: base, Cookie: cookie.pair };
   return { teacherId: account.account_id, email: account.email, headers };
+}
+
+// 生徒としてあいことばで参加し、以後のリクエストに付けるヘッダーを返す。入れなければ null。
+async function joinAsStudent(base, code) {
+  const response = await fetch(`${base}/api/v1/auth/join`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: base },
+    body: JSON.stringify({ code })
+  });
+  const cookie = response.status === 200 ? sessionCookieFrom(response) : null;
+  if (!cookie) return null;
+  return { headers: { "Content-Type": "application/json", Origin: base, Cookie: cookie.pair } };
 }
 
 // 生の HTTP リクエストを 1 本送り、応答（あれば）を返す。fetch は不正な Host ヘッダーを送らせない。
@@ -472,12 +485,76 @@ async function verifyConcurrentWrites(workDir) {
 
     const before = (await list("/students", "students")).items.length;
     const studentIds = [];
+    const joinCodes = [];
     for (let i = 0; i < BURST.students; i += 1) {
       const response = await post("/students", { name: `verify-${i}` });
       check(response.status === 201, `生徒 ${i + 1} 人目の追加は 201`, `実際は ${response.status}`);
-      if (response.status === 201) studentIds.push((await response.json()).student.student_id);
+      if (response.status === 201) {
+        const { student } = await response.json();
+        studentIds.push(student.student_id);
+        joinCodes.push(student.join_code);
+      }
     }
     if (studentIds.length < BURST.students) return;
+    // 手帳を更新する結果（D5）は生徒本人からだけ受ける（WP-4b。先生は 403）。1 人目の生徒として参加して送る。
+    const studentSession = await joinAsStudent(base, joinCodes[0]);
+    check(Boolean(studentSession), "1 人目の生徒があいことばで参加できる");
+    if (!studentSession) return;
+    const byTeacher = await post("/training-results", {
+      student_id: studentIds[0], client_result_id: "verify-by-teacher", kind: "step", step_id: "doremi",
+      total_questions: 1, correct_count: 1, accuracy: 1, local_day: new Date().toISOString().slice(0, 10)
+    });
+    // 403 ではなく 409（WP-4b の F3）。403 だと、同じブラウザで先生が入ったときに生徒の画面が結果を捨てた。
+    const byTeacherBody = await byTeacher.json().catch(() => null);
+    check(
+      byTeacher.status === 409 && byTeacherBody?.error?.code === "ACCOUNT_MISMATCH" && !byTeacherBody?.result,
+      "先生が送った手帳を更新する結果（D5）は 409 ACCOUNT_MISMATCH で、何も返さない", `実際は ${byTeacher.status}`
+    );
+    // 練習した生徒（本文の student_id）とセッションの生徒が違えば 409 で、保存しない（WP-4b の F2）。
+    const mismatchId = "verify-mismatch-0001";
+    const mismatch = await fetch(`${base}/api/v1/training-results`, {
+      method: "POST", headers: studentSession.headers,
+      body: JSON.stringify({
+        student_id: studentIds[1], client_result_id: mismatchId, kind: "step", step_id: "doremi",
+        total_questions: 1, correct_count: 1, accuracy: 1, local_day: new Date().toISOString().slice(0, 10)
+      })
+    });
+    const mismatchBody = await mismatch.json().catch(() => null);
+    const listed = async (url, headers) => (await (await fetch(url, { headers })).json()).results || [];
+    const mismatchStored = [
+      ...(await listed(`${base}/api/v1/training-results`, studentSession.headers)),
+      ...(await listed(`${base}/api/v1/training-results?student_id=${studentIds[1]}`, session.headers))
+    ].filter((r) => r.client_result_id === mismatchId);
+    // 生徒のセッションの読み出しに別の生徒の指定があれば、本人の分を返さずに 409（WP-4b の F4）。
+    const otherReads = [];
+    for (const route of ["/progress", "/training-results"]) {
+      const response = await fetch(`${base}/api/v1${route}?student_id=${studentIds[1]}`, { headers: studentSession.headers });
+      const payload = await response.json().catch(() => null);
+      otherReads.push(response.status === 409 && payload?.error?.code === "ACCOUNT_MISMATCH" && Object.keys(payload).length === 1 ? "ok" : `${route} ${response.status}`);
+    }
+    check(otherReads.every((r) => r === "ok"), "生徒が別の生徒を指定した読み出し（進み具合・練習結果）は 409 で、何も返さない", otherReads.join(", "));
+    // タブの名乗り（X-Onkan-Account）がクッキーの本人と違う書き込みは、何もせずに 409（WP-4b の F5。同じブラウザの
+    // 別のタブでほかの先生が入り、先生 A のタブのクッキーが替わった）。
+    const claimOther = { ...session.headers, "X-Onkan-Account": "tch_verify_someone_else" };
+    const studentsBeforeClaim = (await list("/students", "students")).items.length;
+    const claimWrites = [];
+    for (const [route, body] of [["/students", { name: "verify-other-tab" }], ["/assignments", { student_id: studentIds[0], title: "verify-other-tab" }]]) {
+      const response = await fetch(`${base}/api/v1${route}`, { method: "POST", headers: claimOther, body: JSON.stringify(body) });
+      const payload = await response.json().catch(() => null);
+      claimWrites.push(response.status === 409 && payload?.error?.code === "ACCOUNT_MISMATCH" ? "ok" : `${route} ${response.status}`);
+    }
+    const claimStored = (await list("/students", "students")).items.length - studentsBeforeClaim
+      + (await list("/assignments", "assignments")).items.filter((a) => a.title === "verify-other-tab").length;
+    check(
+      claimWrites.every((r) => r === "ok") && claimStored === 0,
+      "タブの名乗りがクッキーの本人と違う書き込み（生徒の追加・宿題）は 409 で、保存されない",
+      `${claimWrites.join(", ")}、保存 ${claimStored} 件`
+    );
+    check(
+      mismatch.status === 409 && mismatchBody?.error?.code === "ACCOUNT_MISMATCH" && !mismatchBody?.result && mismatchStored.length === 0,
+      "生徒が別の生徒の student_id を書いた結果は 409 で、どちらの生徒にも保存されない",
+      `実際は ${mismatch.status}、保存 ${mismatchStored.length} 件`
+    );
 
     const jobs = [];
     for (let i = 0; i < BURST.results; i += 1) {
@@ -495,10 +572,12 @@ async function verifyConcurrentWrites(workDir) {
       jobs.push(post("/assignments", { student_id: studentIds[i % studentIds.length], title: `verify-${i}` }));
     }
     const notebookStudent = studentIds[0];
+    const postAsStudent = (route, body) => fetch(`${base}/api/v1${route}`, { method: "POST", headers: studentSession.headers, body: JSON.stringify(body) });
     const today = new Date().toISOString().slice(0, 10);
     const notebookJobs = [];
     for (let i = 0; i < BURST.notebookResults; i += 1) {
-      notebookJobs.push(post("/training-results", {
+      notebookJobs.push(postAsStudent("/training-results", {
+        // 画面と同じく、練習した生徒の student_id を載せる（WP-4b の F2）。
         student_id: notebookStudent,
         client_result_id: `verify-notebook-${i % BURST.notebookIds}`,
         kind: "step",
