@@ -1,0 +1,82 @@
+# OS-generated files
+.DS_Store
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# Logs
+logs/
+*.log
+*.log.*
+*.pid
+
+# Environment files
+.env
+.env.local
+.env.*.local
+
+# Dependency directories
+node_modules/
+
+# Build outputs
+dist/
+build/
+coverage/
+.cache/
+.tmp/
+.temp/
+.certs/
+.next/
+.vercel/
+.nuxt/
+.svelte-kit/
+storybook-static/
+
+# Tooling
+.vscode/
+.idea/
+*.swp
+
+# Misc
+*.tmp
+*.bak
+*.orig
+data/runtime/state.test.json
+data/runtime/*.local.json
+# 先生・生徒・練習結果の保存先（server/db.js）。WAL の -wal と -shm も同じ場所にできる。
+data/runtime/*.sqlite
+data/runtime/*.sqlite-wal
+data/runtime/*.sqlite-shm
+data/runtime/*.sqlite-journal
+# scripts/backup.js restore が脇へ移した前の DB と、書きかけの写し（WP-5）
+data/runtime/*.before-restore-*
+data/runtime/*.restoring
+data/runtime/*.partial
+
+# Pitch evaluation corpora (T-604)
+# 第三者の生コーパスとダウンロード時の規約キャプチャはGitへ入れない。
+# docs/LICENSE_POLICY.md の「Keep third-party raw corpora outside the public
+# static tree and outside Git by default」に従う。
+# 台帳 data/pitch-eval/sources.json と要約証拠 LICENSE_EVIDENCE.md は追跡する。
+data/pitch-eval/raw/
+data/pitch-eval/proof/
+data/pitch-eval/work/
+
+# Lab recordings (T-609)
+# 自宅で録った生音とその再生成物はGitへ入れない。
+# 裁定台帳 data/lab-recordings/adjudications.json だけは証拠として追跡する。
+data/lab-recordings/**/*.wav
+data/lab-recordings/**/*.jsonl
+data/lab-recordings/**/*.csv
+reports/lab-replay/**/review/
+
+# 実録音の一括評価（scripts/lab_corpus.js）の出力。生音から作る派生物なので追跡しない。
+reports/lab-corpus/
+# 実録音の打鍵を並べ直した旋律ベンチの出力。lab-corpus の manifest から作り直せる。
+reports/lab-melody/
+
+# -dirty の付く報告は、コミットしていない作業ツリーで作ったもの。コミット済みの状態を
+# 指さないのでリリースの証拠にならず、追跡しない（AGENTS.md 10 章）。
+reports/*-dirty.md
+reports/corpus/*-dirty.*
+reports/lab-replay/*-dirty/

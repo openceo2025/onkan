@@ -1,103 +1,107 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="ja">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>初見トレーニング</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f7f2e7">
+  <meta name="description" content="Onkan — ピアノ教室の読譜を、毎日五分の手帳に。紙の楽譜と同じ譜面を読んで、実際のピアノで答える読譜トレーニング。">
+  <title>Onkan — 読譜手帳</title>
+  <!-- 譜面の記号（Noto Music）は自前で配る（styles.css の @font-face）。和文の 2 書体だけ Google Fonts から読む。
+       Google Fonts が遮られても、和文は端末の明朝・ゴシックで出る。 -->
+  <link rel="preload" href="./fonts/NotoMusic-Regular.ttf" as="font" type="font/ttf" crossorigin>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@500;700;800&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap">
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
-    <section id="wrap">
-      <header>
-        <h2>読譜トレーニング</h2>
+  <a class="skip-link" href="#view">本文へ</a>
+  <header class="topbar" id="topbar" hidden>
+    <button class="brand" type="button" id="brand" aria-label="手帳のはじめへ">
+      <span class="brand-mark" aria-hidden="true">&#x1D11E;</span>
+      <span class="brand-name">Onkan</span>
+    </button>
+    <nav class="topnav" id="topnav" aria-label="メニュー"></nav>
+    <div class="topbar-right">
+      <span class="whoami" id="whoami"></span>
+      <button class="icon-btn" type="button" id="open-settings" aria-label="設定">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8Zm8.2 4.8-1.7-.5a6.9 6.9 0 0 0-.5-1.3l.8-1.6a.8.8 0 0 0-.1-.9l-1.2-1.2a.8.8 0 0 0-.9-.1l-1.6.8c-.4-.2-.9-.4-1.3-.5l-.5-1.7a.8.8 0 0 0-.8-.6h-1.7a.8.8 0 0 0-.8.6l-.5 1.7c-.5.1-.9.3-1.3.5l-1.6-.8a.8.8 0 0 0-.9.1L4.4 9.1a.8.8 0 0 0-.1.9l.8 1.6c-.2.4-.4.9-.5 1.3l-1.7.5a.8.8 0 0 0-.6.8v1.7c0 .4.2.7.6.8l1.7.5c.1.5.3.9.5 1.3l-.8 1.6a.8.8 0 0 0 .1.9l1.2 1.2c.3.3.6.3.9.1l1.6-.8c.4.2.9.4 1.3.5l.5 1.7c.1.4.4.6.8.6h1.7c.4 0 .7-.2.8-.6l.5-1.7c.5-.1.9-.3 1.3-.5l1.6.8c.3.2.7.1.9-.1l1.2-1.2c.3-.3.3-.6.1-.9l-.8-1.6c.2-.4.4-.9.5-1.3l1.7-.5c.4-.1.6-.4.6-.8v-1.7c0-.4-.2-.7-.6-.8Z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main id="view" class="view" tabindex="-1"></main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <dialog class="sheet" id="settings-sheet" aria-labelledby="settings-title">
+    <form method="dialog" class="sheet-inner" id="settings-form">
+      <header class="sheet-head">
+        <h2 id="settings-title">設定</h2>
+        <button class="icon-btn" value="close" aria-label="閉じる">&times;</button>
       </header>
-      <!-- 譜面描画用キャンバス（VexFlow） -->
-      <div id="score"></div>
-      <!-- リアルタイムイコライザー用キャンバス -->
-      <canvas id="eq" width="800" height="200"></canvas>
-      <!-- ピアノ（VexFlow） -->
-      <section id="main">
-        <div class="nowplaying"></div>
-        <div class="keys">
-          <div data-key="65" class="key" data-note="C">
-              <span class="hints">A</span>
-          </div>
-          <div data-key="87" class="key sharp" data-note="C#">
-              <span class="hints">W</span>
-          </div>
-          <div data-key="83" class="key" data-note="D">
-              <span class="hints">S</span>
-          </div>
-          <div data-key="69" class="key sharp" data-note="D#">
-              <span class="hints">E</span>
-          </div>
-          <div data-key="68" class="key" data-note="E">
-              <span class="hints">D</span>
-          </div>
-          <div data-key="70" class="key" data-note="F">
-              <span class="hints">F</span>
-          </div>
-          <div data-key="84" class="key sharp" data-note="F#">
-              <span class="hints">T</span>
-          </div>
-          <div data-key="71" class="key" data-note="G">
-              <span class="hints">G</span>
-          </div>
-          <div data-key="89" class="key sharp" data-note="G#">
-              <span class="hints">Y</span>
-          </div>
-          <div data-key="72" class="key" data-note="A">
-              <span class="hints">H</span>
-          </div>
-          <div data-key="85" class="key sharp" data-note="A#">
-              <span class="hints">U</span>
-          </div>
-          <div data-key="74" class="key" data-note="B">
-              <span class="hints">J</span>
-          </div>
-          <div data-key="75" class="key" data-note="C">
-              <span class="hints">K</span>
-          </div>
-          <div data-key="79" class="key sharp" data-note="C#">
-              <span class="hints">O</span>
-          </div>
-          <div data-key="76" class="key" data-note="D">
-              <span class="hints">L</span>
-          </div>
-          <div data-key="80" class="key sharp" data-note="D#">
-              <span class="hints">P</span>
-          </div>
-          <div data-key="186" class="key" data-note="E">
-              <span class="hints">;</span>
-          </div>
+      <section class="setting-group">
+        <h3>鍵盤の文字</h3>
+        <div class="segmented" role="radiogroup" aria-label="鍵盤の文字">
+          <label><input type="radio" name="keyLabels" value="none"><span>なし</span></label>
+          <label><input type="radio" name="keyLabels" value="doremi"><span>ドレミ</span></label>
+          <label><input type="radio" name="keyLabels" value="abc"><span>CDE</span></label>
         </div>
-        <audio data-key="65" src="./wav/040.wav"></audio>
-        <audio data-key="87" src="./wav/041.wav"></audio>
-        <audio data-key="83" src="./wav/042.wav"></audio>
-        <audio data-key="69" src="./wav/043.wav"></audio>
-        <audio data-key="68" src="./wav/044.wav"></audio>
-        <audio data-key="70" src="./wav/045.wav"></audio>
-        <audio data-key="84" src="./wav/046.wav"></audio>
-        <audio data-key="71" src="./wav/047.wav"></audio>
-        <audio data-key="89" src="./wav/048.wav"></audio>
-        <audio data-key="72" src="./wav/049.wav"></audio>
-        <audio data-key="85" src="./wav/050.wav"></audio>
-        <audio data-key="74" src="./wav/051.wav"></audio>
-        <audio data-key="75" src="./wav/052.wav"></audio>
-        <audio data-key="79" src="./wav/053.wav"></audio>
-        <audio data-key="76" src="./wav/054.wav"></audio>
-        <audio data-key="80" src="./wav/055.wav"></audio>
-        <audio data-key="186" src="./wav/056.wav"></audio>
-        <div id="note-display"></div>
-        </section>
-    </section>
-    <video playsinline autoplay muted loop id="bgvid" poster="http://carolinegabriel.com/demo/js-keyboard/video/bg.jpg">
-        <source src="http://carolinegabriel.com/demo/js-keyboard/video/bg.mp4" type="video/mp4">
-    </video>
-    <script src="https://cdn.jsdelivr.net/npm/vexflow@4.2.5/build/cjs/vexflow.min.js"></script>
-    <script src="./score.js"></script>
-    <script src="./eq.js"></script>
-    <script src="./piano.js"></script>
-    <script src="./training.js"></script>
+        <p class="setting-note">楽譜を読む練習なので、慣れてきたら「なし」がおすすめです。</p>
+      </section>
+      <section class="setting-group">
+        <h3>画面の鍵盤の音</h3>
+        <label class="switch"><input type="checkbox" name="sound"><span class="switch-track"></span><span>鳴らす</span></label>
+        <p class="setting-note">マイクで聴いている間は、自分の音を拾わないように鳴らしません。</p>
+      </section>
+      <section class="setting-group" id="mic-tuning">
+        <h3>マイクの聴き取り</h3>
+        <label class="range-row">感度 <input type="range" name="sensitivity" min="0" max="100" step="1"><output id="sens-out"></output></label>
+        <label class="range-row">オクターブ補正
+          <select name="octave">
+            <option value="-2">−2</option><option value="-1">−1</option><option value="0">0</option><option value="1">+1</option><option value="2">+2</option>
+          </select>
+        </label>
+        <p class="setting-note">オクターブ補正は、端末や電子ピアノの設定で音がずれて聞こえるときだけ使います。</p>
+      </section>
+      <footer class="sheet-foot">
+        <button class="btn ghost" type="button" id="logout">ログアウト</button>
+        <button class="btn" value="close">閉じる</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog class="sheet" id="mic-sheet" aria-labelledby="mic-title">
+    <div class="sheet-inner">
+      <header class="sheet-head">
+        <h2 id="mic-title">ピアノで答える</h2>
+        <button class="icon-btn" type="button" data-close aria-label="閉じる">&times;</button>
+      </header>
+      <div class="mic-steps">
+        <div class="mic-illu" aria-hidden="true">
+          <span class="mic-dot"></span><span class="mic-ring"></span><span class="mic-ring r2"></span>
+        </div>
+        <p class="mic-lead" id="mic-lead">ピアノの近く（50cm〜1m）に端末を置いて、マイクの使用を許可してください。はじめの一秒は、お部屋の静かさを測ります。</p>
+        <p class="mic-state" id="mic-state"></p>
+      </div>
+      <section class="mic-log" id="mic-log" hidden aria-label="聴き取りの記録">
+        <div class="meter" aria-hidden="true">
+          <div class="meter-bar"><span class="meter-floor" id="meter-floor"></span><span class="meter-fill" id="meter-fill"></span><span class="meter-clip"></span></div>
+          <div class="meter-scale"><span>静か</span><span>ちょうどよい</span><span>大きすぎ</span></div>
+        </div>
+        <p class="meter-text" id="meter-text"></p>
+        <ol class="strike-log" id="strike-log"></ol>
+      </section>
+      <footer class="sheet-foot">
+        <button class="btn ghost" type="button" data-close>画面の鍵盤で答える</button>
+        <button class="btn primary" type="button" id="mic-start">マイクを使う</button>
+      </footer>
+    </div>
+  </dialog>
+
+  <script src="./pitch-engine.js"></script>
+  <script src="./detector.js"></script>
+  <script src="./monitoring.js"></script>
+  <script type="module" src="./app.js"></script>
 </body>
 </html>

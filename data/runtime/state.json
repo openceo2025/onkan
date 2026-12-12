@@ -1,0 +1,17 @@
+{
+  "sessions": {},
+  "events": [],
+  "results": [],
+  "client_errors": [],
+  "webhook_events": [],
+  "entitlements": {
+    "anonymous": {
+      "subscription": {
+        "status": "inactive",
+        "plan": null,
+        "valid_until": null
+      },
+      "contents": []
+    }
+  }
+}

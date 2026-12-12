@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "note": "T-604 の外部コーパス台帳。docs/LICENSE_POLICY.md「Pitch Evaluation Corpora」の必須項目をすべて満たすエントリだけを置く。ここに無い音源は scripts/run_pitch_corpus.js が1バイトも読まない。生の書庫と規約キャプチャは .gitignore で Git の外に置く（再配布を避けるため）ので、再現には source_url からの再取得と sha256 の一致が要る。",
+  "excluded_sources": [
+    {
+      "title": "Philharmonia Orchestra sound samples",
+      "reason": "配布条件が「サンプルそのものを as is で販売・提供してはならない」であり再配布不可。ローカル参考評価に限れば使えるが、今回の合格証拠には採らない。"
+    },
+    {
+      "title": "University of Iowa Musical Instrument Samples",
+      "reason": "「without restrictions」という文言はあるが正式なライセンス条文・権利者表示が無く、再配布可否を書面で確認できていない。確認が取れるまで reference_only 相当として不使用。"
+    },
+    {
+      "title": "MAESTRO / MAPS / Good-Sounds",
+      "reason": "非商用条項を含むため、docs/LICENSE_POLICY.md により商品開発の tuning・gate・CI・公表主張へ使わない。"
+    },
+    {
+      "title": "NSynth",
+      "reason": "CC BY 4.0 で再配布可だが 16 kHz 配布であり、流す前に必ず再標本化が要る。派生処理が挟まるうえ Nyquist 8 kHz で高次倍音が落ち、T-606 のスペクトル候補の根拠が弱くなるため今回は採らない。"
+    }
+  ],
+  "sources": [
+    {
+      "source_id": "tinysol",
+      "title": "TinySOL",
+      "source_url": "https://doi.org/10.5281/zenodo.3685367",
+      "version": "6.0 (2020-02-24)",
+      "downloaded_at": "2026-08-12",
+      "archive_file": "TinySOL.tar.gz",
+      "sha256": "a537e5de4f64edf0a56032369f66fc76adcb67db875e466f54cad2999e00364c",
+      "publisher_md5": "36030a7fe389da86c3419e5ee48e3b7f",
+      "publisher_size_bytes": 1026917185,
+      "license_id": "CC-BY-4.0",
+      "license_version": "4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "license_proof_path": "data/pitch-eval/proof/tinysol-zenodo-3685367.html",
+      "license_proof_captured_at": "2026-08-12",
+      "attribution_text": "TinySOL by Carmine Emanuele Cella, Daniele Ghisi, Vincent Lostanlen, Fabien Lévy, Joshua Fineberg and Yan Maresz, licensed CC BY 4.0.",
+      "attribution_display_location": "reports/corpus/*.md and docs/LICENSE_POLICY.md",
+      "modification_notice": "none",
+      "commercial_use_allowed": true,
+      "redistribution_allowed": true,
+      "derivatives_allowed": true,
+      "usage_scope": "local_evaluation",
+      "conversion_notes": "none. 配布物が 44.1 kHz mono 16-bit WAV なので復号も再標本化もせずそのまま読む。ordinario かつ C4-E5 の単音だけを選ぶ。",
+      "additional_restrictions_added": false,
+      "corpus": {
+        "kind": "tinysol",
+        "audio_root": ".",
+        "metadata_file": "TinySOL_metadata.csv",
+        "split_policy": {
+          "unit": "instrument",
+          "holdout": ["Viola", "Flute", "Oboe", "Trumpet in C"],
+          "rationale": "楽器単位で切る。holdout は弦・フルート・ダブルリード・金管を1つずつ含み、train に同じ楽器の別テイクが残らないようにしている。Accordion は TinySOL 唯一の鍵盤なので train に残す。"
+        }
+      }
+    },
+    {
+      "source_id": "salamander",
+      "title": "Salamander Grand Piano V3 (44.1 kHz 16-bit)",
+      "source_url": "https://freepats.zenvoid.org/Piano/acoustic-grand-piano.html",
+      "version": "V3+20161209",
+      "downloaded_at": "2026-08-12",
+      "archive_file": "SalamanderGrandPianoV3_44khz16bit.tar.xz",
+      "sha256": "58750eb1366761e187f71ddb9b932355ea894d28ec4331e74ab8acb44c819936",
+      "publisher_size_bytes": 412313804,
+      "license_id": "CC-BY-3.0",
+      "license_version": "3.0",
+      "license_url": "https://creativecommons.org/licenses/by/3.0/",
+      "license_proof_path": "data/pitch-eval/proof/salamander-README-in-archive.txt",
+      "license_proof_captured_at": "2026-08-12",
+      "attribution_text": "Salamander Grand Piano by Alexander Holm, licensed CC BY 3.0.",
+      "attribution_display_location": "reports/corpus/*.md and docs/LICENSE_POLICY.md",
+      "modification_notice": "none",
+      "commercial_use_allowed": true,
+      "redistribution_allowed": true,
+      "derivatives_allowed": true,
+      "usage_scope": "local_evaluation",
+      "conversion_notes": "none. 44.1 kHz 16-bit 配布は WAV なので変換しない。実録音キーだけを読み、SFZ移調はしない。よって C4-E5 のうち実音があるのは C4/D#4/F#4/A4/C5/D#5 の6鍵で、残り11半音はピアノ音源では埋まらない。rel/harmS/pedal のサンプルは打鍵ではないので読み込み対象に入れない。",
+      "additional_restrictions_added": false,
+      "corpus": {
+        "kind": "salamander",
+        "audio_root": "SalamanderGrandPianoV3_44.1khz16bit/44.1khz16bit",
+        "split_policy": {
+          "unit": "velocity_layer",
+          "holdout": ["v2", "v6", "v10", "v14"],
+          "rationale": "ピアノは1楽器なので楽器単位で切れない。ベロシティ層は別テイクの録音なのでこれを分割単位にする。holdout は pp / mf / ff に散らし、強弱のどこかだけで合格する状態を隠せないようにしている。"
+        }
+      }
+    }
+  ]
+}

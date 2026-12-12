@@ -1,0 +1,34 @@
+name: ci
+
+# 2026-12-10（WP-5）に直した。以前は deploy の job の `if:` で `secrets` を参照していて、GitHub Actions は
+# job の `if` で `secrets` を読めないので、ワークフローのファイルそのものが不正として 0 秒で失敗していた
+# （WP-0 以降の push が全部そうだった）。本番への配置は docs/DEPLOY.md の手順で手で行うので、deploy の job は
+# 置かない。Node は 24（サーバーとテストが node:sqlite を使う。Node 20 には無い）。
+
+on:
+  push:
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - name: Run tests
+        run: npm test
+
+      - name: Verify the server from outside
+        run: npm run verify:server

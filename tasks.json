@@ -1,0 +1,748 @@
+{
+  "meta": {
+    "project": "onkan-web-service",
+    "version": "1.2.0",
+    "last_updated": "2026-12-12",
+    "status_values": [
+      "TODO",
+      "DOING",
+      "BLOCKED",
+      "DONE"
+    ],
+    "owner_values": [
+      "agent",
+      "user",
+      "shared"
+    ],
+    "source_of_truth": true,
+    "notes": "tasks.json is the canonical task tracker. Human-readable tasks file should be kept in sync.",
+    "summary": {
+      "total": 55,
+      "done": 45,
+      "doing": 0,
+      "blocked": 4,
+      "todo": 6,
+      "progress_percent": 81.8
+    }
+  },
+  "milestones": [
+    {
+      "id": "M0",
+      "title": "設計固定",
+      "status": "DONE",
+      "progress_percent": 100
+    },
+    {
+      "id": "M1",
+      "title": "公開基盤",
+      "status": "DOING",
+      "progress_percent": 67
+    },
+    {
+      "id": "M2",
+      "title": "ゲームMVP",
+      "status": "DONE",
+      "progress_percent": 100
+    },
+    {
+      "id": "M3",
+      "title": "品質改善",
+      "status": "DOING",
+      "progress_percent": 83
+    },
+    {
+      "id": "M4",
+      "title": "運用基盤",
+      "status": "DONE",
+      "progress_percent": 100
+    },
+    {
+      "id": "M5",
+      "title": "有料化準備",
+      "status": "DOING",
+      "progress_percent": 50
+    },
+    {
+      "id": "M6",
+      "title": "音程検出の商品化",
+      "status": "DOING",
+      "progress_percent": 89
+    },
+    {
+      "id": "M7",
+      "title": "クローズドβ公開",
+      "status": "DOING",
+      "progress_percent": 75
+    },
+    {
+      "id": "M8",
+      "title": "課金と集客",
+      "status": "TODO",
+      "progress_percent": 0
+    }
+  ],
+  "tasks": [
+    {
+      "id": "T-001",
+      "milestone_id": "M0",
+      "title": "技術仕様書（API/データ構造/画面遷移/判定仕様）作成",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [],
+      "done_criteria": "TECH_SPEC.md が作成済み",
+      "notes": "2026-02-22 completed"
+    },
+    {
+      "id": "T-002",
+      "milestone_id": "M0",
+      "title": "タスク管理ファイル作成",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [],
+      "done_criteria": "tasks が作成済み",
+      "notes": "2026-02-22 completed"
+    },
+    {
+      "id": "T-003",
+      "milestone_id": "M0",
+      "title": "APIエラーモデルの実装方針確定",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-001"
+      ],
+      "done_criteria": "エラーコード一覧を仕様追記",
+      "notes": "Done: docs/API_ERROR_CODES.md added."
+    },
+    {
+      "id": "T-004",
+      "milestone_id": "M0",
+      "title": "判定パラメータ初期値の実測計画作成",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-001"
+      ],
+      "done_criteria": "テスト手順と評価軸を定義",
+      "notes": "Done: docs/PITCH_EVAL_PLAN.md added."
+    },
+    {
+      "id": "T-005",
+      "milestone_id": "M0",
+      "title": "ライセンス運用ポリシー（曲/音源/譜面）作成",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-001"
+      ],
+      "done_criteria": "台帳テンプレート作成",
+      "notes": "Done: docs/LICENSE_POLICY.md and docs/LICENSE_LEDGER_TEMPLATE.csv added."
+    },
+    {
+      "id": "T-101",
+      "milestone_id": "M1",
+      "title": "デプロイ先選定（Cloudflare/Netlify/Vercel）",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-003"
+      ],
+      "done_criteria": "採用先を決定し理由を記録",
+      "notes": "Done: docs/DEPLOYMENT_DECISION.md (Cloudflare Pages + Functions)."
+    },
+    {
+      "id": "T-102",
+      "milestone_id": "M1",
+      "title": "独自ドメイン取得・DNS設定",
+      "status": "BLOCKED",
+      "owner": "user",
+      "depends_on": [
+        "T-101"
+      ],
+      "done_criteria": "prod と stg が名前解決可能",
+      "notes": "Blocked: user must purchase/configure custom domain and DNS."
+    },
+    {
+      "id": "T-103",
+      "milestone_id": "M1",
+      "title": "HTTPS証明書有効化",
+      "status": "BLOCKED",
+      "owner": "user",
+      "depends_on": [
+        "T-102"
+      ],
+      "done_criteria": "常時HTTPS化が確認済み",
+      "notes": "Blocked: depends on T-102 and provider-side certificate issuance."
+    },
+    {
+      "id": "T-104",
+      "milestone_id": "M1",
+      "title": "CI/CDパイプライン構築",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-101"
+      ],
+      "done_criteria": "main反映で自動デプロイ",
+      "notes": "Done: .github/workflows/ci-cd.yml added (test + deploy webhook)."
+    },
+    {
+      "id": "T-105",
+      "milestone_id": "M1",
+      "title": "環境変数/設定値分離（stg/prod）",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-104"
+      ],
+      "done_criteria": "環境別設定が切替可能",
+      "notes": "Done: config/env.*.json and ONKAN_ENV runtime split implemented."
+    },
+    {
+      "id": "T-106",
+      "milestone_id": "M1",
+      "title": "/health 実装",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-104"
+      ],
+      "done_criteria": "監視用ヘルスチェックが稼働",
+      "notes": "Done: /api/v1/health implemented in server/server.js."
+    },
+    {
+      "id": "T-201",
+      "milestone_id": "M2",
+      "title": "スマホ起動フロー（開始ボタン+権限誘導）実装",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-103"
+      ],
+      "done_criteria": "マイク許可導線が正常動作",
+      "notes": "Done: start -> mic permission flow implemented in index.html/app.js/detector.js."
+    },
+    {
+      "id": "T-202",
+      "milestone_id": "M2",
+      "title": "曲選択画面UI実装",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-201"
+      ],
+      "done_criteria": "曲一覧と難易度表示が可能",
+      "notes": "Done: song select UI implemented in index.html/app.js."
+    },
+    {
+      "id": "T-203",
+      "milestone_id": "M2",
+      "title": "曲メタデータ songs.json 初期実装",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-202"
+      ],
+      "done_criteria": "最低3曲分の無料曲データ投入",
+      "notes": "Done: data/songs.json with free/premium seed songs."
+    },
+    {
+      "id": "T-204",
+      "milestone_id": "M2",
+      "title": "譜面データ形式（JSON）ローダ実装",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-203"
+      ],
+      "done_criteria": "chart読込と検証が可能",
+      "notes": "Done: chart loader via /songs/{song_id}/chart + app integration."
+    },
+    {
+      "id": "T-205",
+      "milestone_id": "M2",
+      "title": "流れる音符レンダラ実装",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-204"
+      ],
+      "done_criteria": "タイムライン上で音符が流れる",
+      "notes": "Done: scrolling note renderer on canvas (#game-canvas)."
+    },
+    {
+      "id": "T-206",
+      "milestone_id": "M2",
+      "title": "判定ラインとタイミング判定実装",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-205"
+      ],
+      "done_criteria": "Perfect/Great/Good/Miss 判定",
+      "notes": "Done: timing windows and judgement line logic implemented."
+    },
+    {
+      "id": "T-207",
+      "milestone_id": "M2",
+      "title": "音高一致判定統合（既存FFT連携）",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-206"
+      ],
+      "done_criteria": "タイミング+音高で最終判定",
+      "notes": "Done: detector note events integrated with judgement."
+    },
+    {
+      "id": "T-208",
+      "milestone_id": "M2",
+      "title": "プレイ中UI（スコア/コンボ/判定表示）",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-207"
+      ],
+      "done_criteria": "視覚フィードバック一式実装",
+      "notes": "Done: score/combo/judgement feedback UI implemented."
+    },
+    {
+      "id": "T-209",
+      "milestone_id": "M2",
+      "title": "リザルト画面実装",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-208"
+      ],
+      "done_criteria": "スコア内訳と再挑戦導線",
+      "notes": "Done: result screen + retry/select flow implemented."
+    },
+    {
+      "id": "T-210",
+      "milestone_id": "M2",
+      "title": "セッションAPI（start/result）接続",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-106"
+      ],
+      "done_criteria": "結果を保存できる",
+      "notes": "Done: session start/events/result API connected in app.js."
+    },
+    {
+      "id": "T-301",
+      "milestone_id": "M3",
+      "title": "ノイズ環境別の誤判定計測",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-207"
+      ],
+      "done_criteria": "計測レポート作成",
+      "notes": "Historical scope done: the report generator executes the MPM + spectrum frame detector and reports/pitch-eval-20260719.md records a synthetic baseline. Real fan/conversation negative corpus and live noise gates are tracked by T-607 and T-609."
+    },
+    {
+      "id": "T-302",
+      "milestone_id": "M3",
+      "title": "ピッチ検出安定化（平滑化/信頼度）",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-301"
+      ],
+      "done_criteria": "誤判定率を目標値まで低減",
+      "notes": "Historical hardening done: 2026-07-19 MPM key maxima, linearized spectrum evidence, octave margins, ambiguity rejection, adaptive noise floor, and millisecond-based tracking added. Product-level real-recording octave completion is tracked by T-606."
+    },
+    {
+      "id": "T-303",
+      "milestone_id": "M3",
+      "title": "端末別レイテンシ補正機能実装",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-301"
+      ],
+      "done_criteria": "補正値保存と再利用が可能",
+      "notes": "Historical flow-game task. The current reading-training route has no latency calibration control; audio-clock attack timestamps and two-stage latency are tracked by T-605."
+    },
+    {
+      "id": "T-304",
+      "milestone_id": "M3",
+      "title": "パフォーマンス最適化（FPS/CPU）",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-205"
+      ],
+      "done_criteria": "主要端末で快適動作",
+      "notes": "Done: adaptive performance mode implemented (render skip + detector draw throttling)."
+    },
+    {
+      "id": "T-305",
+      "milestone_id": "M3",
+      "title": "読譜サービスUI刷新と課題音域連携",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-208"
+      ],
+      "done_criteria": "先生/生徒/練習/結果画面が一貫し、課題音域が出題へ反映される",
+      "notes": "Done: refined lesson-oriented UI, staff notation, assignment range practice, result screen, and mic teardown added."
+    },
+    {
+      "id": "T-306",
+      "milestone_id": "M3",
+      "title": "電子ピアノ・モバイル実機での商用品質検証",
+      "status": "TODO",
+      "owner": "shared",
+      "depends_on": [
+        "T-609"
+      ],
+      "done_criteria": "docs/PITCH_EVAL_PLAN.md の複数端末マトリクスで正解率・オクターブ誤り率・false accepted・連打・p95遅延の合格基準を満たす",
+      "notes": "Umbrella completion record. Do not execute directly before T-609; current synthetic regressions pass, but T-609 supplies the live evidence needed to close this historical task."
+    },
+    {
+      "id": "T-401",
+      "milestone_id": "M4",
+      "title": "分析イベント設計（play/judge/drop）",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-210"
+      ],
+      "done_criteria": "イベント定義書を確定",
+      "notes": "Done: docs/EVENT_SCHEMA.md added and events persisted by API."
+    },
+    {
+      "id": "T-402",
+      "milestone_id": "M4",
+      "title": "エラー監視導入",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-104"
+      ],
+      "done_criteria": "JS/API例外が可視化",
+      "notes": "Done: monitoring.js and /api/v1/client-errors endpoint added."
+    },
+    {
+      "id": "T-403",
+      "milestone_id": "M4",
+      "title": "ランキングAPI実装",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-210"
+      ],
+      "done_criteria": "曲別ランキング取得可能",
+      "notes": "Done: /api/v1/leaderboards/{song_id} implemented."
+    },
+    {
+      "id": "T-404",
+      "milestone_id": "M4",
+      "title": "利用規約/プライバシーポリシー公開",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-102"
+      ],
+      "done_criteria": "公開URLが本番導線に設置",
+      "notes": "Done: terms.html and privacy.html linked from UI."
+    },
+    {
+      "id": "T-405",
+      "milestone_id": "M4",
+      "title": "先生・生徒APIの所有関係認可",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-402"
+      ],
+      "done_criteria": "先生が自分の生徒以外の課題・結果・進捗を操作できない",
+      "notes": "Done: ownership checks and API regression tests added for assignments, training results, and progress."
+    },
+    {
+      "id": "T-501",
+      "milestone_id": "M5",
+      "title": "コンテンツ権限モデル実装",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-403"
+      ],
+      "done_criteria": "free/paid 判定が機能",
+      "notes": "Done: entitlement model implemented in runtime state and song lock evaluation."
+    },
+    {
+      "id": "T-502",
+      "milestone_id": "M5",
+      "title": "決済基盤（Stripe）接続",
+      "status": "BLOCKED",
+      "owner": "user",
+      "depends_on": [
+        "T-501"
+      ],
+      "done_criteria": "テスト決済が通る",
+      "notes": "Blocked: Stripe account/key configuration is user-side prerequisite. 2026-12-06: 実装は T-801（docs/RELEASE_IMPLEMENTATION_PLAN.md の WP-7）で行う。ユーザー側の前提は Stripe のアカウントとキーの用意。"
+    },
+    {
+      "id": "T-503",
+      "milestone_id": "M5",
+      "title": "サブスク状態同期（Webhook）",
+      "status": "BLOCKED",
+      "owner": "user",
+      "depends_on": [
+        "T-502"
+      ],
+      "done_criteria": "権限自動反映が動作",
+      "notes": "Blocked: Stripe webhook endpoint registration is user-side prerequisite. 2026-12-06: 実装は T-801（docs/RELEASE_IMPLEMENTATION_PLAN.md の WP-7）で行う。"
+    },
+    {
+      "id": "T-504",
+      "milestone_id": "M5",
+      "title": "有料曲表示制御（UI/API）",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-503"
+      ],
+      "done_criteria": "非購入時ロック表示",
+      "notes": "Done: locked premium song UI/API behavior implemented."
+    },
+    {
+      "id": "T-601",
+      "milestone_id": "M6",
+      "title": "音程検出の完成仕様・評価仕様・実装計画を固定",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [],
+      "done_criteria": "完成範囲、二段階イベント、KPI、lab、キャリブレーション、実装依存順がリポジトリ内の正本文書に記録される",
+      "notes": "2026-08-09: docs/PITCH_DETECTION_COMPLETION_PLAN.md, PITCH_LAB_SPEC.md, PITCH_CALIBRATION_SPEC.md, and revised PITCH_EVAL_PLAN.md added."
+    },
+    {
+      "id": "T-602",
+      "milestone_id": "M6",
+      "title": "検出器の診断API追加とクリッピング回答抑止",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-601"
+      ],
+      "done_criteria": "現行noteon/retrigger/noteoffと診断frameを取得でき、clipping中のnoteon/retrigger/回答が0件で、raw正式KPIと明示補正時だけのeffective通常回答を分離し、既存onDetection互換とroot/legacy一致を保つ",
+      "notes": "2026-08-09: Engine blocks noteon/retrigger while clipping and reports rejectReason \"clipped\". raw/effective/display notes with rawInTargetRange/effectiveInTargetRange are separated; detector isAnswerable keeps clipped and out-of-target-range notes out of onDetection and app.js answers. Added detector onEvent/onFrame plus diagnostics candidate detail. Pitch coefficients unchanged: report:pitch output is identical to the pre-change run."
+    },
+    {
+      "id": "T-603",
+      "milestone_id": "M6",
+      "title": "ログイン不要の音程検出labと昇順17音評価",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-602"
+      ],
+      "done_criteria": "/pitch-lab/で一度のマイク許可後に17半音を昇順で3回/10回測定し、期待音を検出器へ渡さずbaselineのJSONL/CSVを保存できる",
+      "notes": "2026-08-09: pitch-lab/{index.html,styles.css,core.js,app.js} added. core.js is DOM-free and owns the fixed ascending C4-E5 sequence (quick 51 / full 170 / octave alternation 100), scoring, KPI summary, JSONL/CSV. Expected notes stay in core scoring; buildDetectorOptions is the only detector input and carries no expectation. Serving is gated by labEnabled = ONKAN_ENV !== \"production\" && parseBoolean(ONKAN_ENABLE_PITCH_LAB) over a 4-file allowlist; production returns 404 for all /pitch-lab URLs while pitch-engine.js and detector.js stay 200. Auto-advance keeps one mic grant running through the whole sweep. Attack card, PCM recording, and WAV export stay unimplemented placeholders for T-605. npm test 48 passed (was 27); report:pitch output byte-identical."
+    },
+    {
+      "id": "T-604",
+      "milestone_id": "M6",
+      "title": "純粋PCM処理コアと外部コーパスのリプレイ評価",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-603",
+        "T-605"
+      ],
+      "done_criteria": "外部コーパスのrunner、出典/license/checksum台帳、録音・instrument単位のtrain/holdout分割、baseline比較、上書きしないreport命名がそろう。processor本体とchunk境界不変性はT-605で先行実装済みなので作り直さない",
+      "completed_on": "2026-08-12",
+      "notes": "Steps 1-3 (createProcessor, chunk-boundary invariance) landed 2026-08-10 during T-605. Completed 2026-08-12 with scripts/run_pitch_corpus.js, data/pitch-eval/sources.json and tests/corpus.test.js (24 tests). Adopted TinySOL (CC BY 4.0, MD5 matches the Zenodo record) and Salamander Grand Piano V3 44.1kHz16bit (CC BY 3.0, Yamaha C5), both read unmodified; Philharmonia, Iowa MIS, MAESTRO/MAPS/Good-Sounds and NSynth were excluded with reasons recorded in the ledger. 1,134 items scored: 0 octave errors, 1 other error, 96/96 on the real piano across all 16 velocity layers, train 84.2% / holdout 80.1% exact recall. 185 no-outputs are 93% attack-less and 83% pianissimo, i.e. the first-stage strike detector not firing on bowed onsets, which is by design and outside the keyboard product scope. The replay needs a deterministic 1200ms lead-in because these files start on the onset and the 750ms startup calibration would otherwise learn the note as its own noise floor. Analysis is capped at 4s post-onset; verified against full length on 136 items with zero terminal-pitch differences. Two full runs are byte-identical and do not overwrite each other."
+    },
+    {
+      "id": "T-605",
+      "milestone_id": "M6",
+      "title": "AudioWorkletによるattack/pitch二段階イベント",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-604"
+      ],
+      "done_criteria": "通常画面とlabがproduction AudioWorklet/WorkerとT-604のprocessorを共有し、attackとterminal pitchを同じattack_idで出し、自動KPI、250ms deadline、描画FPS独立性、任意WAV export、明示的なlegacy_pitch_only fallbackを満たす",
+      "notes": "Done 2026-08-10. createAttackDetector (short-window log-RMS, no NSDF/FFT) and createProcessor({twoStage:true}) emit attack then exactly one terminal pitch per attack_id inside the 250ms deadline. audio/onset-worklet.js only transfers PCM with absolute sample indices; audio/pitch-worker.js importScripts pitch-engine.js and runs the same createProcessor, so there is no second detector. Attack detection deliberately stays in the shared engine instead of the worklet because AudioWorkletGlobalScope cannot import the engine and a duplicate would let live and replay attack times drift apart silently. Synthetic KPI at 44.1/48kHz: 17/17 attacks, 0 orphaned, attack error <=3.2ms, terminal latency <=92.9ms, 17/17 correct notes. Live visible latency is still T-609."
+    },
+    {
+      "id": "T-606",
+      "milestone_id": "M6",
+      "title": "実音源に基づくオクターブ誤検出の解消",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-604",
+        "T-605"
+      ],
+      "done_criteria": "補正0のheld-out必須自動コーパスでoctave error 0件、accepted accuracyとcoverageの基準を満たし、利用可能な保存済み実録音を退行させない（2026-08-11時点: 合成コーパスと同梱実録音で充足。外部ライセンスコーパスでの再確認はT-604のrunner実装後、実機はT-609）",
+      "notes": "Done 2026-08-11 against the synthetic corpus and the bundled real recordings. Root cause was not a weak fundamental but an asymmetry inside spectralEvidence(): the penalty denying the octave below (evenOnlyPenalty) carried weight 0.82 while the penalty denying the octave above (subharmonicSupport) carried 0.38 behind a 0.10 deadband. That asymmetry was itself the reported \"detected one octave too high\" bias. Two hypotheses were tested one at a time. (1) evenOnlyPenalty must measure odd partials being buried in the noise floor, not merely being weaker than even partials, because e-piano and 4'-dominant organ are real timbres that keep odd partials; gating it with oddAbsence alone took octave errors from 51/102 to 0 but left 19.6% timeouts. (2) Both octave tests read the same physical fact from opposite sides, so OCTAVE_EVIDENCE_WEIGHT=1.00 (equal to the sum of the positive score terms) now applies to both. SUBHARMONIC_LEAK_MAG=0.02 was set from measurement, not from the train argmax: the 17 bundled real recordings leak at most 0.0013 at the true fundamental while genuine octave-up candidates start at 0.19. Train=even MIDI, holdout=odd MIDI, interleaved so the split does not confound register; coefficients chosen on train only. Result: octave error 0, accepted accuracy 100.0%, coverage 99.5% (train exact 100.0%, holdout exact 99.0%); the one residual is organ_4ft_dominant/C#5 @44.1kHz timing out, which is a rejection and not a wrong answer. Independent evidence unchanged: 17 bundled WAVs keep their octave, 0/40 out-of-range fold, two-stage KPI identical; nearly_missing_fundamental improved 94.9% -> 100.0%. npm.cmd test 83 passed (was 78). Still open: the external licensed corpus (Iowa MIS / NSynth / TinySOL) runner is T-604 and has not been built, so this is synthetic + bundled-recording evidence only. Real electronic piano and mobile confirmation is T-609."
+    },
+    {
+      "id": "T-607",
+      "milestone_id": "M6",
+      "title": "無音・雑音・減衰・連打の入力判定安定化",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-606"
+      ],
+      "done_criteria": "false attack/accepted、ambiguous/no-output、8分/16分連打、noteoffが合成・外部・既存録音の自動KPIを満たす",
+      "notes": "2026-08-12 完了（合成シーンのみ。外部コーパスはT-604のrunner実装後、家庭の実雑音はT-609）。tests/fixtures/pitch/noise-cases.js の10シーンで、ゲート対象negativeコーパス4.00分に対しfalse attack 0.000/min・false accepted 0.000/min、意図発音100件中exact 99・no-output 1.0%・duplicate 0.0%、attack誤差p50 6.0ms/p95 16.3ms。attack段を『基準より高い』だけでなく『短時間で跳ねた(attackFluxDb)』かつ『attackConfirmMs後も残っている(attackSustainDb)』の二段確認にして衝撃音を棄却した。noise floorの学習はsilentかつ離鍵からnoiseFloorHoldMs経過後に限定し、環境急変は閾値を跳ね上げずcalibration needs_recalibrationで通知する。既知の限界は空調立ち上がり1件(flux 6.4dB)と会話の音節onsetで、どちらもanswerableなpitchにはならない。"
+    },
+    {
+      "id": "T-608",
+      "milestone_id": "M6",
+      "title": "周波数とオクターブを動かさないキャリブレーション",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-606",
+        "T-607"
+      ],
+      "done_criteria": "MediaStream寿命のenvironment schemaと永続timbre schemaを分離し、禁止field validator、同一environment/PCMでtimbreだけを切り替えるholdout採用判定、再実行/無効化/削除、generic fallbackが動作する",
+      "notes": "Follow docs/PITCH_CALIBRATION_SPEC.md. Frequency multiplier, MIDI bias, note mapping, and octave shift are forbidden. 2026-08-12: 同文書14章の実装順1（schema、validator、単体テスト）のみ完了。pitch-calibration.js と tests/calibration.test.js（25件）を追加し、npm test は150件合格。environment/timbre の責務分離、禁止フィールドの深い走査による拒否、accepted/activeの自己申告拒否、raw deviceId/label/saltの混入拒否、sample_rate_familyの非丸め、environmentのimport/永続化拒否とstream一致判定、generic→environment→timbre→absolute clampの適用順を固定した。実際にエンジンへ反映するのは noise_floor_db/onset_snr_delta_db/onset_flux_multiplier/minimum_observation_delta_ms の4つで、倍音重み・harmonic tolerance・帯域ウェイト・vibrato幅はpendingとして明示的に返す（候補採点経路の変更は失敗fixtureとコーパス評価が先）。2026-08-12 追加で実装順2（DOM非依存の特徴集計）、3（generic/candidateのoffline比較）、6（holdout採用判定）を実装。npm test は167件合格。実測で stationary_flux_p95 が環境の非定常性を測れていない（総パワー正規化のため無音0.577 > 扇風機0.336）ことが判明したので、onset_flux_multiplier は分あたりimpulse数、onset_snr_delta_db は静音中のレベル暴れ幅（p90-p25）から導出する。期待音は倍音位置の測定基準にだけ使い、寄せない（C4をC#4期待で測ると-100centになることをテストで固定）。期待音から60cent以上ずれたtakeは落として学習しない。2026-08-14 追加で実装順7（保存、選択、削除、version失効）を実装。npm test は183件合格。createProfileStore は adapter と keyValue を注入で受け取り、keyValue には active profile ID だけを置く。environment profile は保存不可。保存は有効化ではなく、activate は evaluateAdoption が persistent_active を返したときだけ通る。select は入力・音色・engine version・schema version のいずれかが変わったら generic へ戻し、別profileで代用しない。実行時ずれの判定は profile 自身の MAD を尺度にする（固定dB幅だとばらつきの大きい音色ほど誤って失効する）。IndexedDB経路は偽IndexedDBで同じstore契約を実行して配線を固定。2026-08-14 追加で実装順4（environment calibration UI）を実装。npm test は192件合格。createEnvironmentCalibrationRun が3秒静音+2秒室内音の5秒を進行させ、/pitch-lab/ に画面を置く（production では pitch-calibration.js ごと404）。会話の検出に周期性を使ってはならない（扇風機のハムは periodicity_p95 が0.88まで上がり、正常な室内音を弾いてしまう）ので、静音区間のレベル暴れ幅で判定する。有効な静音は収録全体から数える（3秒区間だけだとhop切り捨てで上限2997msとなり条件に到達できない）。適用は detector.applyCalibration で行い、tuning と calibration が同じ option を書く衝突に対して合成順 generic→environment を detector 側で固定した。2026-08-14 追加で実装順5（quick instrument flow）を実装。npm test は200件合格。C4〜C5の8音を2周し、1周目を特徴抽出、2周目を安全確認に使って同じtakeを兼用しない。結果は session_provisional にとどまり保存庫のactivateも受け付けない。あわせて harmonic_tolerance_scale をエンジンへ配線した（engine option harmonicToleranceScale、既定1.0）。これを繋ぐまで timbre profile で実際に届くのは minimum_observation_delta_ms だけで、quick flow が何も変えられず表示が実質的に嘘だった。既定1.0がno-opであることは report:pitch がヘッダ3行以外バイト一致であることで確認済み。2026-08-14 実装順8（full calibrationと音色切替）を実装し T-608 を完了。npm test は212件合格。createFullInstrumentRun が17半音×2周を特徴抽出だけに使い、createHoldoutCollector が別runのholdout（合計51件以上かつ各音3件以上）で採否を決める。holdoutはtakeが届いた時点でbaselineとcandidateを両方走らせ結果だけを残すので、raw音声を溜めない（仕様11章）。中断・再開とholdoutの持ち越しはPCMを含まないsnapshotで行い、sample rate family・強弱・profile_idで縛る。音色切替とgetSettings変更は別profile扱いでgenericへ戻す。/pitch-lab/ にfull収録・holdout収録・採用判定・保存有効化・プロファイル削除の画面を追加した。未反映のまま残るのは partial_weight_multipliers / noise_band_weight / vibrato_tracking_cents の3つで、toEngineOptions が pending として明示的に返す。実装順9（実機before/after）はT-609の実機評価に含まれる。合成コーパスでの合格は商用品質を意味しない。"
+    },
+    {
+      "id": "T-609",
+      "milestone_id": "M6",
+      "title": "複数端末・ピアノ・音色の実機リリースゲート",
+      "status": "TODO",
+      "owner": "shared",
+      "depends_on": [
+        "T-608"
+      ],
+      "done_criteria": "PITCH_EVAL_PLANのL0〜L4を同一release candidateで満たし、対応端末/楽器/音色/環境と不対応条件を公開可能な形で確定する",
+      "notes": "This is the evidence gate for closing T-306 and claiming pitch detection completion. 2026-12-06: クローズドβ（T-708）の先生の端末と楽器での結果を、この実機評価の記録として使う。検出の係数と閾値は、実利用者の失敗の記録が集まるまで動かさない。"
+    },
+    {
+      "id": "T-701",
+      "milestone_id": "M7",
+      "title": "作業の保全コミット（WP-0）",
+      "status": "DONE",
+      "owner": "shared",
+      "depends_on": [],
+      "done_criteria": "2026-08-14 以降の未コミットの作業がコミットされ、git status に残るのが意図して除外したものだけで、npm test が全件合格する",
+      "notes": "docs/RELEASE_IMPLEMENTATION_PLAN.md の WP-0。自宅録音由来の fixture WAV（約 11.6MB）を公開リポジトリへ入れてよいか、push と main への入れ方はユーザーに確認する。-dirty の付く報告と reports/lab-replay/ はコミットしない。 2026-12-07 完了: f34698b（音程検出）、0f06e37（実録音の評価と回帰フィクスチャ）、c5365e7（読譜手帳）、83d1069（実装計画）、3a1f036（プレビュー設定）の 5 コミットへ分けた。文書だけの 83d1069 を除く 4 つを新しいチェックアウトへ取り出して npm test を実行し、234 / 291 / 295 / 295 件すべて合格。-dirty の付く報告は .gitignore で追跡から外した。同日、ユーザーの了承を得て fixture WAV を含めたまま origin/codex/restore-legacy-baseline へ push した。main へは WP-5（T-706）で CI を直してから PR で入れる。",
+      "completed_on": "2026-12-07"
+    },
+    {
+      "id": "T-702",
+      "milestone_id": "M7",
+      "title": "横向きの練習画面の修正（WP-1）",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-701"
+      ],
+      "done_criteria": "375x812 / 812x375 / 768x1024 / 1024x768 / 1280x800 / 800x600 の練習画面で縦スクロールが出ず、譜面・いま読む音符・鍵盤が 1 画面に収まり、途中で向きを変えても練習の進み具合が変わらない",
+      "notes": "docs/RELEASE_IMPLEMENTATION_PLAN.md の WP-1。2026-12-06 の実測: 1024x768 で譜面 SVG が 759x1096px、鍵盤が y=1322 から始まる。原因は練習画面だけ engrave へ space を渡しておらず、器の幅いっぱいに伸びること。 2026-12-07 完了: .practice を画面の高さに固定し、app.js の practiceScoreBox が中段の箱を測り、ui/notation.js の fitScore が収まる最大の space（上限 32px）を SVG の幅として書く。resize では描き直さず幅だけ置き直す。背の低い横長（max-height 500px かつ横向き）は帯と余白を詰め、数と言葉を一段にまとめる。実測（一音/小節/曲の 1 間 px）: 375x812 28.9/12.7/12.7、812x375 14.1/14.2/14.2、768x1024 32.0/26.6/16.9、1024x768 26.1/26.1/19.5、1280x800 27.6/27.6/19.3、800x600 21.1/21.1/17.6。6 サイズ x 3 種類とも縦スクロールなし、鍵盤と低いド・高いミが画面内。練習の途中で 812x375→375x812→1024x768 と変えても問題番号・現在の音符・赤丸が変わらず、結果は 15/16（94%）で一致。めくりの最中のサイズ変更と鍵盤入力も確認。手帳・結果・先生のノートの譜例は変更前後の ui/notation.js で 107 通りの出力が同一。npm test 295 件合格。計画書の完了条件のうち「1 間 16px 以上」は 375x812 の小節と曲で満たさない（12.7px。幅で決まり変更前と同じ。上げるには彫りの変更が要る）。",
+      "completed_on": "2026-12-07"
+    },
+    {
+      "id": "T-703",
+      "milestone_id": "M7",
+      "title": "保存先を JSON ファイルから SQLite（node:sqlite）へ（WP-2）",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-701"
+      ],
+      "done_criteria": "API の入出力を変えずに先生・生徒・宿題・練習結果・エラー報告が SQLite に保存され、並行 50 件の書き込みと再起動後の保持がテストで固定され、旧ゲーム用 API が production で 404 になる",
+      "notes": "docs/RELEASE_IMPLEMENTATION_PLAN.md の WP-2 と D2 / D6。npm の依存は増やさない。Node は 24 系に揃える。実利用者がいないのでデータ移行は作らない。 2026-12-07 完了: SQL と node:sqlite は server/db.js だけに置き（開く、番号付きマイグレーション、BEGIN IMMEDIATE のトランザクション、読み書きの関数）、WAL・foreign_keys・busy_timeout 5000ms を設定する。保存先は ONKAN_DB_PATH（既定 data/runtime/onkan.<env>.local.sqlite）。デモの先生と生徒は development で teachers が空のときだけ作る。旧ゲーム用 API は server/legacy-game.js へ JSON ファイルのまま移し、features.legacy_game_api（development だけ true）が無効なら経路ごと登録せず 404。engines は >=24.0.0。npm test 307 件合格（追加 12 件: 並行 50 件、再起動後の保持、production の旧 API 404 とデモ無し、SQLite ファイル非配信、マイグレーション 2 回、WAL と外部キー、ロールバック、新しいスキーマの拒否、8 プロセスが空の DB・既にある DB を同時に開く、ほか）。複数プロセスの同時オープンは、busy_timeout を journal_mode より後に置いていたため「database is locked」で落ちていた（空の DB 80 回中 19〜58 回、既にある DB 96 回中 9〜18 回）。busy_timeout を最初に置き、新しいファイルの WAL への切り替えは BUSY ならやり直すようにして、20 回流して 0 回。HEAD の JSON 版へ同じ 50 件を同時に送ると 3 回とも 40〜46 件が 500 になり、1 回はファイルが JSON として読めなくなった。ブラウザで生徒の追加→宿題→練習→先生のノートへ反映、強制終了→再起動後も残ることを確認。暫定: students.email（WP-3 で落とす）と billing_webhook_events（WP-7 で置き換える）。",
+      "completed_on": "2026-12-07"
+    },
+    {
+      "id": "T-704",
+      "milestone_id": "M7",
+      "title": "先生のログインと生徒の参加コード（WP-3）",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-703"
+      ],
+      "done_criteria": "先生はメールアドレスとパスワード、生徒は参加コードで入り、サーバー側セッションのクッキーで認証され、X-Account-Id が無視され、production でデモログインが 404 になり、他サイトからの POST と総当たりが拒否される",
+      "notes": "docs/RELEASE_IMPLEMENTATION_PLAN.md の WP-3 と D3 / D4。βは招待制（scripts/admin.js で先生を作り、1 回限りの設定用リンクを渡す）。生徒のメールアドレスは持たない。 2026-12-07: サーバーの WP-3a と画面の WP-3b に分けると決めた。それぞれ実装のセッションと確認のセッションを分けて通す（計画書 0.2）。WP-3a が確認済みになったら DOING、WP-3b が確認済みになったら DONE にする。 2026-12-08 WP-3a 実装済み（確認待ち）: 先生はメールアドレスとパスワード（scrypt）、生徒は参加コード（10 文字、0/O/1/I/L 抜き）で入り、ログイン状態はクッキー onkan_sid（DB には SHA-256 だけ。HttpOnly・SameSite=Lax、development の HTTP 以外は Secure。先生 30 日・生徒 180 日）。X-Account-Id は読まない。状態を変えるリクエストは Origin が ONKAN_PUBLIC_ORIGIN と完全一致（staging・production は未設定なら起動しない）、本文は application/json だけ。ログイン・参加・設定・エラー報告に回数制限（照合の前に数える）。デモログインは features.demo_login（development だけ）。scripts/admin.js（create-teacher / setup-link / list-teachers / set-plan / disable-teacher）。D4 の生徒の上限（free 3、beta・studio 30）とアーカイブ。マイグレーション 2 番で認証の列と表を足し students.email を落とし、既存の生徒に参加コードを付ける（MIGRATIONS が up(db) も流せるようにした）。npm test 331 件合格（追加 24 件）、verify:server 122 件合格。ブラウザで画面を変えないままデモの先生→生徒追加→デモの生徒で練習→先生のノートに反映、sendBeacon が 202 で届くことを確認。設計からの差: webhook も Origin の判定の内側（署名を検証しない間は外さない。WP-7 で外す。2026-12-08 ユーザーが了承）、verify の同時書き込みは上限を超える 40 人を送って 24 人だけ通ることを確かめる形、パスワードに上限 1024 文字。状態は WP-3a の確認が済むまで TODO のまま（確認済みで DOING）。 2026-12-08 WP-3a 確認で不具合あり（直し待ち）: ONKAN_ENV を付け忘れたサーバーを本番の DB に向けると、デモログインが本物の先生と生徒にパスワード無しで入れる（3 回中 3 回。settings.js が未設定・空を development にし、デモログインが最初に作った先生・生徒として入るため）。同じ付け忘れで ONKAN_PUBLIC_ORIGIN を必須にする起動時の検査も外れ、クッキーの Secure がプロキシの設定次第になる。テストと verify は空の DB でしか確かめておらず、features.demo_login の判定を外しても全部通る。推奨は ONKAN_ENV が未設定・空なら起動しないこと（手元の起動口は development を明示する）。テストの穴はこれとは別に塞ぐ: デモログインを teacher_demo / student_demo だけに限り、本物の先生を先に作ってから試すテストを足す。LAN の別端末からの Origin は、Host と Origin を LAN の IP にした HTTPS のリクエストで代わりに確かめ、通った。範囲外で HEAD からある不具合として、不正な Host のリクエスト 1 本でプロセスが落ちる（new URL が try の外）。ほかの完了条件は確認のセッションが自分で確かめて満たす（npm test 331、verify 122、変異 48 種中 41 で落ちる、新旧 67 手順で差は意図した 7 つ、マイグレーション途中の強制終了 46 回で途中の状態 0）。詳細は計画書の WP-3a と確認のノート。F1 を直して確認が済むまで TODO のまま。 2026-12-08 WP-3a の確認を受けて直した（実装済み・確認待ち）: ONKAN_ENV が無い・空・development/staging/production のどれでもない（大文字小文字の違いを含む）なら、サーバーも scripts/admin.js も理由を出して起動しない（server/settings.js の requireEnvironment）。開発の既定は config/development.env にあり、npm run dev と npm run dev:https だけが node --env-file で読む。npm start は node server/server.js のままで既定を入れない（指示側の判断）。デモログインは teacher_demo / student_demo の本人だけに入り、行が無ければ 404（store.demoAccount。firstAccountByRole は消した）。F2: リクエストの URL を固定の基準で組み立てて try の内側へ入れた（不正な Host 1 本でプロセスが落ちなくなった）。admin.js は知らないオプションと同じオプションの 2 回目を終了コード 2 で断り、値を出さない。テスト: production のデモログインはデモの行を置いた DB で本物の先生を作った後に確かめる（verify:server も同じ順）、development で先に本物の先生を作った DB でデモログインが 404、ONKAN_ENV の未設定・空・綴り違い、不正な Host、admin.js の知らないオプション、確認の M12・M45。変異: demo_login の判定を外すと auth.test.js と verify の 4 項目が落ち、Host の修正を戻すと auth.test.js と verify の 3 項目が落ちる。npm test 337 件合格、verify:server 137 件合格。.claude/launch.json（プレビューの onkan）はこのセッションから書き換えられず npm start のまま（指示側かユーザーが npm run dev に替える）。記録だけ: 参加のたびに増えるセッションの行（WP-6）、同じ名前のクッキーが複数あると最初の 1 つだけを見る件（WP-5）。確認が済むまで TODO のまま。 2026-12-08 確認のやり直し（確認のセッション）: 確認済み。F1・F2 は直っていて、直しで新しく壊れたものは見つからなかった。npm test 337 件・verify:server 137 件合格。起動のしかた 17 通りがどれも意図どおり（npm start は ONKAN_ENV が無い・空・Production・本番の箱で付け忘れた形で止まる。npm run dev / dev:https はシェルに無ければ development。AGENTS.md の永続起動も起動する）。admin.js は知らないオプション・2 回目・位置引数を終了コード 2 で断り、値を出さない。デモログインは本物の先生に入らない（development で先に先生を作った DB、デモの行のある staging・production の DB で 404）。不正な Host 11 通りと変わったリクエスト行 7 通りで落ちない。直しの守りを 1 つずつ外す変異 12 種類がすべてテストで落ちる。新旧 67 手順の違いは意図した 7 つだけ。ブラウザ（プレビューの onkan = npm run dev）で生徒の追加・練習・先生のノートへの反映を確かめた。コミットでは未追跡の config/development.env を必ず含める（無いと node --env-file が終了コード 9 で止まり npm run dev が起動しない）。詳細は計画書の WP-3a「確認のやり直しの結果」と確認のノート。WP-3a が確認済みになったので DOING（WP-3b が確認済みになったら DONE）。 2026-12-08 WP-3b 実装済み（確認待ち）: ようこそ画面に「あいことばで はじめる」（参加コード）と「先生のログイン」、デモの入口は /api/v1/health の features.demo_login のときだけ。#j= と #setup= は app.js の読み込みの最初（通信の前）に history.replaceState で消し、hashchange でも読む。先生のまま参加リンクを開くと黙って入れ替えず確かめる。設定用リンクの画面でパスワードを決めてそのままノートへ。api() から X-Account-Id を外し、ログイン状態は GET /api/v1/me だけで決める（onkan_account は読まず、見つけたら消す）。logout() は POST /api/v1/auth/logout を呼ぶ。サーバーの英語の message を画面に出さず、error.code から言葉にする（ui/session.js の errorText。上限は /me の plan と student_limit、429 は Retry-After）。401 はようこそ画面へ戻して理由を伝え、練習の結果の送信が 401 なら結果を端末の置き場（ui/store.js の keepUnsentResult。送り直しは WP-4）へ入れてから戻す。先生のノート: 生徒ごとのあいことばと参加リンク（コピー・共有）、作り直し（画面の中で確かめる。confirm() は使わない）、名簿から外す・もどす（アーカイブ）、上限の案内。「連絡先（任意）」の欄を消した。monitoring.js は href の # 以降を落とす。ついでに server/db.js の古いコメントと admin.js の ONKAN_ENV 未設定の案内を直した。新しいファイル ui/session.js（allowlist・api.test・verify の MUST_SERVE に追加）と tests/session-ui.test.js。npm test と verify:server は計画書の WP-3b の記録。確認が済むまで DOING のまま。 2026-12-08 WP-3b 確認済み（確認のセッション）: 不具合なし。npm test 343 件・verify:server 138 件合格。ブラウザで、設定用リンク → パスワード → 生徒の追加 → 別ホストで参加リンク → 練習 → 先生のノートへの反映、#j= / #setup= がアドレス・戻る / 進む・DOM・ストレージ・client_errors に残らないこと、X-Account-Id が付かないこと、onkan_account を書き換えても入れないこと、練習の途中の 401 で結果がその生徒の ID の置き場へ入ること（生徒 A と B で分かれる）、先生の操作の途中の 401 で理由が 1 回だけ出ること、生徒の上限・名簿から外す / もどす・429 の言葉、375 / 768 / 1280 で練習画面の 1 間が WP-1 の実測と同じで、結果・手帳・ようこそ・先生のノートが横にはみ出さないことを確かめた。直し待ちにせず後へ回す推奨 2 つ: app.js の守り 7 つがどのテストからも読まれない（WP-4 の最初に、# の消去・送信失敗の判断・401 の条件を ui/session.js へ寄せて Node のテストにする）、設定用リンクの画面に autocomplete=\"username\" の欄が無い（βの招待の前に、トークンを消費せずメールアドレスを返す経路と読み取り専用の欄を足す）。詳細は計画書の WP-3b「確認の結果」と確認のノート。WP-3b が確認済みになったので DONE。"
+    },
+    {
+      "id": "T-705",
+      "milestone_id": "M7",
+      "title": "手帳のサーバー同期とβの計測項目（WP-4）",
+      "status": "DONE",
+      "owner": "agent",
+      "depends_on": [
+        "T-704"
+      ],
+      "done_criteria": "段階・スタンプ・シール・音ごとの記録がサーバーを正本として端末をまたいで続き、同じ結果の再送で二重に数えず、通信できないときの結果が後から届き、入力手段とマイクの聴き取り結果が練習ごとに記録される",
+      "notes": "docs/RELEASE_IMPLEMENTATION_PLAN.md の WP-4 と D5。スタンプの基準は ui/curriculum.js の値をサーバーが読んで使い、二重に持たない。先生側の連続日数を端末の日付（local_day）で数える。最初に、WP-3b の確認で見つかった app.js の守りのテストの穴を塞ぐ（2026-12-08 追加。守りを外すと npm test が落ちること）。WP-4a（サーバーと app.js の守りのテスト）と WP-4b（画面）に分ける。WP-4a が確認済みになったら DOING、WP-4b が確認済みになったら DONE。 2026-12-08 WP-4a 実装済み（確認待ち）: POST /api/v1/training-results が client_result_id のある結果（D5）を検査し、結果の保存と手帳（notebooks、マイグレーション 3 番）の更新を 1 つのトランザクションで行う。同じ生徒の同じ client_result_id は 1 件だけ（同時・別プロセスでも）、別の生徒の同じ ID はその生徒の結果。スタンプの基準と段階・曲・音名・シールの一覧は ui/curriculum.js・ui/songs.js・ui/marks.js を server/notebook.js が起動時に動的 import する（読めなければ起動しない）。GET /api/v1/notebook と GET /api/v1/students/{id}/notebook。先生の連続日数は local_day で数える。いまの画面の形の結果は今までどおり保存し手帳に触らない。app.js の守りは判定を ui/session.js へ寄せ、tests/app-guards.test.js で 28 通りの外し方を全部捕まえることを確かめた。画面側（送り直し、写しの置き換え、計測、先生のノートの段階）は WP-4b。 差分を読んだ本スレッドの依頼で 3 つ直した: local_day は形が違えば 400、生徒を作った日の前日〜サーバーの翌日はそのまま、幅の外は断らずに null で保存して受け取った日で数える（置き場の遅れた送り直しが消えないように）。再送の判定は本文の検査と宿題の持ち主の確認より前。D5 の assignment_id は空か文字列だけ。 2026-12-08 WP-4a 確認済み（確認のセッション）: 動きの不具合なし。npm test 385 件、verify:server 144 件を 5 回（ECONNREFUSED は出なかった）。local_day の幅の外（未来・生徒を作る前）も 201 で null として保存され失われない。サーバーの時計をずらして UTC 0 時（日本 9 時）をまたいでも、日付と連続日数が正しい。再送を前に置いても他人の結果が返る道は無い（本文に他人の student_id と ID を書いても自分の結果）。D5 の assignment_id の 0・false・[]・{} は 400。いまの画面の形の結果は HEAD と 25 中 24 が同じ（違いは記録どおりの 400→403）。2 つのクッキーから同時 60 件と再送 6 件で手帳がちょうど合う。途中の強制終了 8 回で、201 を返した結果は消えず、行と手帳が一致。壊れた D5 の 56 通りが 400。production で動く。ブラウザで新しいマイクの文と、401 のときの置き場を確かめた。WP-4b の最初に回す推奨: (1) 再送の照会が本文の student_id を使わないことのテスト（替えても 385 件通り、替えたサーバーでは他人の結果と手帳が返る）、(2) 段階・曲・シールの ID と音名が残っていることのテスト（変えても 385 件通り、変えると段階が後戻りして見え、置き場の結果が 400 で消える）、(3) D5 の結果は生徒本人からだけ受ける（先生が送った D5 は生徒の練習と見分けられない）。記録だけ: 従来の形と D5 で練習した日の数え方（UTC と端末の日付）が混ざると連続日数が 1 日多く出る。WP-6 の beta_report は practiceDay と同じ規則で日付を取る。詳細は計画書の WP-4a「確認の結果」と確認のノート。WP-4a が確認済みになったので DOING（WP-4b が確認済みになったら DONE）。 2026-12-09 WP-4b 実装済み（確認待ち）: 最初に WP-4a の確認の網を張った（再送の照会に本文の student_id を使わないテスト、段階・曲・シールの ID と音名の一覧のテスト tests/notebook-keys.test.js、D5 の結果は生徒本人からだけ受けて先生は 403。いまの画面の形の accuracy の検査のテスト、/progress に手帳の summary）。画面: 練習の終わりに D5 の形で送り、置き場の結果を古い順に送ってから今回の結果を送り、送れたらサーバーの outcome で結果画面を出し、置き場が空なら写しをサーバーの手帳で置き換える。送れなければ置き場へ入れて写しに同じ規則で数え「あとで先生に とどきます」。400 は置かず数えない。手帳を開くとき（起動時・ログイン時）に本人の置き場を送り直してから写しを置き換える。送り直しと置き換えは 1 本ずつ（navigator.locks があればタブをまたいで）。先生の試しは送らず置かず写しも変えない。写しはサーバーの手帳と同じ形（シールは枚数。伸び続ける件が解けた）、練習の途中は写しに触らない。計測: input_counts（mic・画面の鍵盤・パソコンのキーを分けた）、mic_stats（pitch_change の attack と決まらなかった数を入れない）、screen、duration_ms、マイクの経路。端末を特定する情報は送らない。先生のノートに生徒ごとのステップとスタンプ。「やめる」は画面の中の欄。判定は ui/sync.js（新規、allowlist・api.test・verify に追加）に置き、tests/sync.test.js と tests/app-guards.test.js で固定。npm test 415 件、verify:server 147 件を 3 回合格。守りを 1 つずつ外す変異 45 通りが全部 npm test で落ちる。ブラウザで 2 端末の交互の練習、サーバーを止めて終えた練習が後から同じ client_result_id・local_day で届くこと、先生のノートの 375・768・1280 を確かめた。範囲外で HEAD からの不具合: ページの最後の音に正解した後、めくれるまでの 0.56 秒にもう一度押すとページが 2 回めくれ、最後から 2 枚目で起きると練習が 12 / 12 で止まって結果が送られない（ブラウザで再現）。未確認: 本物のマイクの mic_stats、同じオリジンの 2 タブの locks、localStorage が一杯のとき、実機。詳細は計画書の WP-4b と引き継ぎのノート。確認が済むまで DOING のまま。 2026-12-09 本スレッドの依頼で WP-4b の範囲を広げて直した（HEAD からの不具合）: 正解の後、次の音が「いまの音」になるまでの答えを受け付けない（pr.advancing）。以前は二度押しで advance の予約が二重になり、小節の中では次の音を飛ばしてページの最後を越えると次の押下で例外、ページの最後では 2 回めくれて最後から 2 枚目なら練習が止まり結果が送られず、二度目の押下は note_stats に間違いとして残った（どちらもブラウザで再現）。advance は次の位置を予約した時点で決め、越えない。最後の音に答えた後の「×」は何もしない（以前は 0.7 秒の間に押すと結果が送られなかった）。finishPractice には予約した時点の練習を渡す。送れた応答に notebook と outcome が無ければ（古いサーバー）写しを置き換えず端末で数える（isNotebookAnswer）。テストで固定し、守りを外す変異 9 通りが全部落ちる（前の 45 通りも流し直して全部落ちる）。ブラウザで小節の宿題を全部の音で二度押し、一音のステップを 0.5 秒おきに押し続けても止まらず 100%、終わりかけの「×」で結果が届くことを確かめた。npm test 420 件、verify:server 147 件を 3 回合格。（2026-12-09 追記）WP-4b の確認（不具合 F1: めくりの最中の「やめる」で例外、テストの穴、記録の O1〜O3）を受けて直した。遅れて走る処理は予約した時点の練習がまだ app.practice かを確かめる。写しは syncExclusive の中で端末に保存されたものを読み直して数える・置き換える（古いタブが新しい写しを上書きしない）。練習した本人を練習の開始時に取り、入れ替わったら送らない。記録できなかった結果画面に 85% の文を出さない。送信と手帳の読み込みを 10 秒で打ち切り、時間切れは置き場に残す（手帳を開くときは 1 つの締め切り）。npm test 438 件、verify:server 147 件を 3 回合格。新しい守り 37 通りと前の画面の 46 通りが全部落ちる。直した後の確認待ち。 2026-12-09 直しの確認の F2（結果を送っている間に別の生徒が入ると、その生徒の分として保存される）を直した: 画面は送る結果に練習した生徒の student_id を載せ、サーバーはセッションの生徒と違えば 409 ACCOUNT_MISMATCH で保存しない。画面は 409 を置き場に残し、タブは入れ替わりに従う。O6（手帳を開くときの締め切りに送り直しと順番待ちを入れる）も直した。 2026-12-10 2 回目の直しの確認の F3（同じブラウザで先生が入ると、生徒の置き場の結果が消える）を直した: サーバーは先生のセッションに届いた D5 を 403 ではなく 409 ACCOUNT_MISMATCH で断り、画面は生徒の手帳の読み込みの 403 を入れ替わりとして扱い、読んだ宿題と記録に別の人のものが混じっていたら描かずに従う。 2026-12-10 F4（別のタブで生徒が入ると、開いたままの先生のノートが入った生徒の記録を別の生徒の名前の下に出す）を直した: サーバーは生徒のセッションの読み出しで別の生徒の student_id の指定を 409 ACCOUNT_MISMATCH で断り、画面の api() は 409 と先生のタブの 403（/me を聞き直す）で入れ替わりに従い、言葉は見ていた人（先生・生徒）に合わせる。 2026-12-10 F5（同じブラウザに先生 2 人が入ると、先生 A のタブから先生 B のクラスを書き換えられる）を直した: 画面はログイン中の API の要求に X-Onkan-Account でタブの account_id を書き（/auth/*・/me・/health・エラー報告を除く）、サーバーは requireAccount の 1 か所で、書いてあってクッキーの本人と違えば何もせずに 409 ACCOUNT_MISMATCH を返す（/me は除く。認証ではない）。O6 の言葉（順番を待ち切ったら読みに行かず、すこし おいてから、と言う）も直した。 2026-12-10 WP-4b 確認済み（F5 の直しの確認のセッション）: 先生 2 人を本物の 2 つ目のタブで両方の向きに確かめ、タブの名乗りがクッキーの本人と違う読み出しと書き込みはどれも 409 で何も変わらず、/me を 1 回聞いて入れ替わりに従った。名乗りの境目（クッキーなしは 401、名乗りなし・空は今までどおり、/me は答える、ログアウトは通る、変な値で 500 にならない、エラー報告は届く）も決めたとおり。F1〜F4・O3・O6 も崩れていない（127.0.0.1 でも）。npm test 469 件、verify:server 150 件（5 回中 4 回。1 回は Windows の既知の fetch failed）。変異 32 通りのうち 30 が落ち、残る 2 つは実質同じ動き（名乗りの trim）とテストの穴（手帳の読み込みが 5xx のとき。いまのコードは正しく動く。T-706 で 1 つ足す）。本スレッドでも npm test 469 件、verify:server 150 件を 3 回合格（ほかに 1 回、既知の fetch failed で止まった）、3 章 1 のファイル・package.json・index.html に差分が無いことを確かめた。WP-4b が確認済みになったので DONE。"
+    },
+    {
+      "id": "T-706",
+      "milestone_id": "M7",
+      "title": "本番で動かす準備（WP-5）",
+      "status": "DONE",
+      "owner": "shared",
+      "depends_on": [
+        "T-705"
+      ],
+      "done_criteria": "production 設定で scripts/smoke.js が通り、応答ヘッダーと CSP が有効な状態で全画面とマイクの聴き取りが動き、Noto Music を自前配信し、規約とプライバシーポリシーが現在の機能に合い、配置・バックアップ・復元の手順が docs/DEPLOY.md にある",
+      "notes": "docs/RELEASE_IMPLEMENTATION_PLAN.md の WP-5 と D1 / D8。2026-12-08 にユーザーが決めた: 本番は mind-atlas.org と同じ ConoHa VPS、ドメインは Onkan 専用（名前は未定）、Noto Music の取得は許可（WP-5 の節）。運営者名と連絡先はまだ聞いていない（規約は【要記入】）。実サーバーへの配置は T-102 / T-103 と合わせてユーザーが行う。 2026-12-10 WP-4b の確認から引き継ぐもの: 手帳の読み込み（GET /api/v1/notebook）が 5xx でも宿題と記録を読み、「すこし おいてから」の言葉を出さないことのテストを 1 つ足す（変異 A9 が生き残った。いまのコードは正しく動く）。 2026-12-10 WP-5 実装済み・確認待ち: 2026-12-10 の本スレッドの決定（nginx、/opt/onkan に git archive、127.0.0.1 の別ポート、DB とバックアップは木の外、Onkan 専用の Node 24、__Host-onkan_sid、X-Forwarded-For は $remote_addr で上書き、VPS の情報を書かない、deploy/ は配らない、旧版を閉じても鍵盤の音は鳴る）に沿って入れた。クッキーは HTTPS で __Host-onkan_sid（同じ名前が複数なら順に全部試す）。全応答に CSP（unsafe-inline 無し）・nosniff・Referrer-Policy・Permissions-Policy・COOP・noindex・HSTS（development 以外）、ONKAN_CSP_REPORT_ONLY。静的ファイルに ETag と 304、HTML/JS/CSS は no-cache、WAV とフォントは 30 日、GET/HEAD 以外は 405。本文の上限 API 64KB・エラー報告 8KB（1MB までは読み捨ててから 413 で切る）、エラー報告は 5000 件まで、health は DB を読んで 503。旧版の画面は features.legacy_app（development だけ）。ONKAN_BIND（production は 127.0.0.1）。Noto Music を fonts/ から配る。規約とプライバシーポリシーのたたき台（【要記入】）。scripts/backup.js（VACUUM INTO）・scripts/smoke.js・scripts/server-checklist.js、deploy/（systemd・nginx・タイマー・onkan-release.sh）、docs/DEPLOY.md、docs/DEPLOYMENT_DECISION.md を D1 に。CI は deploy の job の if: に secrets があって 0 秒で落ちていたので外し、Node 24 で npm test と verify:server（未 push）。A9 のテストを足した（変異 2 通りで落ちる）。tests/corpus・replay の一時フォルダを消すようにし、%TEMP% の 2,087 個を中身を確かめてから消した。npm test 485 件、verify:server 209 件を 3 回、手元の production で smoke.js 214 件、すべて合格。CSP を有効にして全画面で違反 0、合成の音を渡したマイクで full 二段階（worklet と worker が CSP の下で読める）、Google Fonts を遮っても譜面の画素が HEAD と同じ、バックアップから戻した DB でサーバーが起動して読める、守りを外す変異 30 通りが全部落ちる。未確認: 本物のマイク、VPS での手順、本物の HTTPS での __Host- クッキー、CI の実行。ユーザーの作業: ドメイン、docs/DEPLOY.md の実行、規約の【要記入】と文面の確認。 2026-12-12 確認で見つかった不具合を直した: 版の入れ替えを deploy/onkan-release.sh に作り直し（失敗したらコード・ユニット・DB を戻して起動）、restore の守り、課金の経路を WP-7 まで閉じる、health が書けるかも見る、PORT と公開 URL の検査、端末 ID の廃止、プライバシーポリシーの直し、tests/deploy.test.js。再確認で見つかった不具合も直した（2 回目の直しの確認待ち）: 設定の読み手を node --env-file の 1 つに、ONKAN_TRUST_PROXY の必須化、復元が断られたときの起動、途中で殺された後の流し直し、空の DB で動き出さない守り。 2026-12-12 WP-5 確認済み: 2 回目の直しの確認で見つかった入れ替えの道具の 7 点（容量が足りないまま展開して残す、起動しない版の途中で VPS が再起動すると案内の 1 行で直らない、など）と手順書の 7 点を直し、直した後の道具を、隔離した Linux の 73 の道と、本当に kill -9 する乱数の並びで確かめた。詳細は計画書の WP-5。2026-12-12 CI も通った（235c458。GitHub の Ubuntu 26.04・Node 24 で npm test 517 件と verify:server 211 件、飛ばしたものは無い）。"
+    },
+    {
+      "id": "T-707",
+      "milestone_id": "M7",
+      "title": "βを回す道具（WP-6）",
+      "status": "TODO",
+      "owner": "agent",
+      "depends_on": [
+        "T-705"
+      ],
+      "done_criteria": "scripts/beta_report.js が継続率・週あたりの練習日数・マイクの利用と聴き取りの数字を出し、画面からの意見が届いて CLI で読め、先生に渡す docs/BETA_TEACHER_GUIDE.md がある",
+      "notes": "docs/RELEASE_IMPLEMENTATION_PLAN.md の WP-6 と 6 章。利用者の音声は集めない。βの設定用リンクを送る前に、設定の画面にユーザー名の欄を足す（2026-12-08 追加。WP-3b の確認で見つかった）。"
+    },
+    {
+      "id": "T-708",
+      "milestone_id": "M7",
+      "title": "クローズドβの実施と合否判定",
+      "status": "TODO",
+      "owner": "user",
+      "depends_on": [
+        "T-702",
+        "T-706",
+        "T-707",
+        "T-103"
+      ],
+      "done_criteria": "先生 5〜10 人が 4 週間以上使い、4 週目の継続率が 50% 以上で、先生 10 人のうち 3 人以上が年払いの先行申込みに応じる。満たさない場合は課金より先に内容を直す",
+      "notes": "docs/RELEASE_IMPLEMENTATION_PLAN.md の 6 章と 7 章。先生への声かけと聞き取りはユーザーが行う。βの先生の端末と楽器での結果を T-609 の実機評価の記録として残す。"
+    },
+    {
+      "id": "T-801",
+      "milestone_id": "M8",
+      "title": "Stripe による課金と先生の自己登録（WP-7）",
+      "status": "TODO",
+      "owner": "shared",
+      "depends_on": [
+        "T-708"
+      ],
+      "done_criteria": "Stripe のテストモードで申込み・上限の適用・解約・無料への戻りが通り、署名の合わない webhook が拒否され、同じイベントの再送で状態が変わらず、特定商取引法の表記のページがある",
+      "notes": "docs/RELEASE_IMPLEMENTATION_PLAN.md の WP-7 と D7。T-502 / T-503 の実装はここで行う。Stripe のアカウントとキー、料金の確定、表記の内容、メール送信サービス、税務の確認はユーザー側の前提。"
+    },
+    {
+      "id": "T-802",
+      "milestone_id": "M8",
+      "title": "ログインなしの体験と先生向けの説明ページ（WP-8）",
+      "status": "TODO",
+      "owner": "shared",
+      "depends_on": [
+        "T-708"
+      ],
+      "done_criteria": "ログインなしでステップ 1・2 と 1 曲を試せ、先生向けの説明ページがあり、noindex が外れている",
+      "notes": "docs/RELEASE_IMPLEMENTATION_PLAN.md の WP-8。内容はβの先生の声で変わるので、着手時にユーザーと範囲を決め直す。"
+    }
+  ]
+}

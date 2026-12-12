@@ -1,0 +1,42 @@
+# OS-generated files
+.DS_Store
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# Logs
+logs/
+*.log
+*.log.*
+*.pid
+
+# Environment files
+.env
+.env.local
+.env.*.local
+
+# Dependency directories
+node_modules/
+
+# Build outputs
+dist/
+build/
+coverage/
+.cache/
+.tmp/
+.temp/
+.next/
+.vercel/
+.nuxt/
+.svelte-kit/
+storybook-static/
+
+# Tooling
+.vscode/
+.idea/
+*.swp
+
+# Misc
+*.tmp
+*.bak
+*.orig

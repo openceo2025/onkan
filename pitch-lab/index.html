@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <title>音程検出ラボ（開発専用）</title>
+  <link rel="stylesheet" href="/pitch-lab/styles.css">
+</head>
+<body>
+  <div class="lab-shell">
+
+    <header class="lab-bar">
+      <div class="lab-bar-main">
+        <button id="lab-mic-toggle" class="btn btn-primary" type="button">マイク開始</button>
+        <span id="lab-session-status" class="pill">未開始</span>
+        <span id="lab-progress" class="lab-progress">-</span>
+        <button id="lab-settings-toggle" class="btn btn-ghost btn-small" type="button" aria-expanded="false">条件設定</button>
+        <button id="lab-calib-open" class="btn btn-ghost btn-small" type="button">キャリブレーション</button>
+      </div>
+      <div class="lab-bar-status">
+        <span id="lab-calibration-state" class="chip">校正: -</span>
+        <span id="lab-secure-context" class="chip">context: -</span>
+        <span id="lab-input-device" class="chip">device: -</span>
+        <span id="lab-capability-mode" class="chip">capability: -</span>
+      </div>
+      <p id="lab-notice" class="lab-notice" role="status"></p>
+    </header>
+
+    <main class="lab-main">
+      <section class="lab-target" aria-label="出題">
+        <div id="lab-target-staff" class="lab-staff" aria-hidden="true"></div>
+        <div class="lab-target-meta">
+          <strong id="lab-target-note" class="lab-target-note">-</strong>
+          <p id="lab-instruction" class="lab-instruction">マイクを開始してください。</p>
+        </div>
+      </section>
+
+      <section class="lab-cards" aria-label="二段階結果">
+        <article id="lab-attack-card" class="lab-card">
+          <h2>第1段: attack</h2>
+          <p id="lab-attack-state" class="lab-card-state">待機</p>
+          <dl>
+            <div><dt>attack_id</dt><dd id="lab-attack-id">-</dd></div>
+            <div><dt>attack時刻</dt><dd id="lab-attack-time">-</dd></div>
+            <div><dt>attack→pitch</dt><dd id="lab-attack-to-pitch">-</dd></div>
+          </dl>
+          <p class="lab-card-note">昇順スイープには目標拍が無いので timing grade は出さない。ここで測るのは attack 時刻と terminal 遅延。</p>
+        </article>
+
+        <article id="lab-pitch-card" class="lab-card">
+          <h2>第2段: pitch</h2>
+          <p id="lab-pitch-state" class="lab-card-state">待機</p>
+          <dl>
+            <div><dt>raw</dt><dd id="lab-pitch-raw">-</dd></div>
+            <div><dt>effective</dt><dd id="lab-pitch-effective">-</dd></div>
+            <div><dt>周波数</dt><dd id="lab-pitch-frequency">-</dd></div>
+            <div><dt>candidate margin</dt><dd id="lab-pitch-candidate-margin">-</dd></div>
+            <div><dt>octave margin</dt><dd id="lab-pitch-octave-margin">-</dd></div>
+            <div><dt>出題→検出</dt><dd id="lab-pitch-latency">-</dd></div>
+          </dl>
+        </article>
+      </section>
+
+      <section class="lab-score" aria-label="集計">
+        <span>採点 <strong id="lab-score-scored">0</strong></span>
+        <span>exact <strong id="lab-score-exact">-</strong></span>
+        <span>octave <strong id="lab-score-octave">-</strong></span>
+        <span>other <strong id="lab-score-other">-</strong></span>
+        <span>coverage <strong id="lab-score-coverage">-</strong></span>
+        <span>worst <strong id="lab-score-worst">-</strong></span>
+      </section>
+    </main>
+
+    <details id="lab-diagnostics" class="lab-diagnostics">
+      <summary>診断（判定には影響しない）</summary>
+      <div class="lab-diagnostics-body">
+        <canvas id="lab-eq" width="640" height="120"></canvas>
+        <div class="lab-diagnostics-grid">
+          <div><span>state</span><strong id="lab-diag-state">-</strong></div>
+          <div><span>reject</span><strong id="lab-diag-reject">-</strong></div>
+          <div><span>rms</span><strong id="lab-diag-rms">-</strong></div>
+          <div><span>noise floor</span><strong id="lab-diag-noise-floor">-</strong></div>
+          <div><span>start gate</span><strong id="lab-diag-start-gate">-</strong></div>
+          <div><span>runner-up</span><strong id="lab-diag-runner-up">-</strong></div>
+        </div>
+        <ul id="lab-event-log" class="lab-event-log"></ul>
+      </div>
+    </details>
+
+    <!-- 出題ループで実際に押すものだけを大きくする。下の段ほど使用頻度が低い。 -->
+    <footer class="lab-controls">
+      <div class="lab-controls-primary">
+        <button id="lab-next" class="btn btn-primary" type="button">次へ <kbd>Space</kbd></button>
+        <button id="lab-retry" class="btn" type="button">再試行 <kbd>R</kbd></button>
+      </div>
+      <div class="lab-controls-secondary">
+        <button id="lab-no-output" class="btn btn-small" type="button">無出力 <kbd>N</kbd></button>
+        <button id="lab-invalid" class="btn btn-small" type="button">無効 <kbd>X</kbd></button>
+        <button id="lab-undo" class="btn btn-small" type="button">戻す <kbd>U</kbd></button>
+        <button id="lab-save" class="btn btn-small" type="button">保存</button>
+      </div>
+      <div class="lab-controls-tertiary">
+        <button id="lab-record-audio" class="btn btn-ghost btn-mini" type="button" disabled>録音開始</button>
+        <button id="lab-export-wav" class="btn btn-ghost btn-mini" type="button" disabled>WAV保存</button>
+      </div>
+    </footer>
+
+    <aside id="lab-settings" class="lab-settings" hidden>
+      <h2>セッション条件</h2>
+      <label>評価モード
+        <select id="lab-mode">
+          <option value="quick_sweep">Quick sweep（17音 × 3周 = 51問）</option>
+          <option value="full_sweep">Full sweep（17音 × 10周 = 170問）</option>
+          <option value="octave_alternation">Octave alternation（5組 × 10往復 = 100問）</option>
+        </select>
+      </label>
+      <!-- 記録側の値は解析で突き合わせるので ASCII 固定、表示だけ日本語にする。 -->
+      <label>楽器
+        <select id="lab-instrument">
+          <option value="electronic_piano" selected>電子ピアノ</option>
+          <option value="acoustic_piano">アコースティックピアノ</option>
+          <option value="strings">ストリングス</option>
+          <option value="harp">ハープ</option>
+          <option value="organ">オルガン</option>
+          <option value="voice">声</option>
+          <option value="other">その他</option>
+        </select>
+      </label>
+      <label>音色
+        <select id="lab-timbre">
+          <option value="grand_piano_1">グランドピアノ1</option>
+          <option value="grand_piano_2">グランドピアノ2</option>
+          <option value="electronic_piano_1" selected>電子ピアノ1</option>
+          <option value="electronic_piano_2">電子ピアノ2</option>
+          <option value="harpsichord">ハープシコード</option>
+          <option value="vibraphone">ビブラフォーン</option>
+          <option value="pipe_organ">パイプオルガン</option>
+          <option value="strings">ストリングス</option>
+          <option value="acoustic_bass">アコースティックバス</option>
+        </select>
+      </label>
+      <label>強弱
+        <select id="lab-dynamics">
+          <option value="pp">pp（とても弱い）</option>
+          <option value="p">p（弱い）</option>
+          <option value="mp">mp（やや弱い）</option>
+          <option value="mf" selected>mf（普通）</option>
+          <option value="f">f（強い）</option>
+          <option value="ff">ff（とても強い）</option>
+        </select>
+      </label>
+      <label>距離(m) <input id="lab-distance" type="number" step="0.1" min="0" value="0.5"></label>
+      <label>環境
+        <select id="lab-environment">
+          <option value="home_living" selected>家のリビング</option>
+          <option value="quiet_room">静かな部屋</option>
+          <option value="household_noise">生活音あり</option>
+          <option value="lesson_room">レッスン室</option>
+        </select>
+      </label>
+      <label>端末ラベル
+        <select id="lab-device-label">
+          <option value="R5G" selected>R5G</option>
+          <option value="p20lite">p20lite</option>
+          <option value="chromebook">chromebook</option>
+        </select>
+      </label>
+      <label>オクターブ補正
+        <select id="lab-octave">
+          <option value="-2">-2</option>
+          <option value="-1">-1</option>
+          <option value="0" selected>0（正式KPIはこれだけ）</option>
+          <option value="1">+1</option>
+          <option value="2">+2</option>
+        </select>
+      </label>
+      <label class="lab-settings-check">
+        <input id="lab-auto-advance" type="checkbox" checked>
+        検出後に自動で次の音へ進む（端末に触れずに17音を通す）
+      </label>
+      <p class="lab-settings-note">補正が0以外のセッションは <code>comparable=false</code> になり、正式KPIへ入れられない。</p>
+      <div class="lab-settings-actions">
+        <button id="lab-settings-apply" class="btn btn-primary" type="button">この条件で開始し直す</button>
+        <button id="lab-settings-close" class="btn btn-ghost" type="button">閉じる</button>
+      </div>
+    </aside>
+
+    <aside id="lab-calibration" class="lab-calibration" hidden>
+      <h2>環境キャリブレーション</h2>
+      <p class="lab-calib-intro">
+        所要時間は約5秒です。周囲を静かにし、マイクとの距離は途中で変えないでください。
+        音声はこの端末の中だけで処理し、サーバーへ自動送信しません。
+      </p>
+      <p class="lab-calib-intro">
+        測るのは環境音だけです。この結果は現在のマイク接続にだけ結び付き、保存されません。
+      </p>
+      <div class="lab-calib-phase">
+        <strong id="lab-calib-phase-label">開始を押してください</strong>
+        <span id="lab-calib-remaining">-</span>
+      </div>
+      <div class="lab-calib-progress"><div id="lab-calib-bar" class="lab-calib-bar"></div></div>
+      <p id="lab-calib-status" class="lab-calib-status" role="status">未実行</p>
+      <dl class="lab-calib-results">
+        <div><dt>noise floor</dt><dd id="lab-calib-floor">-</dd></div>
+        <div><dt>帯域別 noise（低/中/高）</dt><dd id="lab-calib-bands">-</dd></div>
+        <div><dt>false attack 候補</dt><dd id="lab-calib-false-attacks">-</dd></div>
+        <div><dt>有効な静音</dt><dd id="lab-calib-silence">-</dd></div>
+        <div><dt>onset SNR / flux</dt><dd id="lab-calib-gates">-</dd></div>
+      </dl>
+      <div class="lab-settings-actions">
+        <button id="lab-calib-start" class="btn btn-primary" type="button">開始</button>
+        <button id="lab-calib-apply" class="btn" type="button" disabled>この環境で検出する</button>
+        <button id="lab-calib-clear" class="btn btn-ghost" type="button" disabled>環境補正を外す</button>
+        <button id="lab-calib-close" class="btn btn-ghost" type="button">閉じる</button>
+      </div>
+
+      <h2 class="lab-quick-heading">音色キャリブレーション（quick）</h2>
+      <p class="lab-calib-intro">
+        C4からC5までの8音を2周、単音で弾いてください。ペダルは使わないでください。
+        1周目で音色の特徴を測り、2周目を安全確認に使います。
+      </p>
+      <p class="lab-calib-intro">
+        8件では精度を統計的に主張できないので、この結果は<strong>今のセッションだけ</strong>の暫定適用になります。
+        永続化はしません。
+      </p>
+      <label class="lab-quick-field">音色名
+        <input id="lab-quick-timbre" type="text" placeholder="piano_1">
+      </label>
+      <label class="lab-quick-field">楽器の種類
+        <select id="lab-quick-instrument">
+          <option value="electronic_piano">電子ピアノ</option>
+          <option value="acoustic_piano">アコースティックピアノ</option>
+          <option value="strings">Strings</option>
+          <option value="harp">Harp</option>
+          <option value="organ">Organ</option>
+          <option value="voice">Voice</option>
+          <option value="other">その他</option>
+        </select>
+      </label>
+      <div class="lab-calib-phase">
+        <strong id="lab-quick-step">未実行</strong>
+        <span id="lab-quick-progress">-</span>
+      </div>
+      <p id="lab-quick-status" class="lab-calib-status" role="status">環境キャリブレーションを先に実行してください。</p>
+      <dl class="lab-calib-results">
+        <div><dt>採用判定</dt><dd id="lab-quick-decision">-</dd></div>
+        <div><dt>倍音許容幅</dt><dd id="lab-quick-tolerance">-</dd></div>
+        <div><dt>安全確認 exact</dt><dd id="lab-quick-safety">-</dd></div>
+      </dl>
+      <div class="lab-settings-actions">
+        <button id="lab-quick-start" class="btn btn-primary" type="button">音色収録を開始</button>
+        <button id="lab-quick-record" class="btn" type="button" disabled>この音を録る</button>
+        <button id="lab-quick-apply" class="btn" type="button" disabled>このセッションで試す</button>
+        <button id="lab-quick-cancel" class="btn btn-ghost" type="button" disabled>やめる</button>
+      </div>
+
+      <h2 class="lab-quick-heading">音色キャリブレーション（full）</h2>
+      <p class="lab-calib-intro">
+        C4からE5までの17半音を2周、単音で弾きます（34回）。途中でやめても同じ音から再開できます。
+      </p>
+      <p class="lab-calib-intro">
+        そのあと、収録に使っていない音を各音3回以上、合計51回以上ためると採用判定ができます。
+        判定を通ったときだけ、この端末とこの音色に紐づけて保存されます。
+      </p>
+      <label class="lab-quick-field">強弱（弱・中・強は別runにしてください）
+        <select id="lab-full-dynamics">
+          <option value="p">p（弱）</option>
+          <option value="mf" selected>mf（中）</option>
+          <option value="f">f（強）</option>
+        </select>
+      </label>
+      <div class="lab-calib-phase">
+        <strong id="lab-full-step">未実行</strong>
+        <span id="lab-full-progress">-</span>
+      </div>
+      <p id="lab-full-status" class="lab-calib-status" role="status">環境キャリブレーションを先に実行してください。</p>
+      <div class="lab-settings-actions">
+        <button id="lab-full-start" class="btn btn-primary" type="button">full収録を開始</button>
+        <button id="lab-full-resume" class="btn" type="button" disabled>途中から再開</button>
+        <button id="lab-full-record" class="btn" type="button" disabled>この音を録る</button>
+        <button id="lab-full-cancel" class="btn btn-ghost" type="button" disabled>やめる</button>
+      </div>
+
+      <div class="lab-calib-phase">
+        <strong id="lab-holdout-step">holdout 未開始</strong>
+        <span id="lab-holdout-progress">-</span>
+      </div>
+      <p id="lab-holdout-status" class="lab-calib-status" role="status">full収録を終えてから開始できます。</p>
+      <dl class="lab-calib-results">
+        <div><dt>採用判定</dt><dd id="lab-holdout-decision">-</dd></div>
+        <div><dt>holdout exact</dt><dd id="lab-holdout-exact">-</dd></div>
+        <div><dt>不足している音</dt><dd id="lab-holdout-missing">-</dd></div>
+      </dl>
+      <div class="lab-settings-actions">
+        <button id="lab-holdout-start" class="btn btn-primary" type="button" disabled>holdout収録を開始</button>
+        <button id="lab-holdout-record" class="btn" type="button" disabled>この音を録る</button>
+        <button id="lab-holdout-evaluate" class="btn" type="button" disabled>採用判定する</button>
+        <button id="lab-holdout-activate" class="btn" type="button" disabled>この端末に保存して有効化</button>
+      </div>
+
+      <h2 class="lab-quick-heading">保存済みプロファイル</h2>
+      <ul id="lab-profile-list" class="lab-profile-list"></ul>
+      <p id="lab-profile-status" class="lab-calib-status" role="status">-</p>
+      <div class="lab-settings-actions">
+        <button id="lab-profile-refresh" class="btn btn-ghost" type="button">一覧を更新</button>
+        <button id="lab-profile-deactivate" class="btn btn-ghost" type="button">無効化して共通検出へ戻す</button>
+        <button id="lab-profile-reset" class="btn btn-ghost" type="button">すべて削除</button>
+      </div>
+    </aside>
+
+  </div>
+
+  <!-- 配信は allowlist の絶対パスなので、参照側も絶対パスで固定する（detector.js の worklet 読み込みと同じ）。 -->
+  <script src="/pitch-engine.js"></script>
+  <script src="/pitch-calibration.js"></script>
+  <script src="/detector.js"></script>
+  <script src="/pitch-lab/core.js"></script>
+  <script src="/pitch-lab/app.js"></script>
+</body>
+</html>
