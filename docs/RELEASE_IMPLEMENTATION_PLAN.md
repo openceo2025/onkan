@@ -134,7 +134,7 @@ docs/RELEASE_IMPLEMENTATION_PLAN.md を読み、WP-<番号> の確認だけを�
 
 ### 2.4 その他
 
-- 作業ブランチは `codex/restore-legacy-baseline`。2026-08-14 以降コミットされていなかった作業（変更 26 ファイル、未追跡 45 件）は、2026-12-07 に 5 つのコミット（`f34698b`〜`3a1f036`）へ分けて保全し（WP-0）、同じ日に `origin/codex/restore-legacy-baseline` へ push した。`main` へは、WP-5 で CI を直してから PR で入れる（2026-12-07 決定）。CI が Node 20 のままなので、いま PR を作ると、検出や画面と関係のない理由で赤くなるおそれがあるためである。それまでの WP は、このブランチの上で進める。
+- 作業ブランチは `codex/restore-legacy-baseline`。2026-08-14 以降コミットされていなかった作業（変更 26 ファイル、未追跡 45 件）は、2026-12-07 に 5 つのコミット（`f34698b`〜`3a1f036`）へ分けて保全し（WP-0）、同じ日に `origin/codex/restore-legacy-baseline` へ push した。`main` へは、WP-5 で CI を直してから PR で入れる（2026-12-07 決定）。CI が Node 20 のままなので、いま PR を作ると、検出や画面と関係のない理由で赤くなるおそれがあるためである（CI は 2026-12-12 に通った。マージの前に決めることが 1 つある。WP-5 の節の「`main` へ入れるとき」）。それまでの WP は、このブランチの上で進める。
 - `tasks.json` の `T-102`（ドメイン）、`T-103`（証明書）、`T-502` / `T-503`（Stripe）はユーザー側の準備待ちで止まっている。
 - ルート画面が呼ぶ API は `auth/demo-login`、`me`、`students`、`assignments`、`training-results`、`progress` だけ。`songs`、`sessions`、`leaderboards`、`me/entitlements`、`me/subscription` は旧ゲーム用で、現在の画面からは呼ばれていない。`legacy/original/` は API を呼ばない。
 - 譜面のト音記号と休符は Google Fonts の Noto Music に依存している（`index.html` の `<link>`、`styles.css` の `--music`）。フォントの取得に失敗すると記号が別の字形で出る。
@@ -1743,7 +1743,7 @@ F5 の直しの確認の結果（2026-12-10、F5 の直しの確認のセッシ�
 - 道具: `scripts/backup.js`（`create`・`verify`・`restore`）、`scripts/smoke.js`（公開先に対する、書き込みをしない検査）、`scripts/server-checklist.js`（配るもの・配らないもの・閉じた API・ヘッダー・持たせ方の一覧。`scripts/verify_server.js` と `scripts/smoke.js` が同じものを読む）。
 - 配置: `deploy/`（`onkan.service`、`onkan-backup.service`、`onkan-backup.timer`、`nginx-onkan.conf`、`onkan.env.example`、`install-release.sh`。2026-12-12 に `onkan-release.sh` へ作り直した）と `docs/DEPLOY.md`。`.gitattributes` で `deploy/**` を LF、`fonts/**` を binary にした。
 - 文書: `docs/DEPLOYMENT_DECISION.md` を D1（VPS・nginx）に書き換えた。`docs/ENVIRONMENT.md`、D1、`AGENTS.md` を更新した。
-- CI（`.github/workflows/ci-cd.yml`）: 2.4 の疑いは当たっていた。deploy の job の `if:` が `secrets` を読んでいて、GitHub Actions はワークフローのファイルを不正として 0 秒で落としていた（`gh run view` で「workflow file issue」）。deploy の job を外し、Node を 24 にし、`npm test` の後に `npm run verify:server` を流す。push はすべてのブランチ、PR は `main` 向け。CI で通ることは、push の後に見る（下の「3 回目の直し」）。
+- CI（`.github/workflows/ci-cd.yml`）: 2.4 の疑いは当たっていた。deploy の job の `if:` が `secrets` を読んでいて、GitHub Actions はワークフローのファイルを不正として 0 秒で落としていた（`gh run view` で「workflow file issue」）。deploy の job を外し、Node を 24 にし、`npm test` の後に `npm run verify:server` を流す。push はすべてのブランチ、PR は `main` 向け。2026-12-12 に push して通った（下の「3 回目の直し」）。
 - テスト: `tests/release.test.js`（新しい守りの全部）、`tests/auth.test.js`（クッキーの名前、`__Host-` の無い名前は HTTPS で読まない、同じ名前が複数）、`tests/app-guards.test.js`（WP-4b の確認の A9）。`tests/corpus.test.js` と `tests/replay.test.js` は作った一時フォルダを最後に消す。
 - `.gitignore`: `scripts/backup.js restore` が脇へ移す `*.before-restore-*` と、書きかけの `*.restoring`・`*.partial`。
 
@@ -1782,7 +1782,7 @@ F5 の直しの確認の結果（2026-12-10、F5 の直しの確認のセッシ�
 
 - ドメインを取る（`T-102`）。`docs/DEPLOY.md` を上から流す（VPS の確かめ、ユーザーとフォルダ、Node 24、設定ファイル、DNS、最初の配置、nginx と証明書、smoke、最初の先生）。
 - 規約とプライバシーポリシーの【要記入】（運営者名・連絡先・日付）を埋め、文面を確かめる。**法的な文面はたたき台。**
-- CI の直しを push して通ることを確かめ、`main` への PR を作る（本スレッド）。
+- `main` へのマージ。先に、GitHub Pages の古いページを残すか止めるかを決める（下の「`main` へ入れるとき」）。
 
 **確認で見つかった不具合の直し（1 回目、2026-12-12、実装のセッション）**
 
@@ -1818,6 +1818,8 @@ F5 の直しの確認の結果（2026-12-10、F5 の直しの確認のセッシ�
 - テスト: 子プロセスの出力を `exit` の時点で読んでいて、Linux で 48 回に 2 回落ちた。`close` を待つようにして 0 回。
 - **記録の訂正**: 本スレッドの乱数の検査（入れ替えと切り戻しを続けて流し、途中で `kill -9` する）は、はじめ検査の側の誤りで何も殺していなかった（終了コードを見ていなかった）。本当に殺す形に直して流し直した。3 回目の直しの前の道具で 170 本・`kill -9` 439 回、記録が消えたり戻せなくなったものは 0 本。「止まったときは画面の 1 行だけを流し、それで動く」まで求めると、直す前は 40 本中 3 本が破れ（上の 2 つ目）、直した後は同じ 40 本（113 回）と新しい 120 本（301 回）で 0 本。守りを外した道具 4 つは、どれもこの検査で見つかる。
 - 確かめたこと: `npm test` は Windows で 499 件合格・18 件飛ばす（Linux だけの `tests/deploy.test.js`）、WSL の使い捨てフォルダ（Node 22.19）で 517 件合格。`verify:server` は Windows で 3 回、WSL で 1 回、どれも 211 件合格。隔離した Linux の 73 の道は、下の 3 つのほかは ok（KW は合否の決め方を新しい案内に合わせ、SWEEP は検査の時間の上限を延ばして流し直した）。ブラウザ（development）で、デモの生徒として 1 回練習し、結果がサーバーへ届き、CSP の違反が 0 件。
+- CI: `235c458` を push し、GitHub の Ubuntu 26.04・Node 24.22 で `npm test` 517 件（`tests/deploy.test.js` を含み、飛ばしたものは無い）と `verify:server` 211 件が通った。これより前の push は、ワークフローのファイルの誤りで全部 0 秒で落ちていた。
+- `main` へ入れるとき: GitHub の `main` は 2025-06-10 のコミット 1 つ（`9c5b537`）だけで、この枝と履歴がつながっておらず、そのままでは PR を作れなかった。`main` の 23 個のファイルは、この枝の最初のコミット（`8a8d570`、2025-09-02）に全部同じ中身である。中身を変えないマージ（`git merge -s ours --allow-unrelated-histories`）で履歴だけをつないだ。GitHub Pages が `main` をそのまま公開しているので（`https://openceo2025.github.io/onkan/`。2025-06 の古い画面）、マージするとここが新しい画面に替わる。新しい画面はサーバーが要るので、このアドレスではログインできない。**マージの前に、古いページを残すか止めるかを決める（ユーザー）。**
 - 残したもの
   - RBLIBCAP: DB の置き場が一杯のときの `rollback --with-db` は、サイトが止まったまま終わる。戻す直前の DB の写しは残っていて、容量を空けてから画面の 1 行を流せば戻る。入れるときに 100MB の空きを求めるようにしたので、起こりにくくなった。
   - KR2: 切り戻しの途中、前の版を置いた直後に殺されると止まったままになる。もう一度流すと「戻す版がありません」と `systemctl restart onkan` が出て、それで動く。
