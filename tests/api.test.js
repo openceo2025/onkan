@@ -58,7 +58,7 @@ async function startServer(port, env, { dbFile = path.join(TEST_DB_DIR, `port-${
   // staging と production は ONKAN_PUBLIC_ORIGIN が無いと起動しない（WP-3a）。手元のシェルの値は効かせない。
   const publicOrigin = env.ONKAN_ENV && env.ONKAN_ENV !== "development" ? `http://localhost:${port}` : "";
   const child = spawn(process.execPath, [SERVER_PATH], {
-    env: { ...process.env, PORT: String(port), RUNTIME_FILE_PATH: runtimeFile, ONKAN_DB_PATH: dbFile, ONKAN_PUBLIC_ORIGIN: publicOrigin, ONKAN_TRUST_PROXY: "", ...env },
+    env: { ...process.env, PORT: String(port), RUNTIME_FILE_PATH: runtimeFile, ONKAN_DB_PATH: dbFile, ONKAN_PUBLIC_ORIGIN: publicOrigin, ONKAN_TRUST_PROXY: "false", ...env },
     stdio: "pipe"
   });
   extraServers.push({ child, runtimeFile });
@@ -102,7 +102,7 @@ test.before(async () => {
       RUNTIME_FILE_PATH: TEST_RUNTIME_FILE,
       ONKAN_DB_PATH: TEST_DB_FILE,
       ONKAN_PUBLIC_ORIGIN: "",
-      ONKAN_TRUST_PROXY: ""
+      ONKAN_TRUST_PROXY: "false"
     },
     stdio: "pipe"
   });

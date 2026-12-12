@@ -2,8 +2,8 @@ const http = require("node:http");
 const https = require("node:https");
 const path = require("node:path");
 const fs = require("node:fs/promises");
-const { randomUUID } = require("node:crypto");
-const { openDatabase } = require("./db");
+const { randomUUID, createHash } = require("node:crypto");
+const { assertNotMidRestore, openDatabase } = require("./db");
 const { createLegacyGameApi } = require("./legacy-game");
 const { HttpError, sendJson, sendError, readJson, parseBody, getDeviceId } = require("./http-helpers");
 const { loadSettings, parseBoolean } = require("./settings");
@@ -37,6 +37,9 @@ const PORT = settings.port;
 // 状態を変えるリクエストの Origin と完全一致で比べる値（計画書 D3）。staging と production では必須。
 const PUBLIC_ORIGIN = settings.publicOrigin;
 const TRUST_PROXY = settings.trustProxy;
+// 待ち受けるアドレス（ONKAN_BIND）。staging と production の既定は 127.0.0.1（手前の nginx だけがつなぐ）。
+const BIND = settings.bind;
+const CSP_REPORT_ONLY = settings.cspReportOnly;
 
 const HTTPS_ENABLED = parseBoolean(process.env.ONKAN_HTTPS);
 const HTTPS_CERT_FILE = process.env.ONKAN_CERT_FILE || path.join(ROOT_DIR, ".certs", "onkan-dev-cert.pem");
@@ -53,7 +56,8 @@ const MIME_TYPES = {
   ".jpeg": "image/jpeg",
   ".svg": "image/svg+xml",
   ".ico": "image/x-icon",
-  ".txt": "text/plain; charset=utf-8"
+  ".txt": "text/plain; charset=utf-8",
+  ".ttf": "font/ttf"
 };
 
 const ROOT_PUBLIC_FILES = new Set([
@@ -76,7 +80,13 @@ const ROOT_PUBLIC_FILES = new Set([
   "/audio/onset-worklet.js",
   "/audio/pitch-worker.js",
   "/terms.html",
-  "/privacy.html"
+  "/privacy.html",
+  // 規約とプライバシーポリシーの見た目（WP-5）。インラインの <style> は CSP で止めるので外へ出した。
+  "/legal.css",
+  // 譜面の記号のフォント（計画書 D8、WP-5）。Google Fonts が遮られる学校や家庭でも譜面が崩れないよう、
+  // 自前で配る。SIL OFL なので、ライセンス文を一緒に配る。
+  "/fonts/NotoMusic-Regular.ttf",
+  "/fonts/OFL.txt"
 ]);
 
 const LEGACY_PUBLIC_FILES = new Set([
@@ -88,6 +98,12 @@ const LEGACY_PUBLIC_FILES = new Set([
   "/legacy/original/piano.js",
   "/legacy/original/training.js"
 ]);
+
+// 旧版（/legacy/original/）は開発者が参照するためのもので、features.legacy_app が有効な環境（development）でだけ
+// 配る（計画書 D6、WP-5）。production では 404。ルート画面の鍵盤の音は /wav/ にあり、旧版と無関係に配る。
+function legacyAppEnabled() {
+  return appConfig.features.legacy_app === true;
+}
 
 // 検出専用 lab（T-603）。開発環境で明示的に有効化したときだけ配信する。
 // production ではフラグ値にかかわらず /pitch-lab 系をすべて 404 にする。
@@ -118,7 +134,9 @@ let appConfig = {
     billing: false,
     leaderboard: true,
     legacy_game_api: false,
-    demo_login: false
+    demo_login: false,
+    legacy_app: false,
+    noindex: true
   }
 };
 
@@ -139,7 +157,14 @@ const MINUTE = 60 * SECOND;
 const DAY = 24 * 60 * MINUTE;
 
 // クッキーには 32 バイトの乱数（base64url）だけを入れ、DB にはその SHA-256 を持つ。
+// Secure を付ける環境（staging・production と、development の HTTPS）では、名前に `__Host-` を付ける（WP-5、
+// 2026-12-10 決定）。ブラウザは `__Host-` の付いたクッキーを、Secure・Path=/・Domain なしでしか受け取らない。
+// そのため、同じ登録ドメインのサブドメインや、HTTP の通信へ割り込んだ相手が、同じ名前のクッキーを押し込んで
+// 締め出したり、自分のセッションを掴ませたりできない。Secure の付かない development の HTTP ではブラウザが
+// `__Host-` を受け取らないので、`onkan_sid` のままにする。どちらの環境でも、読むのはその環境の名前だけ
+// （production で接頭辞なしの名前も読むと、守りが外れる）。
 const SESSION_COOKIE = "onkan_sid";
+const SECURE_SESSION_COOKIE = "__Host-onkan_sid";
 // 最後の利用からの有効期間。子どもが練習のたびに入り直すことにならないよう、生徒は長くする。
 const SESSION_TTL_MS = { teacher: 30 * DAY, student: 180 * DAY };
 // 使われたセッションの期限を延ばす間隔。リクエストのたびに書くと、ページを開くたびに何本も書き込む。
@@ -161,6 +186,10 @@ const limits = {
 };
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+// 本文の上限。API は http-helpers の MAX_BODY_BYTES（64KB）。エラー報告は 1 件 8KB、webhook は以前と同じ 2MB。
+const CLIENT_ERROR_MAX_BYTES = 8 * 1024;
+const WEBHOOK_MAX_BODY_BYTES = 2_000_000;
 
 function iso(date) {
   return date.toISOString();
@@ -188,40 +217,51 @@ function isHttpsRequest(req) {
 
 // Secure は development の HTTP 以外では必ず付ける。リバースプロキシの後ろではアプリから見ると
 // HTTP なので、staging と production は通信の見え方に依らず付ける。
+function isSecureCookie(req) {
+  return !IS_DEVELOPMENT || isHttpsRequest(req);
+}
+
+function sessionCookieName(req) {
+  return isSecureCookie(req) ? SECURE_SESSION_COOKIE : SESSION_COOKIE;
+}
+
 function cookieAttributes(req, maxAgeSeconds) {
   const attributes = ["Path=/", "HttpOnly", "SameSite=Lax", `Max-Age=${maxAgeSeconds}`];
-  if (!IS_DEVELOPMENT || isHttpsRequest(req)) attributes.push("Secure");
+  if (isSecureCookie(req)) attributes.push("Secure");
   return attributes.join("; ");
 }
 
 function sessionCookie(req, token, ttlMs) {
-  return `${SESSION_COOKIE}=${token}; ${cookieAttributes(req, Math.floor(ttlMs / 1000))}`;
+  return `${sessionCookieName(req)}=${token}; ${cookieAttributes(req, Math.floor(ttlMs / 1000))}`;
 }
 
 function clearedSessionCookie(req) {
-  return `${SESSION_COOKIE}=; ${cookieAttributes(req, 0)}`;
+  return `${sessionCookieName(req)}=; ${cookieAttributes(req, 0)}`;
 }
 
-// 同じ名前のクッキーが複数あれば最初のものを使う。形の合わない値は DB を引かずに捨てる。
-function readSessionCookie(req) {
+// その環境の名前のセッションのクッキーを、届いた順にすべて返す。形の合わない値は DB を引かずに捨てる。
+// 同じ名前が複数届くことがある（ブラウザは Path の違う同じ名前を両方送る）。以前は最初の 1 つだけを見たので、
+// 形の合わない値や古い値が先に来ると、ログインしていても 401 になった（WP-3a の確認で見つかった）。
+function readSessionCookies(req) {
   const header = req.headers.cookie;
-  if (typeof header !== "string" || !header) return "";
+  if (typeof header !== "string" || !header) return [];
+  const name = sessionCookieName(req);
+  const values = [];
   for (const part of header.split(";")) {
     const eq = part.indexOf("=");
     if (eq < 0) continue;
-    if (part.slice(0, eq).trim() !== SESSION_COOKIE) continue;
+    if (part.slice(0, eq).trim() !== name) continue;
     const value = part.slice(eq + 1).trim();
-    return auth.isSecretTokenShaped(value) ? value : "";
+    if (auth.isSecretTokenShaped(value) && !values.includes(value)) values.push(value);
   }
-  return "";
+  return values;
 }
 
 // 新しいセッションを作り、Set-Cookie の値を返す。ログインのたびに新しい値を作り、ログインの前から
 // 持っていたクッキーの値は使い回さずに消す（他人が仕込んだ値のまま本人が入ると、その他人も入れてしまう）。
 // 呼び出し側は store.transaction の中で呼び、コミットした後で Set-Cookie を付ける。
 function issueSession(req, accountType, accountId, now) {
-  const previous = readSessionCookie(req);
-  if (previous) store.deleteSession(auth.hashToken(previous));
+  for (const previous of readSessionCookies(req)) store.deleteSession(auth.hashToken(previous));
   store.deleteExpiredSessions(iso(now));
   const token = auth.newSecretToken();
   const ttlMs = SESSION_TTL_MS[accountType];
@@ -236,15 +276,23 @@ function issueSession(req, accountType, accountId, now) {
 }
 
 // クッキーのセッションが指す本人。X-Account-Id は読まない（受け取っても無視する）。
+// 同じ名前のクッキーが複数あれば、届いた順に試し、生きているセッションの最初の 1 つを使う。
+function liveSessionFrom(req, now) {
+  for (const token of readSessionCookies(req)) {
+    const tokenHash = auth.hashToken(token);
+    const session = store.findLiveSession(tokenHash, iso(now));
+    if (!session) continue;
+    const account = store.accountFor(session.account_type, session.account_id);
+    if (account) return { token, tokenHash, session, account };
+  }
+  return null;
+}
+
 function authenticate(req, res) {
-  const token = readSessionCookie(req);
-  if (!token) return null;
-  const tokenHash = auth.hashToken(token);
   const now = new Date();
-  const session = store.findLiveSession(tokenHash, iso(now));
-  if (!session) return null;
-  const account = store.accountFor(session.account_type, session.account_id);
-  if (!account) return null;
+  const live = liveSessionFrom(req, now);
+  if (!live) return null;
+  const { token, tokenHash, session, account } = live;
   if (now.getTime() - Date.parse(session.last_seen_at) >= SESSION_REFRESH_MS) {
     const ttlMs = SESSION_TTL_MS[session.account_type];
     store.touchSession(tokenHash, iso(now), iso(new Date(now.getTime() + ttlMs)));
@@ -330,8 +378,8 @@ function isJsonContentType(req) {
 }
 
 // 本文は JSON のオブジェクトでなければならない（null や配列や文字列で 500 にしない）。
-async function readObjectBody(req) {
-  const body = await parseBody(req);
+async function readObjectBody(req, options) {
+  const body = await parseBody(req, options);
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     throw new HttpError(400, "INVALID_REQUEST", "request body must be a JSON object");
   }
@@ -552,8 +600,7 @@ async function handleJoin(req, res) {
 }
 
 function handleLogout(req, res) {
-  const token = readSessionCookie(req);
-  if (token) store.deleteSession(auth.hashToken(token));
+  for (const token of readSessionCookies(req)) store.deleteSession(auth.hashToken(token));
   res.setHeader("Set-Cookie", clearedSessionCookie(req));
   sendJson(res, 200, { ok: true });
 }
@@ -670,7 +717,6 @@ function handleRegenerateJoinCode(req, res, account, studentId) {
 
 async function handleApi(req, res, url) {
   const method = req.method || "GET";
-  const deviceId = getDeviceId(req);
   const pathname = normalizePathname(url.pathname);
   const parts = pathname.split("/").filter(Boolean);
   const route = `/${parts.join("/")}`;
@@ -678,9 +724,18 @@ async function handleApi(req, res, url) {
   // 本人の情報を返す応答を、ブラウザや途中の機器に残させない。
   res.setHeader("Cache-Control", "no-store");
 
-  if (method === "GET" && route === "/api/v1/health") {
-    sendJson(res, 200, {
-      status: "ok",
+  // 死活監視の道具には HEAD で見るものがある。本文は Node が落とす。
+  if ((method === "GET" || method === "HEAD") && route === "/api/v1/health") {
+    // DB へ届くかも確かめる（WP-5）。届かなければ 503 にして、外からの見張りと scripts/smoke.js が気づけるようにする。
+    let dbOk = false;
+    try {
+      dbOk = store.ping();
+    } catch (err) {
+      console.error("[onkan] health: database is not reachable:", err instanceof Error ? err.message : err);
+    }
+    sendJson(res, dbOk ? 200 : 503, {
+      status: dbOk ? "ok" : "unavailable",
+      db: dbOk ? "ok" : "unreachable",
       time: new Date().toISOString(),
       version: "0.1.0",
       env: ONKAN_ENV,
@@ -993,21 +1048,14 @@ async function handleApi(req, res, url) {
   }
 
   // 旧ゲーム用（songs / sessions / leaderboards / me/entitlements / me/subscription）。
-  if (legacyGame && await legacyGame.handle(req, res, { method, route, parts, url, deviceId })) {
+  if (legacyGame && await legacyGame.handle(req, res, { method, route, parts, url, deviceId: getDeviceId(req) })) {
     return;
   }
 
-  if (method === "POST" && route === "/api/v1/billing/checkout-session") {
-    if (!appConfig.features.billing) {
-      sendError(
-        res,
-        403,
-        "FORBIDDEN",
-        "billing feature disabled in this environment",
-        { env: ONKAN_ENV }
-      );
-      return;
-    }
+  // 課金（WP-7）。いまの webhook は署名を検証しないので、開けておくと、ログインしていない誰でも DB を
+  // 好きなだけ太らせられる（WP-5 の確認の C1。1.9MB を 60 回送ると 1.5 秒で 114MB）。署名の検証を入れる
+  // WP-7 まで、features.billing はどの環境でも false で、経路ごと無い（未知の経路と同じ 404）。
+  if (appConfig.features.billing && method === "POST" && route === "/api/v1/billing/checkout-session") {
     sendError(
       res,
       501,
@@ -1023,8 +1071,9 @@ async function handleApi(req, res, url) {
     return;
   }
 
-  if (method === "POST" && route === "/api/v1/billing/webhook") {
-    const body = await parseBody(req);
+  if (appConfig.features.billing && method === "POST" && route === "/api/v1/billing/webhook") {
+    // webhook だけは API の本文の上限（64KB）の外に置く（呼ぶ側の大きさを決められないため）。
+    const body = await parseBody(req, { maxBytes: WEBHOOK_MAX_BODY_BYTES });
     store.insertBillingWebhookEvent(new Date().toISOString(), body);
     sendJson(res, 202, { accepted: true });
     return;
@@ -1036,11 +1085,12 @@ async function handleApi(req, res, url) {
       sendTooManyRequests(res, ticket.retryAfterMs);
       return;
     }
-    const body = await readObjectBody(req);
-    store.insertClientError(new Date().toISOString(), redactLinkSecrets({
-      ...body,
-      device_id: deviceId
-    }));
+    // 1 件 8KB まで（WP-5）。超えたら 413 で、接続を切る。
+    const body = await readObjectBody(req, { maxBytes: CLIENT_ERROR_MAX_BYTES });
+    // 端末を見分ける ID は保存しない（プライバシーポリシー 1 章）。以前の monitoring.js が端末に残っていて
+    // 送ってきても捨てる。
+    const { device_id: _ignored, ...report } = body;
+    store.insertClientError(new Date().toISOString(), redactLinkSecrets(report));
     sendJson(res, 202, { accepted: true });
     return;
   }
@@ -1072,10 +1122,10 @@ function publicFilePathFromUrl(urlPath) {
     ? publicPath.slice("/legacy/original/wav/".length)
     : "";
   const isAllowed = ROOT_PUBLIC_FILES.has(publicPath)
-    || LEGACY_PUBLIC_FILES.has(publicPath)
+    || (legacyAppEnabled() && LEGACY_PUBLIC_FILES.has(publicPath))
     || (PITCH_LAB_ENABLED && PITCH_LAB_FILES.has(publicPath))
     || PUBLIC_WAV_NAME_PATTERN.test(rootWavName)
-    || PUBLIC_WAV_NAME_PATTERN.test(legacyWavName);
+    || (legacyAppEnabled() && PUBLIC_WAV_NAME_PATTERN.test(legacyWavName));
 
   if (!isAllowed) {
     return null;
@@ -1089,7 +1139,46 @@ function publicFilePathFromUrl(urlPath) {
   return filePath;
 }
 
+// 静的ファイルの持たせ方（WP-5）。HTML・JS・CSS などは毎回サーバーに確かめさせる（no-cache。変わっていなければ
+// ETag で 304 になり、本文は送らない）。直したコードが利用者の端末に古いまま残ると、画面とサーバーの約束が
+// 食い違うため。鍵盤の音（WAV）とフォントは変わらないので 30 日持たせる。
+const LONG_CACHE_EXTENSIONS = new Set([".wav", ".ttf"]);
+const LONG_CACHE_CONTROL = "public, max-age=2592000";
+
+function cacheControlFor(filePath) {
+  return LONG_CACHE_EXTENSIONS.has(path.extname(filePath).toLowerCase()) ? LONG_CACHE_CONTROL : "no-cache";
+}
+
+// ETag は中身の SHA-256 から作る。更新（git archive の展開）で時刻だけ変わっても、中身が同じなら同じ値になる。
+// 計算はファイルの大きさと更新時刻が変わったときだけやり直す。
+const etagCache = new Map();
+
+async function readStaticFile(filePath) {
+  const stat = await fs.stat(filePath);
+  if (!stat.isFile()) throw new Error("not a file");
+  const cached = etagCache.get(filePath);
+  if (cached && cached.size === stat.size && cached.mtimeMs === stat.mtimeMs) return cached;
+  const data = await fs.readFile(filePath);
+  const etag = `"${createHash("sha256").update(data).digest("base64url").slice(0, 27)}"`;
+  const entry = { size: stat.size, mtimeMs: stat.mtimeMs, data, etag };
+  etagCache.set(filePath, entry);
+  return entry;
+}
+
+function etagMatches(req, etag) {
+  const header = req.headers["if-none-match"];
+  if (typeof header !== "string" || !header) return false;
+  if (header.trim() === "*") return true;
+  return header.split(",").map((item) => item.trim().replace(/^W\//, "")).includes(etag);
+}
+
 async function handleStatic(req, res, url) {
+  const method = req.method || "GET";
+  if (method !== "GET" && method !== "HEAD") {
+    res.setHeader("Allow", "GET, HEAD");
+    sendError(res, 405, "METHOD_NOT_ALLOWED", "only GET and HEAD are allowed for files");
+    return;
+  }
   const normalizedPath = normalizePathname(url.pathname);
   if (DIRECTORY_INDEX_PATHS.has(normalizedPath)) {
     // 配信対象外（lab 無効など）のときはリダイレクトせず、存在を伏せたまま 404 にする。
@@ -1107,18 +1196,84 @@ async function handleStatic(req, res, url) {
     sendError(res, 404, "FILE_NOT_FOUND", "static file not found");
     return;
   }
+  let file;
   try {
-    const data = await fs.readFile(filePath);
-    const ext = path.extname(filePath).toLowerCase();
-    const contentType = MIME_TYPES[ext] || "application/octet-stream";
-    res.writeHead(200, {
-      "Content-Type": contentType,
-      "Content-Length": data.length
-    });
-    res.end(data);
+    file = await readStaticFile(filePath);
   } catch {
     sendError(res, 404, "FILE_NOT_FOUND", "static file not found", { path: url.pathname });
+    return;
   }
+  const ext = path.extname(filePath).toLowerCase();
+  const headers = {
+    "Cache-Control": cacheControlFor(filePath),
+    ETag: file.etag
+  };
+  if (etagMatches(req, file.etag)) {
+    res.writeHead(304, headers);
+    res.end();
+    return;
+  }
+  res.writeHead(200, {
+    ...headers,
+    "Content-Type": MIME_TYPES[ext] || "application/octet-stream",
+    "Content-Length": file.data.length
+  });
+  res.end(method === "HEAD" ? undefined : file.data);
+}
+
+// ---------------------------------------------------------------------------
+// 応答ヘッダー（WP-5）。すべての応答（API も静的ファイルも 404 も）に付ける。
+// ---------------------------------------------------------------------------
+
+// Content-Security-Policy。読み込んでよいのは自分のサーバーのものと、和文フォントの Google Fonts だけ（計画書 D8）。
+// - インラインの <script> と <style>、style 属性の文字列は許さない（画面は JS の element.style で書くので、
+//   CSSOM の書き換えは CSP の対象外で動く。ui/notation.js の svg.style.width も同じ）。
+// - AudioWorklet（audio/onset-worklet.js）は script-src、Worker（audio/pitch-worker.js）は worker-src で許す。
+//   Worker の中の importScripts（pitch-engine.js）は、Worker 自身の応答の CSP（同じ値）で許す。
+// - 鍵盤の音の WAV は fetch で読むので connect-src。
+// - 旧版（/legacy/original/、development だけ）は VexFlow を jsDelivr から読むので、そこだけ script-src に足す。
+const CSP_DIRECTIVES = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com",
+  "img-src 'self' data:",
+  "media-src 'self'",
+  "connect-src 'self'",
+  "worker-src 'self'",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+  "frame-ancestors 'none'"
+];
+const CONTENT_SECURITY_POLICY = CSP_DIRECTIVES.join("; ");
+// 旧版の画面（development だけで配る。features.legacy_app）は、VexFlow を CDN から読み、VexFlow が SVG に
+// style 属性を書くので、この画面だけ CDN と 'unsafe-inline' の style を許す（2026-12-10 にブラウザで確かめた）。
+// 背景の動画と画像は第三者のデモサイトから HTTP で読む作りなので、許さずに遮ったままにする（img-src・media-src）。
+const LEGACY_CONTENT_SECURITY_POLICY = CSP_DIRECTIVES
+  .map((directive) => {
+    if (directive === "script-src 'self'") return "script-src 'self' https://cdn.jsdelivr.net";
+    if (directive.startsWith("style-src ")) return directive.replace("style-src 'self'", "style-src 'self' 'unsafe-inline'");
+    return directive;
+  })
+  .join("; ");
+
+function applySecurityHeaders(req, res, pathname) {
+  const legacy = pathname === "/legacy/original" || pathname.startsWith("/legacy/original/");
+  res.setHeader(
+    CSP_REPORT_ONLY ? "Content-Security-Policy-Report-Only" : "Content-Security-Policy",
+    legacy ? LEGACY_CONTENT_SECURITY_POLICY : CONTENT_SECURITY_POLICY
+  );
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "same-origin");
+  // マイクはこのサイトの画面だけが使える。カメラと位置情報は使わない。
+  res.setHeader("Permissions-Policy", "microphone=(self), camera=(), geolocation=()");
+  res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+  // βの間は検索に載せない（features.noindex）。
+  if (appConfig.features.noindex) res.setHeader("X-Robots-Tag", "noindex, nofollow");
+  // staging と production は HTTPS だけで使う（nginx が HTTP を HTTPS へ送る）。ブラウザは HTTP の応答に付いた
+  // この値を無視するので、手元で production を HTTP で起動しても害は無い。
+  if (!IS_DEVELOPMENT) res.setHeader("Strict-Transport-Security", "max-age=31536000");
 }
 
 // リクエストの URL。使うのはパスと問い合わせだけなので、基準は固定にする。以前は Host ヘッダーを基準に
@@ -1136,7 +1291,10 @@ function requestUrl(req) {
 async function requestHandler(req, res) {
   let url = null;
   try {
+    // URL を読めないときの 400 にも付くように、先に共通のものを付ける（旧版の画面だけは下で付け直す）。
+    applySecurityHeaders(req, res, "/");
     url = requestUrl(req);
+    applySecurityHeaders(req, res, normalizePathname(url.pathname));
     if (url.pathname.startsWith("/api/")) {
       await handleApi(req, res, url);
       return;
@@ -1148,7 +1306,17 @@ async function requestHandler(req, res) {
       return;
     }
     if (err instanceof HttpError) {
+      if (err.closeConnection) {
+        // 読み残した本文を受け取らずに、答えた後で接続を切る（大きすぎる本文。WP-5）。
+        res.setHeader("Connection", "close");
+        res.once("finish", () => req.destroy());
+      }
       sendError(res, err.status, err.code, err.message);
+      return;
+    }
+    // 相手が送っている途中で切っただけ。答える相手はもういないし、サーバーの不具合でもない。
+    if (err && err.code === "ECONNRESET" && req.destroyed) {
+      res.destroy();
       return;
     }
     // 例外のメッセージには、サーバーのファイルの場所や SQL の表の名前が入る。development 以外では
@@ -1187,6 +1355,8 @@ async function start() {
   await loadConfig();
   // スタンプの基準などを画面のモジュールから読む。読めなければ、ここで起動をやめる（黙って判定を飛ばさない）。
   rules = await notebooks.loadRules();
+  // 復元の入れ替えの途中で落ちた DB の代わりに、空の DB を作って動き出さない。
+  if (!IS_DEVELOPMENT) assertNotMidRestore(DB_FILE);
   store = openDatabase(DB_FILE);
   if (IS_DEVELOPMENT) {
     store.seedDemoIfEmpty();
@@ -1203,8 +1373,8 @@ async function start() {
     : http.createServer(requestHandler);
   installShutdown(server);
   const protocol = HTTPS_ENABLED ? "https" : "http";
-  server.listen(PORT, "0.0.0.0", () => {
-    console.log(`Onkan server listening on ${protocol}://0.0.0.0:${PORT} (${ONKAN_ENV})`);
+  server.listen(PORT, BIND, () => {
+    console.log(`Onkan server listening on ${protocol}://${BIND}:${PORT} (${ONKAN_ENV})`);
     if (HTTPS_ENABLED) {
       console.log(`Using certificate: ${HTTPS_CERT_FILE}`);
     }

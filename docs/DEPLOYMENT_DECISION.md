@@ -1,24 +1,26 @@
-# Deployment Decision
+# 本番の置き場の決定
 
-## Selected Platform
-- **Cloudflare Pages + Functions**
+- 決定: 2026-12-06（計画書 D1）、2026-12-08（ホスティング先）、2026-12-10（リバースプロキシ）
+- 手順: `docs/DEPLOY.md`
 
-## Reasons
-- Fast global edge delivery for static assets.
-- Functions can host the current `/api/v1` endpoints with minimal operational cost.
-- Easy custom domain and SSL management once DNS is configured.
-- Works well for frontend-heavy workloads and progressive backend expansion.
+## 決めたこと
 
-## Staging/Production Strategy
-- `stg.<domain>`: staging branch deploy
-- `<domain>`: production deploy from `main`
+- **Node のサーバーを VPS で常駐させる。** mind-atlas.org と同じ VPS に、別の systemd サービス（`onkan.service`）・別の Unix ユーザー（`onkan`）・別のポートで置く。
+- **手前のリバースプロキシは nginx。** 同じ VPS の既存のサイトと同じ nginx に、サイトを 1 つ足す。TLS は nginx が終え、証明書は既存のサイトと同じやり方（certbot なら `certbot --nginx -d <ドメイン>`）で取る。
+- **Onkan は `127.0.0.1` だけで待ち受ける**（`ONKAN_BIND` の既定）。外からは nginx を通してしか届かない。
+- **Node は Onkan 専用の Node 24 を `/opt/onkan-node` に置く。** システムの Node はほかのサービスが使っているので替えない。
+- **コードは `/opt/onkan`。** git の checkout ではなく、push 済みのコミットの `git archive` を展開したもの。
+- **DB とバックアップはコードの木の外**（`/var/lib/onkan`、`/var/backups/onkan`）。切り戻しは木を丸ごと入れ替えるので、木の中に DB があると生きた DB が消える。
+- **ドメインは Onkan 専用。** 名前は未定で、取るのはユーザー（`T-102`）。参加リンクとクッキーはドメインに縛られ、後から替えると配ったリンクとログイン状態が全部切れる。
 
-## User-Required Actions
-- Acquire and configure custom domain.
-- Point DNS records to Cloudflare.
-- Verify SSL mode and certificate issuance.
+## 選ばなかったもの
 
-## Agent-Implemented Scope
-- CI workflow template
-- Environment split template
-- Runtime API/server implementation for local and deployment parity
+- **Cloudflare Pages + Functions**（2026-02 の案）: いまのサーバーは SQLite のファイルを読み書きする常駐のプロセスで、Workers へ載せるには書き直しになる。βに要るのは書き直しではない。
+- **Caddy**（計画書 D1 の既定）: 証明書の取得と更新は自動で楽だが、同じ VPS の既存のサイトが nginx で動いている。リバースプロキシを 2 つ並べると 80 番と 443 番を取り合う。
+- **別の VPS**: 費用と運用の手間が増える。βの規模（先生 10 人、生徒 200 人ほど）は同じ VPS で足りる。
+
+## ユーザーの作業
+
+- ドメインの取得と DNS（`T-102`）。
+- VPS での準備と更新（`docs/DEPLOY.md` をそのまま流す）。証明書（`T-103`）。
+- 規約とプライバシーポリシーの【要記入】と、公開前の確認。

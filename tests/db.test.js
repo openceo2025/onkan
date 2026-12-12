@@ -56,7 +56,8 @@ async function openFromManyProcesses(rounds) {
     child.stdout.on("data", (chunk) => { stdout += chunk; });
     child.stderr.on("data", (chunk) => { stderr += chunk; });
     child.on("error", reject);
-    child.on("exit", (code) => resolve({ index, code, stdout, stderr }));
+    // exit の時点では、出力をまだ読み終えていないことがある（Linux で実際に落ちた）。close まで待つ。
+    child.on("close", (code) => resolve({ index, code, stdout, stderr }));
   }));
   const failures = [];
   for (const { index, code, stdout, stderr } of await Promise.all(children)) {

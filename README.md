@@ -60,7 +60,7 @@ npm run report:pitch
 
 ```bash
 npm run dev                                  # development（config/development.env）
-ONKAN_ENV=staging npm start                  # staging と production は ONKAN_PUBLIC_ORIGIN も必須
+ONKAN_ENV=staging npm start                  # staging と production は ONKAN_PUBLIC_ORIGIN と ONKAN_TRUST_PROXY も必須
 ONKAN_ENV=production npm start
 ```
 

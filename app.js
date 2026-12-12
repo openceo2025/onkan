@@ -82,7 +82,7 @@ function toast(message, tone = "") {
 }
 
 /**
- * サーバーの API を呼ぶ。ログインはクッキー（onkan_sid）だけで、ほかに何も付けない。
+ * サーバーの API を呼ぶ。ログインはクッキー（HTTPS では __Host-onkan_sid、開発の HTTP では onkan_sid）だけで、ほかに何も付けない。
  * 失敗は ApiError（status と code）で投げ、画面には errorText() で言葉にしてから出す。
  * つながらなかったときは fetch の例外をそのまま投げる（errorText が「つながりませんでした」にする）。
  * ログイン中に 401 が返ったら（期限切れ、先生があいことばを作り直した、ほかの端末でログアウトした）、
@@ -602,7 +602,12 @@ function entryCard(tab) {
     h("button", { class: "btn ghost small", type: "button", onClick: () => demoLogin("teacher").catch((e) => toast(errorText(e, { context: "demo" }), "bad")) }, "先生"));
   loadFeatures().then((f) => { demo.hidden = !f.demo_login; });
 
-  return h("div", { class: "entry paper" }, tabs, joinForm, loginForm, demo);
+  // 規約とプライバシーポリシー（WP-5）。同じタブで開く（新しいタブで開くと、参加の途中の画面が二つに分かれる）。
+  const legal = h("p", { class: "fineprint legal-links" },
+    h("a", { href: "./terms.html" }, "利用規約"), "　",
+    h("a", { href: "./privacy.html" }, "プライバシーポリシー"));
+
+  return h("div", { class: "entry paper" }, tabs, joinForm, loginForm, demo, legal);
 }
 
 function renderWelcome({ notice = "", tab = "student" } = {}) {

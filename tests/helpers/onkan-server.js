@@ -6,6 +6,7 @@
 //   ONKAN_ENV は手元のシェルから持ち込まず、必ず呼ぶ側が決める（サーバーも admin.js も ONKAN_ENV が無いと
 //   起動しない）。startOnkanServer は渡されなければ development を入れる。値に undefined を渡すとその変数を消す。
 //   staging / production では ONKAN_PUBLIC_ORIGIN が無いと起動しないので、既定でサーバー自身の URL を渡す。
+//   ONKAN_BIND と ONKAN_CSP_REPORT_ONLY（WP-5）も空にする（空なら既定）。
 // - サーバーの標準出力と標準エラーを貯めておく（ログに秘密が出ていないことを確かめるため）。
 
 const { spawn } = require("node:child_process");
@@ -20,8 +21,10 @@ function baseEnv(overrides = {}) {
   const env = {
     ...process.env,
     ONKAN_PUBLIC_ORIGIN: "",
-    ONKAN_TRUST_PROXY: "",
-    ONKAN_ENABLE_PITCH_LAB: ""
+    ONKAN_TRUST_PROXY: "false",
+    ONKAN_ENABLE_PITCH_LAB: "",
+    ONKAN_BIND: "",
+    ONKAN_CSP_REPORT_ONLY: ""
   };
   delete env.ONKAN_ENV;
   for (const [key, value] of Object.entries(overrides)) {
@@ -85,7 +88,7 @@ function runAdmin(args, env) {
     child.stdout.on("data", (chunk) => { stdout += chunk; });
     child.stderr.on("data", (chunk) => { stderr += chunk; });
     child.on("error", reject);
-    child.on("exit", (code) => resolve({ code, stdout, stderr }));
+    child.on("close", (code) => resolve({ code, stdout, stderr }));
   });
 }
 

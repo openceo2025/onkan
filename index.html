@@ -6,9 +6,12 @@
   <meta name="theme-color" content="#f7f2e7">
   <meta name="description" content="Onkan — ピアノ教室の読譜を、毎日五分の手帳に。紙の楽譜と同じ譜面を読んで、実際のピアノで答える読譜トレーニング。">
   <title>Onkan — 読譜手帳</title>
+  <!-- 譜面の記号（Noto Music）は自前で配る（styles.css の @font-face）。和文の 2 書体だけ Google Fonts から読む。
+       Google Fonts が遮られても、和文は端末の明朝・ゴシックで出る。 -->
+  <link rel="preload" href="./fonts/NotoMusic-Regular.ttf" as="font" type="font/ttf" crossorigin>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Music&family=Shippori+Mincho+B1:wght@500;700;800&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@500;700;800&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap">
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>

@@ -1059,6 +1059,73 @@ test("O6: when waiting for another tab's turn leaves too little time, the notebo
   assert.doesNotMatch(session.NOTEBOOK_BUSY_TEXT, /インターネット|つながり/);
 });
 
+// renderHome の頭（手帳の同期から、宿題と記録を読み終えるまで）を vm の中で動かす。描く部分は切り落とす。
+function renderHomeHead(context) {
+  const source = extractFunction(APP_SOURCE, "renderHome");
+  const cut = source.indexOf("  const p = app.progress;");
+  if (cut < 0) throw new Error("renderHome no longer reads app.progress where the test expects");
+  return vm.runInNewContext(`(${source.slice(0, cut)}  return { assignments, results };
+})`, context, { filename: "app.js#renderHome" });
+}
+
+test("A9: when the notebook read fails with 5xx, homework and records are still read and 'try later' is not shown", async () => {
+  const session = await loadSession();
+  const sync = await loadSync();
+  for (const status of [500, 502, 503]) {
+    // 本物の syncNotebook: 手帳の読み込みが 5xx でも、それは「順番待ちで時間が無い」（busy）ではない。
+    const t = await syncHarness({ fail: (route, body, E) => (route === "/notebook" ? new E({ status, code: "INTERNAL_ERROR" }) : null) });
+    const synced = await t.syncNotebook(undefined, Date.now() + sync.SEND_TIMEOUT_MS);
+    assert.equal(synced.ok, false, `${status}`);
+    assert.ok(!synced.busy, `a ${status} is not 'busy'`);
+    assert.ok(!synced.switched, `a ${status} is not a switch`);
+    assert.ok(!synced.lostSession, `a ${status} does not end the session`);
+
+    // その答えを受けた renderHome は、宿題と記録を読みに行き、「すこし おいてから」を出さない。
+    const toasts = [];
+    const reads = [];
+    const me = STUDENT_A;
+    const context = {
+      app: { account: me }, Date, Promise, SEND_TIMEOUT_MS: sync.SEND_TIMEOUT_MS, timeLeft: sync.timeLeft,
+      NOTEBOOK_BUSY_TEXT: session.NOTEBOOK_BUSY_TEXT,
+      setScreen: () => {}, h: () => ({}), view: () => ({ replaceChildren: () => {} }),
+      syncNotebook: async () => synced,
+      stillSignedIn: (who) => who === me,
+      sessionLost: () => { throw new Error("must not go back to welcome"); },
+      accountChanged: async () => { throw new Error("must not follow a switch"); },
+      toast: (text) => toasts.push(text),
+      toastError: (text) => toasts.push(text),
+      api: async (route, options = {}) => {
+        reads.push({ route, timeoutMs: options.timeoutMs });
+        if (route === "/assignments") return { assignments: [{ id: "a1", student_id: me.account_id }] };
+        if (route === "/training-results") return { results: [{ id: "r1", student_id: me.account_id }] };
+        throw new Error(`unexpected ${route}`);
+      }
+    };
+    const head = await renderHomeHead(context)();
+    assert.deepEqual(reads.map((r) => r.route).sort(), ["/assignments", "/training-results"], `${status}: homework and records are read`);
+    for (const r of reads) assert.ok(r.timeoutMs >= 1 && r.timeoutMs <= sync.SEND_TIMEOUT_MS, "inside the one deadline");
+    assert.ok(!toasts.includes(session.NOTEBOOK_BUSY_TEXT), `${status}: 'try later' is not shown`);
+    assert.deepEqual(head.assignments.map((a) => a.id), ["a1"]);
+    assert.deepEqual(head.results.map((r) => r.id), ["r1"]);
+  }
+
+  // 対照: 本当に順番待ちで時間が無かったときは、読みに行かずに「すこし おいてから」を出す。
+  const toasts = [];
+  const reads = [];
+  const busyContext = {
+    app: { account: STUDENT_A }, Date, Promise, SEND_TIMEOUT_MS: sync.SEND_TIMEOUT_MS, timeLeft: sync.timeLeft,
+    NOTEBOOK_BUSY_TEXT: session.NOTEBOOK_BUSY_TEXT,
+    setScreen: () => {}, h: () => ({}), view: () => ({ replaceChildren: () => {} }),
+    syncNotebook: async () => ({ ok: false, busy: true }),
+    stillSignedIn: () => true, sessionLost: () => {}, accountChanged: async () => {},
+    toast: (text) => toasts.push(text), toastError: (text) => toasts.push(text),
+    api: async (route) => { reads.push(route); return {}; }
+  };
+  await renderHomeHead(busyContext)();
+  assert.deepEqual(reads, []);
+  assert.deepEqual(toasts, [session.NOTEBOOK_BUSY_TEXT]);
+});
+
 test("a teacher's trial result screen is not drawn over another screen", async () => {
   // F1e: 先生の試しの練習でも、結果画面の前に練習がまだ app.practice かを確かめる。
   const t = await syncHarness({ account: { account_id: "tch_a", role: "teacher", name: "T" } });

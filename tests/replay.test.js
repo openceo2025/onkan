@@ -16,9 +16,17 @@ function frequencyOf(note) {
   return 440 * Math.pow(2, (core.noteToMidi(note) - 69) / 12);
 }
 
+// 作った一時フォルダは、このファイルのテストが全部終わったら消す（WP-5。以前は消しておらず、
+// 手元の %TEMP% に onkan-replay-* が 1,000 個以上たまっていた）。
+const createdDirs = [];
 function tempDir() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), "onkan-replay-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "onkan-replay-"));
+  createdDirs.push(dir);
+  return dir;
 }
+test.after(() => {
+  for (const dir of createdDirs) fs.rmSync(dir, { recursive: true, force: true });
+});
 
 /**
  * 打鍵列を PCM へ描き、同じ PCM を検出器へ流して「ライブでこう見えたはず」の

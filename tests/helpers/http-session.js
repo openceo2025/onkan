@@ -55,7 +55,8 @@ function createHttpSession(base, { origin = base } = {}) {
     get: (route, options) => request("GET", route, options),
     post: (route, body, options) => request("POST", route, { ...options, body }),
     patch: (route, body, options) => request("PATCH", route, { ...options, body }),
-    cookie: (name = "onkan_sid") => jar.get(name),
+    // 名前を言わなければセッションのクッキー（HTTPS では __Host-onkan_sid、development の HTTP では onkan_sid）。
+    cookie: (name) => (name ? jar.get(name) : jar.get("__Host-onkan_sid") ?? jar.get("onkan_sid")),
     setCookie: (name, value) => jar.set(name, value),
     clearCookies: () => jar.clear()
   };

@@ -208,8 +208,8 @@ function loadMonitoring(href) {
       userAgent: "test",
       sendBeacon: (url, blob) => { sent.push({ url, blob }); return true; }
     },
-    localStorage: { getItem: () => null, setItem: () => {} },
-    Blob: class { constructor(parts, opts) { this.text = parts.join(""); this.type = opts.type; } },
+    localStorage: { removeItem: () => {} },
+    Blob: class { constructor(parts, opts = {}) { this.text = parts.join(""); this.type = opts.type; } },
     fetch: () => Promise.resolve(),
     JSON,
     String

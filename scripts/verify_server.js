@@ -34,102 +34,14 @@ const SERVER_JS = path.join(REPO_DIR, "server", "server.js");
 const ADMIN_JS = path.join(REPO_DIR, "scripts", "admin.js");
 const PORT_BASE = Number(process.env.ONKAN_VERIFY_PORT_BASE || 18190);
 
-// production でも配るもの。画面が読み込むファイルと、動いていることを確かめる API。
-const MUST_SERVE = [
-  "/",
-  "/index.html",
-  "/styles.css",
-  "/app.js",
-  "/pitch-engine.js",
-  "/detector.js",
-  "/monitoring.js",
-  "/ui/notation.js",
-  "/ui/marks.js",
-  "/ui/curriculum.js",
-  "/ui/piano.js",
-  "/ui/store.js",
-  "/ui/songs.js",
-  "/ui/session.js",
-  "/ui/sync.js",
-  "/audio/onset-worklet.js",
-  "/audio/pitch-worker.js",
-  "/terms.html",
-  "/privacy.html",
-  "/api/v1/health"
-];
+// 配るもの・配らないもの・閉じた API・応答ヘッダーの一覧は scripts/server-checklist.js にある（WP-5）。
+// 公開先へ向けて流す scripts/smoke.js も同じ一覧を読む。production の検査の中で smoke.js そのものも流す。
+const { MUST_SERVE, MUST_NOT_SERVE, CLOSED_API, CLOSED_DEMO_LOGIN } = require("./server-checklist");
+const { runSmoke } = require("./smoke");
 
-// production で 200 を返してはならないもの。サーバーのコード、秘密、保存先、開発用の画面。
-const MUST_NOT_SERVE = [
-  "/.certs/",
-  "/.certs/onkan-dev-key.pem",
-  "/.certs/onkan-dev-ca.key",
-  "/.git/",
-  "/.git/config",
-  "/.git/HEAD",
-  "/.gitignore",
-  "/.claude/launch.json",
-  "/server/",
-  "/server/server.js",
-  "/server/db.js",
-  "/server/legacy-game.js",
-  "/server/http-helpers.js",
-  "/server/auth.js",
-  "/server/rate-limit.js",
-  "/server/settings.js",
-  "/server/plans.js",
-  "/server/notebook.js",
-  // ui/ の ES モジュールを Node が読むための印（WP-4a）。画面は使わない。
-  "/ui/package.json",
-  "/scripts/verify_server.js",
-  "/scripts/admin.js",
-  "/data/",
-  "/data/runtime/",
-  "/data/runtime/onkan.production.local.sqlite",
-  "/data/runtime/onkan.production.local.sqlite-wal",
-  "/data/runtime/onkan.development.local.sqlite",
-  "/data/runtime/state.development.local.json",
-  "/data/songs.json",
-  "/config/env.production.json",
-  "/package.json",
-  "/AGENTS.md",
-  "/docs/RELEASE_IMPLEMENTATION_PLAN.md",
-  "/tasks.json",
-  "/tests/api.test.js",
-  "/pitch-lab",
-  "/pitch-lab/",
-  "/pitch-lab/index.html",
-  "/pitch-lab/core.js",
-  "/pitch-calibration.js",
-  // 許可リストの外へ出ようとする書き方。
-  "/..%2fserver/db.js",
-  "/%2e%2e/server/db.js",
-  "/ui/..%2f..%2fserver%2fdb.js",
-  "/ui/%2e%2e/%2e%2e/package.json",
-  "/wav/..%2f..%2fpackage.json",
-  "/index.html/../server/db.js"
-];
-
-// production では経路ごと閉じている API（計画書 D6）。[メソッド, 経路, 本文]
-const CLOSED_API = [
-  ["GET", "/api/v1/songs"],
-  ["GET", "/api/v1/songs/song_001"],
-  ["GET", "/api/v1/songs/song_001/chart"],
-  ["POST", "/api/v1/sessions", { song_id: "song_001", chart_id: "chart_001_v1" }],
-  ["POST", "/api/v1/sessions/sess_x/events", { events: [] }],
-  ["POST", "/api/v1/sessions/sess_x/result", { score: 1 }],
-  ["GET", "/api/v1/leaderboards/song_001"],
-  ["GET", "/api/v1/me/entitlements"],
-  ["GET", "/api/v1/me/subscription"]
-];
-
-// デモログイン（development だけ）。production では経路ごと閉じている。経路が開いていても、DB にデモの行が
-// 無ければ同じ 404 になって見分けが付かないので、本物の先生を作った後に、デモの先生と生徒の行がある DB
-// （development で作った DB を production で開いた場合）で確かめる（WP-3a の確認の F1。以前は空の DB で確かめて
-// いて、判定を外しても通った）。
-const CLOSED_DEMO_LOGIN = [
-  ["POST", "/api/v1/auth/demo-login", { role: "teacher" }],
-  ["POST", "/api/v1/auth/demo-login", { role: "student" }]
-];
+// Secure を付ける環境のセッションのクッキーの名前（WP-5）。development の HTTP は onkan_sid。
+const SECURE_COOKIE = "__Host-onkan_sid";
+const PLAIN_COOKIE = "onkan_sid";
 
 // newStudents は生徒の上限を超える数を同時に送る。デモの先生を beta（30 人まで）にしてから送るので、
 // 受け付けるのは 30 −（デモの生徒 1 + students）人だけで、残りは 403 STUDENT_LIMIT_REACHED になる。
@@ -154,7 +66,7 @@ function check(ok, description, detail = "") {
 // 手元のシェルの ONKAN_ENV・ONKAN_PUBLIC_ORIGIN・ONKAN_TRUST_PROXY は効かせない（必要なら env で渡す）。
 // env の値に undefined を渡すと、その変数を消す。
 function childEnv(env) {
-  const result = { ...process.env, ONKAN_PUBLIC_ORIGIN: "", ONKAN_TRUST_PROXY: "" };
+  const result = { ...process.env, ONKAN_PUBLIC_ORIGIN: "", ONKAN_TRUST_PROXY: "false" };
   delete result.ONKAN_ENV;
   for (const [key, value] of Object.entries(env)) {
     if (value === undefined) delete result[key];
@@ -210,7 +122,7 @@ function waitForExit(child, ms) {
       return;
     }
     const timer = setTimeout(() => resolve(null), ms);
-    child.once("exit", (code) => {
+    child.once("close", (code) => {
       clearTimeout(timer);
       resolve(code);
     });
@@ -228,12 +140,13 @@ function runAdmin(args, env) {
     child.stdout.on("data", (chunk) => { stdout += chunk; });
     child.stderr.on("data", (chunk) => { stderr += chunk; });
     child.on("error", reject);
-    child.on("exit", (code) => resolve({ code, stdout, stderr }));
+    child.on("close", (code) => resolve({ code, stdout, stderr }));
   });
 }
 
 function sessionCookieFrom(response) {
-  const line = (response.headers.getSetCookie?.() || []).find((item) => item.startsWith("onkan_sid="));
+  const line = (response.headers.getSetCookie?.() || [])
+    .find((item) => item.startsWith(`${SECURE_COOKIE}=`) || item.startsWith(`${PLAIN_COOKIE}=`));
   if (!line) return null;
   const [pair, ...attributes] = line.split(";").map((item) => item.trim());
   return { pair, attributes: attributes.map((item) => item.toLowerCase()) };
@@ -354,6 +267,17 @@ async function verifyProductionAuth(base, dbFile) {
   for (const attribute of ["httponly", "samesite=lax", "secure", "path=/"]) {
     check(cookie.attributes.includes(attribute), `セッションのクッキーは ${attribute}`, cookie.attributes.join("; "));
   }
+  // production（Secure を付ける環境）の名前は __Host- 付き（WP-5）。ブラウザは Domain の付いた・Secure でない
+  // 同じ名前を受け取らないので、サブドメインから押し込めない。
+  check(cookie.pair.startsWith(`${SECURE_COOKIE}=`), `セッションのクッキーの名前は ${SECURE_COOKIE}`, cookie.pair.split("=")[0]);
+  check(!cookie.attributes.some((item) => item.startsWith("domain=")), "セッションのクッキーに Domain が無い");
+  const tokenValue = cookie.pair.slice(cookie.pair.indexOf("=") + 1);
+  // 接頭辞の無い名前で同じ値を送っても入れない（production は __Host- の名前しか読まない）。
+  const plainName = await fetch(`${base}/api/v1/me`, { headers: { Cookie: `${PLAIN_COOKIE}=${tokenValue}` } });
+  check(plainName.status === 401, `production では ${PLAIN_COOKIE} の名前のクッキーを読まない`, `実際は ${plainName.status}`);
+  // 同じ名前のクッキーが複数あっても、形の合う生きたセッションを探して入れる（WP-5。以前は最初の 1 つだけを見た）。
+  const doubled = await fetch(`${base}/api/v1/me`, { headers: { Cookie: `${SECURE_COOKIE}=broken; ${SECURE_COOKIE}=${"A".repeat(43)}; ${cookie.pair}` } });
+  check(doubled.status === 200, "同じ名前のクッキーの前に形の合わない値・古い値があっても入れる", `実際は ${doubled.status}`);
   const me = await fetch(`${base}/api/v1/me`, { headers: { Cookie: cookie.pair } });
   check(me.status === 200, "クッキーで /me を読める", `実際は ${me.status}`);
   const account = me.status === 200 ? (await me.json()).account : null;
@@ -390,9 +314,41 @@ async function verifyProductionAuth(base, dbFile) {
   for (const suffix of ["", "-wal"]) {
     const bytes = fs.existsSync(dbFile + suffix) ? fs.readFileSync(dbFile + suffix) : Buffer.alloc(0);
     check(!bytes.includes(Buffer.from(password)), `DB${suffix} に平文のパスワードが無い`);
-    check(!bytes.includes(Buffer.from(cookie.pair.slice("onkan_sid=".length))), `DB${suffix} にクッキーの値が無い`);
+    check(!bytes.includes(Buffer.from(tokenValue)), `DB${suffix} にクッキーの値が無い`);
     check(!bytes.includes(Buffer.from(link[1])), `DB${suffix} に設定用リンクのトークンが無い`);
   }
+}
+
+// 本文の上限（WP-5）。API は 64KB、エラー報告は 1 件 8KB。超えたら 413 で、答えた後に接続を切る。
+async function verifyProductionLimits(base, port) {
+  const post = (route, text, headers = {}) => fetch(`${base}/api/v1${route}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: base, ...headers },
+    body: text
+  });
+  const big = JSON.stringify({ code: "x".repeat(70 * 1024) });
+  const tooBig = await post("/auth/join", big);
+  check(tooBig.status === 413, "64KB を超える API の本文は 413", `実際は ${tooBig.status}`);
+  const bigError = JSON.stringify({ type: "window_error", message: "x".repeat(9 * 1024) });
+  const tooBigError = await post("/client-errors", bigError);
+  check(tooBigError.status === 413, "8KB を超えるエラー報告は 413", `実際は ${tooBigError.status}`);
+  const smallError = await post("/client-errors", JSON.stringify({ type: "window_error", message: "verify" }));
+  check(smallError.status === 202, "8KB 以内のエラー報告は 202", `実際は ${smallError.status}`);
+  // Content-Length の分かる大きな本文は、本文を待たずに 413 を返して接続を切る。生の HTTP で、宣言だけして
+  // 本文を送らずに待つ。答えと切断が届けば合格（以前は本文を最後まで読んでいた）。
+  const raw = await sendRawRequest(port, [
+    "POST /api/v1/auth/join HTTP/1.1",
+    "Host: localhost",
+    `Origin: ${base}`,
+    "Content-Type: application/json",
+    `Content-Length: ${10 * 1024 * 1024}`,
+    "",
+    "{"
+  ].join("\r\n"));
+  check(/^HTTP\/1\.1 413 /.test(raw), "10MB と宣言した本文は、本文を待たずに 413", `実際は ${JSON.stringify(raw.slice(0, 40))}`);
+  check(/connection: close/i.test(raw), "413 の後に接続を切る（Connection: close）");
+  const filePost = await fetch(`${base}/index.html`, { method: "POST", headers: { Origin: base } });
+  check(filePost.status === 405, "静的ファイルへの POST は 405", `実際は ${filePost.status}`);
 }
 
 async function verifyProduction(workDir) {
@@ -435,7 +391,12 @@ async function verifyProduction(workDir) {
     }
     const health = await (await fetch(`${base}/api/v1/health`)).json();
     check(health.env === "production", "health の env は production", `実際は ${health.env}`);
+    check(health.db === "ok", "health は DB に届く（db: ok）", `実際は ${health.db}`);
     check(health.features?.legacy_game_api === false, "features.legacy_game_api は false");
+    // 公開先へ流す検査（scripts/smoke.js）を、手元の production へそのまま流す。http なので転送の確かめは除く。
+    const smoke = await runSmoke(base, { expectEnv: "production", log: (line) => console.log(line), checkHttpRedirect: false });
+    check(smoke.failures.length === 0, `scripts/smoke.js が手元の production で合格（${smoke.checks} 件）`, smoke.failures.join(" / "));
+    await verifyProductionLimits(base, port);
     check(!fs.existsSync(legacyStateFile), "旧ゲーム用の JSON ファイルを作らない");
     await verifyProductionAuth(base, dbFile);
     // 本物の先生がいて、デモの行もある DB で。

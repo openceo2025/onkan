@@ -48,6 +48,10 @@ data/runtime/*.sqlite
 data/runtime/*.sqlite-wal
 data/runtime/*.sqlite-shm
 data/runtime/*.sqlite-journal
+# scripts/backup.js restore が脇へ移した前の DB と、書きかけの写し（WP-5）
+data/runtime/*.before-restore-*
+data/runtime/*.restoring
+data/runtime/*.partial
 
 # Pitch evaluation corpora (T-604)
 # 第三者の生コーパスとダウンロード時の規約キャプチャはGitへ入れない。

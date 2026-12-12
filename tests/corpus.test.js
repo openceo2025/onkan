@@ -21,9 +21,17 @@ const REPO_ROOT_FOR_TEST = path.join(__dirname, "..");
 
 // ---- fixture ヘルパー ----
 
+// 作った一時フォルダは、このファイルのテストが全部終わったら消す（WP-5。以前は消しておらず、
+// 手元の %TEMP% に onkan-corpus-* が 1,000 個以上たまっていた）。
+const createdDirs = [];
 function tempDir() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), "onkan-corpus-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "onkan-corpus-"));
+  createdDirs.push(dir);
+  return dir;
 }
+test.after(() => {
+  for (const dir of createdDirs) fs.rmSync(dir, { recursive: true, force: true });
+});
 
 /** 台帳の必須項目をすべて満たす、通るはずのエントリ。 */
 function validEntry(overrides) {

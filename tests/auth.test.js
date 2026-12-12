@@ -132,10 +132,12 @@ function withDb(server, fn) {
   }
 }
 
+// セッションのクッキーの属性と名前。Secure を付けるときの名前は __Host-onkan_sid（WP-5）。
 function cookieAttributes(response) {
-  const line = response.setCookies.find((item) => item.startsWith("onkan_sid="));
+  const line = response.setCookies.find((item) => item.startsWith("onkan_sid=") || item.startsWith("__Host-onkan_sid="));
   assert.ok(line, "a session cookie is set");
-  return parseSetCookie(line).attrs;
+  const parsed = parseSetCookie(line);
+  return { ...parsed.attrs, name: parsed.name };
 }
 
 test.before(async () => {
@@ -357,6 +359,8 @@ test("the session cookie is HttpOnly and SameSite=Lax, and not Secure on develop
   assert.equal(attrs.samesite, "Lax");
   assert.equal(attrs.path, "/");
   assert.equal(attrs.secure, undefined);
+  // development の HTTP では __Host- を付けられない（Secure が要る）ので、名前は onkan_sid のまま。
+  assert.equal(attrs.name, "onkan_sid");
   assert.equal(Number(attrs["max-age"]), 30 * DAY_SECONDS, "teachers stay signed in for 30 days");
 
   const student = await addStudent(teacherLogin.session, "クッキーさん");
@@ -551,7 +555,6 @@ test("state-changing requests from another site are refused before anything chan
     ["POST", "/api/v1/assignments", { student_id: student.student_id, title: "他サイトから" }],
     ["POST", "/api/v1/training-results", { student_id: student.student_id, accuracy: 1 }],
     ["POST", "/api/v1/client-errors", { type: "window_error", message: "x" }],
-    ["POST", "/api/v1/billing/webhook", { id: "evt_x" }],
     ["POST", "/api/v1/sessions", { song_id: "song_001", chart_id: "chart_001_v1" }]
   ];
   for (const origin of badOrigins) {
@@ -746,7 +749,8 @@ test("in production the demo login is 404, cookies are Secure, the origin must m
   const anonymous = createHttpSession(production.base);
 
   // 本物の先生を先に作ってから、デモログインを試す。
-  const token = await createTeacher(production, nextEmail("prod"));
+  const email = nextEmail("prod");
+  const token = await createTeacher(production, email);
   const { session, response } = await setup(production, token);
   assert.equal(response.status, 200);
   for (const role of ["teacher", "student"]) {
@@ -760,13 +764,54 @@ test("in production the demo login is 404, cookies are Secure, the origin must m
   assert.equal(attrs.secure, true);
   assert.equal(attrs.httponly, true);
   assert.equal(attrs.samesite, "Lax");
+  // WP-5: Secure を付けるときの名前は __Host-onkan_sid。ブラウザはこの名前のクッキーを、Secure・Path=/・Domain 無しで
+  // しか受け取らないので、同じサイトの別のサブドメインや HTTP のページから同じ名前のクッキーを仕込めない。
+  assert.equal(attrs.name, "__Host-onkan_sid");
+  assert.equal(attrs.path, "/");
+  assert.equal(attrs.domain, undefined);
   assert.equal((await session.get("/api/v1/me")).status, 200);
+  const real = session.cookie();
+  assert.equal(real.length, 43);
+  // HTTPS の環境では、__Host- の無い名前のクッキーは読まない。
+  assert.equal((await anonymous.get("/api/v1/me", { headers: { Cookie: `onkan_sid=${real}` } })).status, 401, "the plain name is ignored over HTTPS");
+  // 同じ名前のクッキーが 2 つ以上届いたら（古い値が残っていた、ほかのパスに仕込まれていた）、形の合うものを順に試す。
+  // 先頭だけを見ると、前に置かれた古い値や偽の値で本人がログアウトさせられる。
+  const doubled = `__Host-onkan_sid=broken; __Host-onkan_sid=${"A".repeat(43)}; __Host-onkan_sid=${real}`;
+  assert.equal((await anonymous.get("/api/v1/me", { headers: { Cookie: doubled } })).status, 200, "the live one among several is used");
+  assert.equal((await anonymous.get("/api/v1/me", { headers: { Cookie: `__Host-onkan_sid=${"A".repeat(43)}` } })).status, 401);
   assert.equal((await anonymous.get("/api/v1/me", { headers: { "X-Account-Id": response.body.account.account_id } })).status, 401);
 
   for (const origin of [`${production.base}.evil.test`, `${production.base}/`, "null", "http://localhost", `https://localhost:${PORTS.production}`]) {
     assert.equal((await session.post("/api/v1/students", { name: "x" }, { origin })).status, 403, origin);
   }
   assert.equal((await session.post("/api/v1/students", { name: "正しいオリジン" })).status, 201);
+
+  // ログインとログアウトは、届いた同じ名前のクッキーのセッションを全部消す。最初の 1 つだけを消すと、ログアウト
+  // したつもりの端末に、生きたセッションの値が残る。
+  const signIn = async (headers = {}) => {
+    const one = createHttpSession(production.base);
+    assert.equal((await one.post("/api/v1/auth/login", { email, password: PASSWORD }, { headers })).status, 200);
+    return one.cookie();
+  };
+  const alive = async (value) => (await anonymous.get("/api/v1/me", { headers: { Cookie: `__Host-onkan_sid=${value}` } })).status === 200;
+  const both = (values) => ({ Cookie: values.map((value) => `__Host-onkan_sid=${value}`).join("; ") });
+  for (const end of [
+    (headers) => signIn(headers),
+    (headers) => createHttpSession(production.base).post("/api/v1/auth/logout", {}, { headers })
+  ]) {
+    const pair = [await signIn(), await signIn()];
+    assert.deepEqual(await Promise.all(pair.map(alive)), [true, true]);
+    await end(both(pair));
+    assert.deepEqual(await Promise.all(pair.map(alive)), [false, false], "every session that came along is gone");
+  }
+  // 無効にした先生のセッションが先に並んでいても、後ろの生きているセッションで入れる。
+  const goneEmail = nextEmail("prod-gone");
+  const gone = (await setup(production, await createTeacher(production, goneEmail))).session.cookie();
+  withDb(production, (db) => db.prepare("UPDATE teachers SET disabled_at = ? WHERE email = ?").run(new Date().toISOString(), goneEmail));
+  const live = await signIn();
+  assert.equal(await alive(gone), false);
+  const me = await anonymous.get("/api/v1/me", { headers: both([gone, live]) });
+  assert.equal(me.status, 200, "the disabled teacher's session in front does not lock the other one out");
 
   // 例外のメッセージ（表の名前やファイルの場所）を production の応答に出さない。ログには残す。
   withDb(production, (db) => db.exec("DROP TABLE client_errors"));
@@ -792,14 +837,14 @@ test("staging and production refuse to start without a valid ONKAN_PUBLIC_ORIGIN
   ];
   for (const env of cases) {
     const child = spawn(process.execPath, [SERVER_PATH], {
-      env: { ...process.env, ONKAN_TRUST_PROXY: "", PORT: String(PORTS.startup), ONKAN_DB_PATH: path.join(tmpDir, "startup.sqlite"), ...env },
+      env: { ...process.env, ONKAN_TRUST_PROXY: "false", PORT: String(PORTS.startup), ONKAN_DB_PATH: path.join(tmpDir, "startup.sqlite"), ...env },
       stdio: ["ignore", "pipe", "pipe"]
     });
     let stderr = "";
     child.stderr.on("data", (chunk) => { stderr += chunk; });
     const code = await new Promise((resolve) => {
       const timer = setTimeout(() => { child.kill(); resolve("still running"); }, 5000);
-      child.on("exit", (exitCode) => { clearTimeout(timer); resolve(exitCode); });
+      child.on("close", (exitCode) => { clearTimeout(timer); resolve(exitCode); });
     });
     assert.equal(code, 1, JSON.stringify(env));
     assert.match(stderr, /ONKAN_PUBLIC_ORIGIN/);
@@ -813,7 +858,7 @@ async function startExpectingRefusal(env) {
   child.stderr.on("data", (chunk) => { stderr += chunk; });
   const code = await new Promise((resolve) => {
     const timer = setTimeout(() => { child.kill(); resolve("still running"); }, 5000);
-    child.on("exit", (exitCode) => { clearTimeout(timer); resolve(exitCode); });
+    child.on("close", (exitCode) => { clearTimeout(timer); resolve(exitCode); });
   });
   return { code, stderr };
 }
@@ -1026,6 +1071,7 @@ test("behind a trusted proxy the limit follows the address the proxy saw, and HT
   const demo = await createHttpSession(server.base).post("/api/v1/auth/demo-login", { role: "teacher" }, { headers: { "X-Forwarded-Proto": "https" } });
   assert.equal(demo.status, 200);
   assert.equal(cookieAttributes(demo).secure, true);
+  assert.equal(cookieAttributes(demo).name, "__Host-onkan_sid", "HTTPS through the proxy uses the __Host- name");
 });
 
 test("a wrong password and an unknown email take about the same time", async () => {

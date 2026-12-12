@@ -19,9 +19,9 @@
     "summary": {
       "total": 55,
       "done": 44,
-      "doing": 0,
+      "doing": 1,
       "blocked": 4,
-      "todo": 7,
+      "todo": 6,
       "progress_percent": 80.0
     }
   },
@@ -685,13 +685,13 @@
       "id": "T-706",
       "milestone_id": "M7",
       "title": "本番で動かす準備（WP-5）",
-      "status": "TODO",
+      "status": "DOING",
       "owner": "shared",
       "depends_on": [
         "T-705"
       ],
       "done_criteria": "production 設定で scripts/smoke.js が通り、応答ヘッダーと CSP が有効な状態で全画面とマイクの聴き取りが動き、Noto Music を自前配信し、規約とプライバシーポリシーが現在の機能に合い、配置・バックアップ・復元の手順が docs/DEPLOY.md にある",
-      "notes": "docs/RELEASE_IMPLEMENTATION_PLAN.md の WP-5 と D1 / D8。2026-12-08 にユーザーが決めた: 本番は mind-atlas.org と同じ ConoHa VPS、ドメインは Onkan 専用（名前は未定）、Noto Music の取得は許可（WP-5 の節）。運営者名と連絡先はまだ聞いていない（規約は【要記入】）。実サーバーへの配置は T-102 / T-103 と合わせてユーザーが行う。 2026-12-10 WP-4b の確認から引き継ぐもの: 手帳の読み込み（GET /api/v1/notebook）が 5xx でも宿題と記録を読み、「すこし おいてから」の言葉を出さないことのテストを 1 つ足す（変異 A9 が生き残った。いまのコードは正しく動く）。"
+      "notes": "docs/RELEASE_IMPLEMENTATION_PLAN.md の WP-5 と D1 / D8。2026-12-08 にユーザーが決めた: 本番は mind-atlas.org と同じ ConoHa VPS、ドメインは Onkan 専用（名前は未定）、Noto Music の取得は許可（WP-5 の節）。運営者名と連絡先はまだ聞いていない（規約は【要記入】）。実サーバーへの配置は T-102 / T-103 と合わせてユーザーが行う。 2026-12-10 WP-4b の確認から引き継ぐもの: 手帳の読み込み（GET /api/v1/notebook）が 5xx でも宿題と記録を読み、「すこし おいてから」の言葉を出さないことのテストを 1 つ足す（変異 A9 が生き残った。いまのコードは正しく動く）。 2026-12-10 WP-5 実装済み・確認待ち: 2026-12-10 の本スレッドの決定（nginx、/opt/onkan に git archive、127.0.0.1 の別ポート、DB とバックアップは木の外、Onkan 専用の Node 24、__Host-onkan_sid、X-Forwarded-For は $remote_addr で上書き、VPS の情報を書かない、deploy/ は配らない、旧版を閉じても鍵盤の音は鳴る）に沿って入れた。クッキーは HTTPS で __Host-onkan_sid（同じ名前が複数なら順に全部試す）。全応答に CSP（unsafe-inline 無し）・nosniff・Referrer-Policy・Permissions-Policy・COOP・noindex・HSTS（development 以外）、ONKAN_CSP_REPORT_ONLY。静的ファイルに ETag と 304、HTML/JS/CSS は no-cache、WAV とフォントは 30 日、GET/HEAD 以外は 405。本文の上限 API 64KB・エラー報告 8KB（1MB までは読み捨ててから 413 で切る）、エラー報告は 5000 件まで、health は DB を読んで 503。旧版の画面は features.legacy_app（development だけ）。ONKAN_BIND（production は 127.0.0.1）。Noto Music を fonts/ から配る。規約とプライバシーポリシーのたたき台（【要記入】）。scripts/backup.js（VACUUM INTO）・scripts/smoke.js・scripts/server-checklist.js、deploy/（systemd・nginx・タイマー・onkan-release.sh）、docs/DEPLOY.md、docs/DEPLOYMENT_DECISION.md を D1 に。CI は deploy の job の if: に secrets があって 0 秒で落ちていたので外し、Node 24 で npm test と verify:server（未 push）。A9 のテストを足した（変異 2 通りで落ちる）。tests/corpus・replay の一時フォルダを消すようにし、%TEMP% の 2,087 個を中身を確かめてから消した。npm test 485 件、verify:server 209 件を 3 回、手元の production で smoke.js 214 件、すべて合格。CSP を有効にして全画面で違反 0、合成の音を渡したマイクで full 二段階（worklet と worker が CSP の下で読める）、Google Fonts を遮っても譜面の画素が HEAD と同じ、バックアップから戻した DB でサーバーが起動して読める、守りを外す変異 30 通りが全部落ちる。未確認: 本物のマイク、VPS での手順、本物の HTTPS での __Host- クッキー、CI の実行。ユーザーの作業: ドメイン、docs/DEPLOY.md の実行、規約の【要記入】と文面の確認。 2026-12-12 確認で見つかった不具合を直した: 版の入れ替えを deploy/onkan-release.sh に作り直し（失敗したらコード・ユニット・DB を戻して起動）、restore の守り、課金の経路を WP-7 まで閉じる、health が書けるかも見る、PORT と公開 URL の検査、端末 ID の廃止、プライバシーポリシーの直し、tests/deploy.test.js。再確認で見つかった不具合も直した（2 回目の直しの確認待ち）: 設定の読み手を node --env-file の 1 つに、ONKAN_TRUST_PROXY の必須化、復元が断られたときの起動、途中で殺された後の流し直し、空の DB で動き出さない守り。"
     },
     {
       "id": "T-707",

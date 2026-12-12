@@ -23,6 +23,10 @@ const { studentLimit } = require("./plans");
 
 const BUSY_TIMEOUT_MS = 5000;
 
+// エラー報告（client_errors）を残す件数。超えたら古いものから消す（計画書 WP-5）。壊れたページが同じ例外を
+// 出し続けても、回数制限（server.js）とこの上限で DB が埋まらない。1 件の大きさの上限は server.js が見る。
+const CLIENT_ERRORS_KEEP = 5000;
+
 // デモの先生と生徒の ID。デモログイン（development だけ）はこの 2 行の本人にしか入らない。
 const DEMO_ACCOUNT_IDS = Object.freeze({ teacher: "teacher_demo", student: "student_demo" });
 
@@ -380,7 +384,12 @@ function trainingResultRecord(row) {
   };
 }
 
+// health が「書けるか」を実際に確かめる間隔。成功は 60 秒、失敗は 5 秒覚える（直ったらすぐ 200 に戻るように）。
+const WRITE_CHECK_OK_MS = 60 * 1000;
+const WRITE_CHECK_RETRY_MS = 5 * 1000;
+
 function createStore(db) {
+  let writeCheck = null;
   const sql = {
     teacherById: db.prepare("SELECT * FROM teachers WHERE id = ?"),
     // email の列は COLLATE NOCASE なので、大文字小文字を区別せずに引ける。
@@ -485,6 +494,15 @@ function createStore(db) {
       ON CONFLICT(student_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at
     `),
     insertClientError: db.prepare("INSERT INTO client_errors (created_at, payload) VALUES (?, ?)"),
+    // 新しい方から CLIENT_ERRORS_KEEP 件を残して、それより古いものを消す。
+    trimClientErrors: db.prepare(`
+      DELETE FROM client_errors WHERE id <= (
+        SELECT id FROM client_errors ORDER BY id DESC LIMIT 1 OFFSET ?
+      )
+    `),
+    countClientErrors: db.prepare("SELECT COUNT(*) AS n FROM client_errors"),
+    // ファイルの中身を実際に読む（`SELECT 1` はファイルに触れないので、読めなくなった DB でも通る）。
+    ping: db.prepare("SELECT MAX(version) AS version FROM schema_migrations"),
     insertBillingWebhookEvent: db.prepare("INSERT INTO billing_webhook_events (received_at, body) VALUES (?, ?)")
   };
 
@@ -866,8 +884,40 @@ function createStore(db) {
       return saved ? { data: JSON.parse(saved.data), updated_at: saved.updated_at } : null;
     },
 
-    insertClientError(createdAt, payload) {
-      sql.insertClientError.run(createdAt, JSON.stringify(payload));
+    insertClientError(createdAt, payload, { keep = CLIENT_ERRORS_KEEP } = {}) {
+      atomically(() => {
+        sql.insertClientError.run(createdAt, JSON.stringify(payload));
+        sql.trimClientErrors.run(keep);
+      });
+    },
+
+    countClientErrors() {
+      return sql.countClientErrors.get().n;
+    },
+
+    /**
+     * DB を読めて、書けるか（GET /api/v1/health）。駄目なら例外を投げる。
+     * 読めるだけでは、ディスクが一杯のときに気づけない（練習の結果は全部 500 なのに health は 200 になる）。
+     * 書くのは user_version を同じ値に書き直すことだけで、データは変わらない。
+     */
+    ping(now = Date.now()) {
+      if (!(Number(sql.ping.get().version) >= 1)) return false;
+      const age = writeCheck ? now - writeCheck.at : Infinity;
+      if (age < 0 || age >= (writeCheck && writeCheck.error ? WRITE_CHECK_RETRY_MS : WRITE_CHECK_OK_MS)) {
+        let error = null;
+        try {
+          runTransaction(db, () => {
+            const { user_version: version } = db.prepare("PRAGMA user_version").get();
+            db.exec(`PRAGMA user_version = ${Number(version)}`);
+          });
+        } catch (err) {
+          // ほかのプロセスが書いている最中なら、書けない DB ではない。
+          if (!isBusy(err)) error = err;
+        }
+        writeCheck = { at: now, error };
+      }
+      if (writeCheck.error) throw writeCheck.error;
+      return true;
     },
 
     insertBillingWebhookEvent(receivedAt, body) {
@@ -934,8 +984,124 @@ function openDatabase(filePath) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// バックアップ（計画書 WP-5）。scripts/backup.js が呼ぶ。`node:sqlite` を読むのはこのファイルだけなので、
+// 写しを取るのも確かめるのもここで行う。
+// ---------------------------------------------------------------------------
+
+// 動いているサーバーと同じ DB から、整合の取れた写しを 1 つのファイルに書く。VACUUM INTO は読み取りの
+// トランザクションの中で走るので、書き込みの最中でも、ある一瞬の DB がそのまま写る（WAL の中身も含む）。
+// ファイルを cp で写すと、本体と -wal の食い違った組を写すことがあり、写しが壊れる。
+// マイグレーションは流さない（バックアップの道具が DB の形を変えてはならない）。写し先が既にあれば断る。
+function backupDatabase(sourcePath, destPath) {
+  if (!fs.existsSync(sourcePath)) throw new Error(`database not found: ${sourcePath}`);
+  if (fs.existsSync(destPath)) throw new Error(`backup file already exists: ${destPath}`);
+  fs.mkdirSync(path.dirname(destPath), { recursive: true });
+  const db = new DatabaseSync(sourcePath);
+  try {
+    db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
+    db.prepare("VACUUM INTO ?").run(destPath);
+  } finally {
+    db.close();
+  }
+  return inspectDatabase(destPath);
+}
+
+// DB のファイルが無いのに、復元（scripts/backup.js restore）の途中のファイルが隣にあれば、例外にする。入れ替えの最中に
+// 落ちた形で、そのまま openDatabase を呼ぶと、空の DB を作って動き出す。
+function assertNotMidRestore(filePath) {
+  if (fs.existsSync(filePath)) return;
+  const dir = path.dirname(filePath);
+  if (!fs.existsSync(dir)) return;
+  const base = path.basename(filePath);
+  const left = fs.readdirSync(dir)
+    .filter((name) => name.startsWith(`${base}.before-restore-`) || name === `${base}.restoring`)
+    .filter((name) => !/-(wal|shm|journal)$/.test(name))
+    .sort();
+  if (left.length === 0) return;
+  // 前の DB があればその新しいもの、無ければ書きかけの方を言う。
+  const previous = left.filter((name) => !name.endsWith(".restoring")).pop() || left[0];
+  throw new Error(
+    `database ${filePath} is missing, but ${path.join(dir, previous)} is next to it: a restore was interrupted. ` +
+    "Not starting with an empty database. Move that file (and its -wal and -shm, if any) back to the database path, " +
+    "or run scripts/backup.js restore again (docs/DEPLOY.md, chapter 6)"
+  );
+}
+
+// DB のファイルを読むだけで確かめる（バックアップの直後と、戻す前）。壊れていないか、どの版のスキーマか、
+// 主な表に何行あるか。書き込みもマイグレーションもしない。
+function inspectDatabase(filePath) {
+  if (!fs.existsSync(filePath)) throw new Error(`database not found: ${filePath}`);
+  const db = new DatabaseSync(filePath, { readOnly: true });
+  try {
+    db.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
+    const integrity = db.prepare("PRAGMA integrity_check").all().map((row) => Object.values(row)[0]);
+    const hasMigrations = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations'").get();
+    const versions = hasMigrations
+      ? db.prepare("SELECT version FROM schema_migrations ORDER BY version").all().map((row) => row.version)
+      : [];
+    const counts = {};
+    for (const table of ["teachers", "students", "assignments", "training_results", "notebooks", "sessions"]) {
+      const exists = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table);
+      counts[table] = exists ? db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n : null;
+    }
+    const schemaVersion = versions.length > 0 ? versions[versions.length - 1] : 0;
+    return {
+      ok: integrity.length === 1 && integrity[0] === "ok",
+      integrity,
+      // Onkan の DB か。0 バイトのファイルも別のアプリの SQLite も integrity_check は ok になるので、
+      // それだけを見ると、空の DB や他人の DB を「正しい写し」として戻してしまう。
+      onkan: schemaVersion >= 1 && counts.teachers !== null && counts.students !== null,
+      schemaVersion,
+      // この版のサーバーが開ける DB か（知らない番号のマイグレーションがあれば開かない）。
+      compatible: schemaVersion <= LATEST_VERSION,
+      latestKnownVersion: LATEST_VERSION,
+      counts
+    };
+  } finally {
+    db.close();
+  }
+}
+
+// 復元の前に、いまの DB をほかの接続（動いているサーバー、取りかけのバックアップ）が開いていないかを確かめる。
+// WAL をやめる切り替え（journal_mode = DELETE）は、ほかの接続が 1 つでもあると BUSY になる。Linux では開かれた
+// ままのファイルも移せてしまい、サーバーが脇へ移した古いファイルへ書き続けるので、ここで断る。
+// 戻り値: "idle"（だれも開いていない。-wal の中身は本体へ戻っている）、"busy"、"unreadable"（壊れていて確かめられない）。
+function databaseUse(filePath) {
+  // SQLite の頭書きの無いファイルは開かない。開くと、SQLite が隣の -wal を「関係の無い古いもの」として消し、
+  // 壊れた DB から記録を拾い直す手がかりが無くなる。
+  const header = Buffer.alloc(16);
+  const fd = fs.openSync(filePath, "r");
+  try {
+    fs.readSync(fd, header, 0, 16, 0);
+  } finally {
+    fs.closeSync(fd);
+  }
+  if (header.toString("latin1") !== "SQLite format 3\0") return "unreadable";
+  let db;
+  try {
+    db = new DatabaseSync(filePath);
+    db.exec("PRAGMA busy_timeout = 500");
+    db.exec("PRAGMA journal_mode = DELETE");
+    return "idle";
+  } catch (err) {
+    if (isBusy(err)) return "busy";
+    // SQLITE_CORRUPT（11）と SQLITE_NOTADB（26）だけを「壊れている」とする。権限などの失敗は、動いている
+    // サーバーを見落としているかもしれないので、そのまま投げて止める。
+    if (typeof err.errcode === "number" && [11, 26].includes(err.errcode & 0xff)) return "unreadable";
+    throw err;
+  } finally {
+    if (db) db.close();
+  }
+}
+
 module.exports = {
   openDatabase,
+  assertNotMidRestore,
+  backupDatabase,
+  databaseUse,
+  inspectDatabase,
+  CLIENT_ERRORS_KEEP,
   DEMO_ACCOUNT_IDS,
   MIGRATIONS,
   LATEST_VERSION

@@ -15,7 +15,7 @@
 // 設定用リンクだけで、これは先生へ渡すためのもの。DB にはリンクのトークンの SHA-256 しか残らない。
 
 const { randomUUID } = require("node:crypto");
-const { openDatabase } = require("../server/db");
+const { assertNotMidRestore, openDatabase } = require("../server/db");
 const { loadSettings, parsePublicOrigin } = require("../server/settings");
 const auth = require("../server/auth");
 const { PLANS, isPlan, studentLimit } = require("../server/plans");
@@ -235,6 +235,7 @@ function main() {
     console.error(err.message);
     return 1;
   }
+  if (settings.env !== "development") assertNotMidRestore(settings.dbPath);
   const store = openDatabase(settings.dbPath);
   try {
     run(store, settings, parsed.options);

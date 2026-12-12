@@ -19,7 +19,7 @@
 | WP-3b | 認証（画面） | 確認済み（2026-12-08。不具合なし。テストの穴と設定用リンクのユーザー名の欄は、直し待ちにせず後の作業へ回す推奨を WP-3b の節に書いた） |
 | WP-4a | 手帳の同期（サーバー）と `app.js` の守りのテスト | 確認済み（2026-12-08。動きの不具合なし。テストの穴 2 つと決めておきたいこと 2 つは、直し待ちにせず WP-4b の最初へ回す推奨を WP-4a の節に書いた） |
 | WP-4b | 手帳の同期（画面）と計測 | 確認済み（2026-12-10。経過は WP-4b の節） |
-| WP-5 | 本番で動かす準備 | 未着手。着手前の確認は 2026-12-08 に済んだ（WP-5 の節）。ドメインの名前は未定 |
+| WP-5 | 本番で動かす準備 | 確認済み（2026-12-12。経過は WP-5 の節）。VPS での配置・本物のマイク・規約の【要記入】はユーザーの作業（WP-5 の節）。ドメインの名前は未定 |
 | WP-6 | βを回す道具 | 未着手 |
 | WP-7 | 課金 | βの合否（6 章）を満たしてから |
 | WP-8 | 知ってもらうための画面 | βの合否（6 章）を満たしてから |
@@ -159,7 +159,7 @@ docs/RELEASE_IMPLEMENTATION_PLAN.md を読み、WP-<番号> の確認だけを�
 
 `docs/DEPLOYMENT_DECISION.md` は Cloudflare Pages + Functions を選んでいたが、いまのサーバーはファイルを読み書きする常駐プロセスで、Workers へ載せるには書き直しになる。βに必要なのは書き直しではないので、Node のまま VPS で動かす。
 
-- 構成: Node 24 系を systemd で常駐、手前に TLS を終端するリバースプロキシ（既定は Caddy。証明書の取得と更新が自動）。
+- 構成: Node 24 系を systemd で常駐、手前に TLS を終端するリバースプロキシ。**リバースプロキシは nginx**（2026-12-10 にユーザーが決定。同じ VPS の既存のサイトが nginx で動いているので、そこへサイトを 1 つ足す。以前の既定は Caddy だった）。証明書は既存のサイトと同じやり方で取る。
 - アプリは `127.0.0.1` で待ち受け、外へは出さない。
 - `docs/DEPLOYMENT_DECISION.md` は WP-5 でこの決定に書き換える。
 - ホスティング先はユーザーが決める。すでに別のサービスで VPS を運用しているなら、同じ運用に乗せるのが最短。
@@ -1671,6 +1671,18 @@ F5 の直しの確認の結果（2026-12-10、F5 の直しの確認のセッシ�
 - Noto Music: 取得してよい。対象は github.com/google/fonts の `ofl/notomusic` にある `NotoMusic-Regular.ttf`（124,336 バイト）と `OFL.txt`（4,381 バイト）だけ。
 - 運営者名と連絡先: まだ聞いていない。規約とプライバシーポリシーでは【要記入】のまま残す。
 
+**確認の答えの追記（2026-12-10、本スレッドがユーザーに確かめた決定）**
+
+1. VPS のリバースプロキシは **nginx**。`docs/DEPLOY.md` と D1 の Caddy を nginx に書き換える。TLS は既存のサイトに合わせる（`ls /etc/nginx/sites-enabled` と `certbot certificates` で確かめ、certbot なら `certbot --nginx -d <ドメイン>`）。
+2. 形は mind-atlas に合わせる。アプリは `/opt/<名前>` に、push 済みのコミットの `git archive` を置く（checkout ではない）。systemd のサービスが `127.0.0.1` の空いたポートで待ち受け、nginx が TLS を終える。Unix ユーザー（`onkan`）・サービス・ポートを分ける。空いたポートは `ss -ltnp` で確かめる手順を書く。
+3. DB とバックアップはコードの木の外（`/var/lib/onkan/`、`/var/backups/onkan/`）に置き、`ONKAN_DB_PATH` で指す。
+4. Node 24 は、VPS にある Node を替えずに入れる（公式の Node 24 を Onkan 専用の場所に置き、Onkan のユニットだけが使う）。
+5. クッキーの名前は、`Secure` を付けるところでは `__Host-onkan_sid`。development の HTTP は `onkan_sid` のまま。移し替えは要らない。同じ名前が複数あるときの扱いは担当が決め、決めたことと理由を `AGENTS.md` 10 章に書く。
+6. nginx の `X-Forwarded-For` / `X-Forwarded-Proto` は、サーバーが一番右の値を使うことと合わせる（例えば `$remote_addr` で上書きする）。`ONKAN_TRUST_PROXY` の書き方もそれに揃える。
+7. VPS の IP アドレス、SSH のユーザー、鍵の場所、mind-atlas の設定の中身は、リポジトリにも記録にも報告にも書かない。`docs/DEPLOY.md` は `<VPS>`・`<ドメイン>` のような仮の書き方にする。
+8. systemd のユニット、nginx の設定、バックアップのタイマーはリポジトリ（`deploy/` など）に置いてよい。静的配信の許可リストに入っていないこと、`verify:server` の「配らない」一覧に入っていることを確かめる。
+9. `/legacy/original/` を production で閉じても、ルート画面のファイル（WAV など）が壊れないことを確かめる。
+
 **やること**
 
 - 設定
@@ -1692,7 +1704,7 @@ F5 の直しの確認の結果（2026-12-10、F5 の直しの確認のセッシ�
   - 運営者名や連絡先など、ユーザーしか分からない箇所は【要記入】と書いて残す。
   - **法的な文面はたたき台である。** 公開前にユーザーが確認する、と報告に明記する。
 - 運用の文書と道具
-  - `docs/DEPLOY.md`: サーバーの準備、systemd のユニット、Caddy の設定、更新の手順、切り戻しの手順。
+  - `docs/DEPLOY.md`: サーバーの準備、systemd のユニット、nginx の設定（2026-12-10 に Caddy から変更）、更新の手順、切り戻しの手順。
   - バックアップ: DB の整合の取れた写しを毎日取り、14 日ぶん残す。復元を実際に 1 回やって手順に書く。
   - 切り戻しの手順には、DB も戻すことを書く。サーバーは自分の知らない番号のマイグレーションがある DB を開かない（WP-4a の確認で、マイグレーション 3 番の DB を WP-3 のサーバーで開くと `schema version 3 is newer than this server (2)` で起動しなかった。仕様どおり）。古い版へ戻すときは、更新の直前に取ったバックアップから DB を戻す。更新の手順の最初でバックアップを取る。
   - `scripts/smoke.js <URL>`: 公開先に対して、health、`/.certs/`・`/.git/`・`/server/`・`/data/runtime/` が 200 でないこと、`/pitch-lab/` と `/legacy/original/` とデモログインが 404 であること、応答ヘッダーを確かめる。
@@ -1709,6 +1721,107 @@ F5 の直しの確認の結果（2026-12-10、F5 の直しの確認のセッシ�
 - `npm test` が全件合格。
 
 実際のサーバーへの配置、DNS、証明書はユーザーの作業。`docs/DEPLOY.md` はユーザーがそのまま実行できる書き方にする。
+
+**状態: 確認済み（2026-12-12）。** 確認を 3 回通し、見つかった不具合を全部直した（下の「直し」の 3 つ）。「やること」と「完了条件」を全部入れた。マイクは、ブラウザのプレビューがマイクを許さないので、合成の音を `getUserMedia` の代わりに渡して確かめた（本物のマイクは確かめていない）。VPS では何も動かしていない。
+
+**変えたところ**
+
+- サーバー（`server/server.js`、`server/http-helpers.js`、`server/db.js`、`server/settings.js`）
+  - クッキー: HTTPS（development 以外と、development でも `X-Forwarded-Proto: https`）では `__Host-onkan_sid`、development の HTTP では `onkan_sid`。読むのはそのリクエストでの名前だけ。同じ名前が複数届いたら、形の合うものを届いた順に全部試し、生きているセッションの最初の 1 つを使う。ログイン・ログアウトでは、届いた同じ名前のセッションを全部消す。
+  - 応答ヘッダー: すべての応答に CSP（下）・`X-Content-Type-Options: nosniff`・`Referrer-Policy: same-origin`・`Permissions-Policy: microphone=(self), camera=(), geolocation=()`・`Cross-Origin-Opener-Policy: same-origin`。`features.noindex` なら `X-Robots-Tag: noindex, nofollow`。development 以外は `Strict-Transport-Security: max-age=31536000`。`ONKAN_CSP_REPORT_ONLY` を立てると CSP を Report-Only で送る（本番で画面が壊れたときの逃げ道）。
+  - CSP: `default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; media-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`。`ui/notation.js` などが JS から書く `style`（CSSOM）は CSP の対象外なので `'unsafe-inline'` は要らなかった。旧版の画面（development だけ）は、VexFlow の CDN と `'unsafe-inline'` の style を足した別の値。旧版が第三者のデモサイトから読む背景の動画と画像は遮ったまま。
+  - 静的ファイル: 本文の sha256 から強い `ETag`（大きさと更新時刻で覚えておく）、`If-None-Match` が合えば 304（`W/` 付きも同じに扱う）。`Cache-Control` は HTML・JS・CSS などが `no-cache`、`.wav` と `.ttf` が `public, max-age=2592000`。静的ファイルへの GET・HEAD 以外は 405（`Allow: GET, HEAD`）。
+  - 旧版の画面: `features.legacy_app`（development だけ `true`）のときだけ `/legacy/original/` と旧版の WAV を配る。ルート画面の鍵盤の音は `/wav/` にあり、旧版とは別なので production でも配る。
+  - フォント: `/fonts/NotoMusic-Regular.ttf` と `/fonts/OFL.txt` を許可リストに足した（`.ttf` は `font/ttf`）。
+  - 本文の上限: API は 64KB、エラー報告は 8KB、webhook は 2MB。超えた本文は 1MB までは読み捨ててから 413 を答え、`Connection: close` で切る。1MB を超える（`Content-Length` で分かればその場で）なら読まずに答えて切る。読み捨てるのは、送っている最中に切ると fetch が 413 を受け取れず「つながらない」と読むため（実測: 70KB で `ECONNRESET`）。
+  - `GET /api/v1/health` は DB のファイルを実際に読み（`schema_migrations`）、読めなければ 503（`db: "unreachable"`）。`SELECT 1` はファイルに触れないので使わない。
+  - エラー報告は新しい 5000 件だけを残す（足すのと古いものを消すのを 1 つのトランザクションで）。
+  - `ONKAN_BIND`: 待ち受けるアドレス。staging と production の既定は `127.0.0.1`、development は `0.0.0.0`。IP アドレスでなければ起動しない。
+  - `server/db.js` に `backupDatabase`（`VACUUM INTO` で 1 ファイルの写し。あるファイルには、空でも書かない）と `inspectDatabase`（読むだけで `integrity_check`、スキーマの番号、表の件数）を足した。
+- 画面: `index.html` は Google Fonts から Noto Music を読まなくなり、`fonts/` のものを `@font-face`（`styles.css`）と preload で読む。ようこそ画面に規約とプライバシーポリシーへのリンク。`monitoring.js` はエラー報告を 8KB に収まるよう切る（message 1200 文字、ほかの文字列 300 文字。日本語でも収まる）。
+- 規約とプライバシーポリシー（`terms.html`、`privacy.html`、`legal.css`）を書き直した。**たたき台。** 運営者名・連絡先・制定日などは【要記入】。公開前にユーザーが確かめる、と両方の文書の頭に書いた。
+- 道具: `scripts/backup.js`（`create`・`verify`・`restore`）、`scripts/smoke.js`（公開先に対する、書き込みをしない検査）、`scripts/server-checklist.js`（配るもの・配らないもの・閉じた API・ヘッダー・持たせ方の一覧。`scripts/verify_server.js` と `scripts/smoke.js` が同じものを読む）。
+- 配置: `deploy/`（`onkan.service`、`onkan-backup.service`、`onkan-backup.timer`、`nginx-onkan.conf`、`onkan.env.example`、`install-release.sh`。2026-12-12 に `onkan-release.sh` へ作り直した）と `docs/DEPLOY.md`。`.gitattributes` で `deploy/**` を LF、`fonts/**` を binary にした。
+- 文書: `docs/DEPLOYMENT_DECISION.md` を D1（VPS・nginx）に書き換えた。`docs/ENVIRONMENT.md`、D1、`AGENTS.md` を更新した。
+- CI（`.github/workflows/ci-cd.yml`）: 2.4 の疑いは当たっていた。deploy の job の `if:` が `secrets` を読んでいて、GitHub Actions はワークフローのファイルを不正として 0 秒で落としていた（`gh run view` で「workflow file issue」）。deploy の job を外し、Node を 24 にし、`npm test` の後に `npm run verify:server` を流す。push はすべてのブランチ、PR は `main` 向け。CI で通ることは、push の後に見る（下の「3 回目の直し」）。
+- テスト: `tests/release.test.js`（新しい守りの全部）、`tests/auth.test.js`（クッキーの名前、`__Host-` の無い名前は HTTPS で読まない、同じ名前が複数）、`tests/app-guards.test.js`（WP-4b の確認の A9）。`tests/corpus.test.js` と `tests/replay.test.js` は作った一時フォルダを最後に消す。
+- `.gitignore`: `scripts/backup.js restore` が脇へ移す `*.before-restore-*` と、書きかけの `*.restoring`・`*.partial`。
+
+**実装の細部で決めたこと**
+
+- 同じ名前のクッキーが複数あるときは「形の合うものを順に全部試す」と `__Host-` の両方にした。`__Host-` は、同じ登録ドメインの別のサブドメインや HTTP のページから同じ名前を仕込めなくする（ブラウザが Secure・Path=/・Domain 無しでしか受け取らない）。順に試すのは、`__Host-` でも古い値が残る場合（ログアウトし損ねた値、拡張機能が足した値）に、先頭の 1 つで本人が締め出されないため。
+- 413 の後の読み捨ては 1MB まで。いくらでも読むと、上限の意味が無くなる。
+- エラー報告の上限は 5000 件。βの規模で数週間ぶんあり、DB が膨らまない。
+- `install-release.sh` は、新しい版が 30 秒以内に `"db":"ok"` の health を返さなければ、コードを前の版へ自動で戻す。DB は自動では戻さない（スキーマが進んでいたら、前の版のサーバーは起動しない。そのときの手順を `docs/DEPLOY.md` 4 章に書いた）。更新の最初に、新しい版の `scripts/backup.js` でバックアップを取る。
+- nginx は `X-Forwarded-For $remote_addr` で**上書き**する。足す（`$proxy_add_x_forwarded_for`）と、相手が書いた値が左に残り、サーバーが一番右だけを見る前提は保たれるが、ログが読みにくくなるだけで得が無い。
+- 旧版の画面の CSP だけ `'unsafe-inline'` の style を許した。開発でしか配らず、VexFlow が SVG に `style` 属性を書くため。背景の動画（第三者のサイトから HTTP）は遮った。旧版の背景は黒になる。
+
+**確かめたこと**（2026-12-10）
+
+- `npm test` 485 件すべて合格（30 秒）。`npm run verify:server` を 3 回、3 回とも 209 件すべて合格（`fetch failed` は出なかった）。同時の書き込みの合計は 380 のまま。
+- 手元で `ONKAN_ENV=production`・`ONKAN_PUBLIC_ORIGIN`・`ONKAN_TRUST_PROXY=true` で起動し、`node scripts/smoke.js http://localhost:<ポート> --no-http-redirect` が 214 件すべて合格。待ち受けは `127.0.0.1`。
+- CSP を有効にしたまま、プレビュー（`onkan`）で、ようこそ・手帳・練習・マイクの欄・結果・先生のノート・生徒の記録・設定用リンクの画面・参加リンク・利用規約・プライバシーポリシーを開いて、違反は 0 件。どれもページを読み込み直してから、コンソールと、読み込みの間の違反も拾う `ReportingObserver`（`buffered`）の両方で見た。わざとインラインの script を足すと両方に出ることを先に確かめた（見張りが効いている）。設定用リンクと参加リンクは、読んだ後にアドレスから消えた。
+- マイク: プレビューはマイクを許さない（「許可されていません」の決まった文が出た）。そこで `navigator.mediaDevices.getUserMedia` を、合成の音（倍音 4 つ）を流す `MediaStream` を返すものに差し替えて「マイクを使う」を押した。`getCapability()` は `mode: "full"`・`twoStage: true`、AudioWorklet（`audio/onset-worklet.js`）と Worker（`audio/pitch-worker.js`）が CSP の下で読み込まれ、違反は 0 件。C4 と E4 を鳴らすと attack → `noteon C4`、attack → `noteon E4` が届き、練習の答えになった。その練習の結果の `mic_stats` は `{ attacks: 2, resolved: 2, unresolved: 0, clipped: 0, mode: "full" }`、`input_counts` は `{ mic: 2, computer: 21, screen: 0 }` でサーバーに保存された。
+- フォント: 変更前（HEAD を `git archive` して別のポートで起動。Noto Music は Google Fonts から）と、変更後（いまの木の写し。`index.html` の Google Fonts の URL を届かない名前にして、遮られた状態を作った）で、エリーゼのためにの 3 小節（ト音記号・拍子・八分休符・十六分の連桁・♯）を同じ `space` で彫って並べた。ト音記号・拍子の数字・休符の位置と大きさは小数第 1 位まで一致し、譜表の部分の画素は 168,000 個のうち 0 個が違った。スクリーンショットは引き継ぎのメモのフォルダ（`font-before.png`、`font-after.png`）。
+- バックアップと復元: 動いている開発のサーバー（練習の結果が 2 件ある DB）から `scripts/backup.js create` で写しを取り（整合性 ok）、その後に生徒を 1 人足し、サーバーを止めて `restore` した。前の DB は `.before-restore-<日時>` へ移り、サーバーは起動して（health の db は ok）、生徒は 1 人（後から足した生徒は無い）、手帳の段階も読めた。
+- 旧版を閉じても、production で `/wav/040.wav`〜`/wav/056.wav` の 17 個とフォントの 2 つは 200（`tests/release.test.js` と `scripts/smoke.js`）。旧版の 10 の経路は 404。旧版は development で VexFlow ごと描けた。
+- `deploy/` の 6 つと `docs/DEPLOY.md`、`scripts/backup.js`・`scripts/smoke.js`・`scripts/server-checklist.js`・`fonts/README.md` は許可リストに無く、`server-checklist.js` の配らない一覧に入っていて、production で 200 にならない。`deploy/install-release.sh` は `bash -n` で構文が通る。`deploy/` の改行は LF。
+- 守りを 1 つずつ外して、テストが落ちることを確かめた（30 通り、30 通りとも落ちた）。`__Host-` の名前、複数のクッキーを順に試す、CSP、Report-Only の切り替え、旧版だけの inline style、nosniff、Permissions-Policy、COOP、noindex、HSTS、`legacy_app`、フォントの許可、静的ファイルの 405、ETag の 304、長い持たせ方、API の 64KB、エラー報告の 8KB、413 の前の読み捨て、413 の後に切る、health が DB を読む、エラー報告の件数、`ONKAN_BIND` の既定と形、バックアップが空のファイルにも書かない、新しいスキーマの写しを戻さない、壊れた写しを戻さない、古い写しだけを消す、`monitoring.js` の切り方、`deploy/install-release.sh` が配らない一覧にあること。最初は 3 通りが落ちなかった（SQLite のファイルでないものしか試していなかった、など）ので、テストを足してから落ちることを確かめ直した。
+- WP-4b の確認の A9: 手帳の読み込みが 500・502・503 のとき、宿題と記録を読みに行き、「すこし おいてから」を出さないことを、本物の `syncNotebook` の答えを `renderHome` の頭へ渡して確かめるテストを足した。`renderHome` を `if (sync.busy || !sync.ok)` にする変異と、`syncNotebook` が失敗をいつも busy にする変異の両方で落ちる。
+- `%TEMP%` の残りもの: `tests/corpus.test.js` と `tests/replay.test.js` の `tempDir()` が消していなかった。直した後、2 つを流しても数が増えないことを確かめ、残っていた `onkan-corpus-*` 920 個と `onkan-replay-*` 1,167 個（中身はテストが作る合成の台帳・WAV・JSONL だけで、ファイル数が合うことを確かめた）を消した。ほかの名前（`onkan-notebook-test-*` など 13 個）は触っていない。
+
+**確かめていないこと**
+
+- 本物のマイクでの聴き取り（プレビューがマイクを許さない）。合成の音を渡した経路は上のとおり動いた。
+- VPS での `docs/DEPLOY.md` の手順、nginx の設定（`nginx -t` も）、certbot。ユーザーが流す（systemd のユニットは 2026-12-12 に WSL で確かめた。下の「直し」）。
+- 本物の HTTPS で、ブラウザが `__Host-onkan_sid` を受け取って送り返すこと（サーバーの Set-Cookie の属性はテストで確かめた）。
+- `smoke.js` の http から https への転送の確かめ（https の URL のときだけ走る。手元は http）。
+- Google Fonts を遮ったときの本文の字形（明朝・ゴシックは端末の字形へ落ちる。譜面の記号には効かない）。
+
+**ユーザーの作業**
+
+- ドメインを取る（`T-102`）。`docs/DEPLOY.md` を上から流す（VPS の確かめ、ユーザーとフォルダ、Node 24、設定ファイル、DNS、最初の配置、nginx と証明書、smoke、最初の先生）。
+- 規約とプライバシーポリシーの【要記入】（運営者名・連絡先・日付）を埋め、文面を確かめる。**法的な文面はたたき台。**
+- CI の直しを push して通ることを確かめ、`main` への PR を作る（本スレッド）。
+
+**確認で見つかった不具合の直し（1 回目、2026-12-12、実装のセッション）**
+
+- 版の入れ替え（A）: `deploy/install-release.sh` を捨て、`deploy/onkan-release.sh`（`install` と `rollback [--with-db]`）に作り直した。確かめられることは全部、止める前に確かめる。止めた後の失敗は、コード・ユニット・（スキーマが進んでいれば）DB を戻し、元の版で起動してから終わる。「DB は自動では戻さない」という上の決定は変えた。マイグレーションの後に起動に失敗すると、コードだけ戻しても前の版は起動できないため。`docs/DEPLOY.md` の 3〜6 章も書き直した。
+- バックアップ（B）: `restore` は、Onkan の DB でない写し・いまの DB 自身・動いているサーバーを断り、書き終えてから入れ替え、失敗したら元へ戻す。`-wal` の残る写しの中身も戻る。
+- サーバー（C）: 署名を検証しない webhook が production で開いていたので、課金の 2 経路を WP-7 まで閉じた（`features.billing` はどの環境も `false`）。health は書けるかも確かめ、`HEAD` にも答える。読めない URL の 400 にも共通のヘッダーが付く。`PORT` と公開 URL の誤りは起動を止める。相手が途中で切ったリクエストを 500 としてログに残さない。
+- エラー報告とプライバシー（D）: 端末を見分ける ID を送るのも保存するのもやめた。8KB はバイト数で守る。プライバシーポリシーに、宿題・運営者が見る範囲・バックアップの消える時期（およそ 1 か月以内）・通信の記録の消え方を書いた。
+- テスト（E）: `tests/deploy.test.js`（6 件。Linux だけ）と、`tests/release.test.js`・`tests/auth.test.js` の追加。確認で「守りを外しても落ちない」とされたものを塞いだ。
+- 確かめたこと: `npm test` は Windows で 502 件中 496 件合格・6 件は飛ばす（`tests/deploy.test.js` は Linux だけ）、WSL の使い捨てフォルダ（Node 22.19）で 502 件すべて合格。`verify:server` は Windows で 3 回、WSL で 1 回、どれも 211 件合格。入れ替えの道具は、隔離した Linux で確認の手順の全部（33 項目）が通った。直した守りを 1 つずつ外した 24 通りで、24 通りともテストが落ちる（入れ替えの道具は含まない）。
+- 確かめていないこと: 本物の VPS（nginx・certbot と、手順書を上から流すこと）、本物のマイク、CI の実行。ユニットの守り（`ProtectSystem=strict`・`ReadWritePaths` など）の下でサーバーとバックアップが動くことは、本スレッドが WSL の本物の systemd の一時ユニットで確かめた（health 200、エラー報告 202、バックアップ成功、停止 9ms で `-wal` が残らない、ほかの場所へは書けない）。
+
+**再確認で見つかった不具合の直し（2 回目、2026-12-12、実装のセッション）**
+
+- 設定の読み手を `node --env-file` の 1 つにした（ユニットから `EnvironmentFile=` を外した）。行の後ろの注釈で、サーバーだけ別の DB を使っていた。入れ替えの成功の条件に「設定の DB のスキーマが 1 以上で読めること」を足した。
+- `ONKAN_TRUST_PROXY` を staging と production では必須にした。
+- `rollback --with-db` の復元が断られたら、無傷の DB のまま、いまの版で起動し直す。
+- 途中で殺された回の後は、同じ手順をもう一度流せば揃う（`.deploy-done` の印と `settle`）。health は 5 秒後にもう一度確かめる。止める前に断ったとき、サイトが止まっていればそう言う。
+- 復元の途中で落ちた DB の代わりに空の DB で動き出さない。空の DB の写しで良い写しを押し出さない。復元の後にやり直すことを案内する。root での復元で持ち主を揃える。30 日より古い `.before-restore-*` を消す。
+- `docs/DEPLOY.md` に「新しい VPS へ戻す」を足し、手元の写しを名前の日時で消す形にした。プライバシーポリシーに、登録した日・ログインの日時・運営者の作業の記録を足した。
+- 確かめたこと: `npm test` は Windows で 499 件合格・10 件飛ばす（Linux だけの `tests/deploy.test.js`）、WSL の使い捨てフォルダ（Node 22.19）で 509 件合格。`verify:server` は Windows で 3 回、WSL で 1 回、どれも 211 件合格。隔離した Linux で、前の 33 項目と新しい 20 の道を流し、新しい道の 2 つ（RBLIBCAP・KR2）のほかは ok。新しい守りを外した変異 16 通りで、16 通りともテストが落ちる。その後に `tests/deploy.test.js` へ 2 件（SSH が切れても最後まで進む、止める前の断り 5 つ: 同時の実行・DB の場所・壊れた DB・Node の版・ユニットの誤り）を足し、WSL で 12 件すべて合格。対応する守りを外した変異 8 通りは全部落ちる（`PIPE` の trap だけを外しても動きは変わらない。`tee` が止まらないので、2 重の守り）。
+
+**2 回目の直しの確認と、3 回目の直し（2026-12-12）**
+
+2 回目の直しの確認（本スレッドと、コードと手順書を別々に読む 2 人）で、入れ替えの道具に 7 点、`docs/DEPLOY.md` に 7 点が見つかった。道具は実装のセッション、手順書は本スレッドが直した。
+
+- 道具（`deploy/onkan-release.sh`）
+  - 容量が足りないまま展開し、`/opt/onkan.new` を残してディスクを使い切った（同じディスクのほかのサイトも書けなくなる）。展開の前に空きを見て断り（展開した大きさ + DB の 2 倍 + 100MB）、成功しないで終わるときは残さない。
+  - 起動しない版を入れている最中に VPS が再起動すると、画面の 1 行（`systemctl restart onkan`）では直らなかった。`onkan-release rollback --with-db` を案内する。
+  - `rollback --with-db` が、14 日たった自分の写しを、戻す直前に消した。写しを消すのは毎日のタイマーだけにした。
+  - 端末ごと SSH が切れると、切り戻しが途中であきらめた（46 回のうち、止まったままになったものは無い）。止めた後の `node` を端末から切り離した。
+  - ほかに 3 つ: 切り戻しの途中で殺されたときのユニットの置き直し、enable と道具の設置の失敗のやり直し、片付けた後に同じ版を入れ直すと本当の 1 つ前の版を失うこと。
+- 手順書（`docs/DEPLOY.md`）: root でログインしない VPS で流せない行（`ssh -t` と `sudo`）、何も無い VPS に要る nginx・certbot とポート、2.7 を「ファイルを作る（1 回だけ）」と「つなぐ（何度でも）」に分けた、先生を招く前にすること（2.10。外からの監視と【要記入】）、手元の写しの消し方、つまずきの表の 3 行。直した行は PowerShell 5.1 と 7、WSL、偽の nginx で流した。
+- テスト: 子プロセスの出力を `exit` の時点で読んでいて、Linux で 48 回に 2 回落ちた。`close` を待つようにして 0 回。
+- **記録の訂正**: 本スレッドの乱数の検査（入れ替えと切り戻しを続けて流し、途中で `kill -9` する）は、はじめ検査の側の誤りで何も殺していなかった（終了コードを見ていなかった）。本当に殺す形に直して流し直した。3 回目の直しの前の道具で 170 本・`kill -9` 439 回、記録が消えたり戻せなくなったものは 0 本。「止まったときは画面の 1 行だけを流し、それで動く」まで求めると、直す前は 40 本中 3 本が破れ（上の 2 つ目）、直した後は同じ 40 本（113 回）と新しい 120 本（301 回）で 0 本。守りを外した道具 4 つは、どれもこの検査で見つかる。
+- 確かめたこと: `npm test` は Windows で 499 件合格・18 件飛ばす（Linux だけの `tests/deploy.test.js`）、WSL の使い捨てフォルダ（Node 22.19）で 517 件合格。`verify:server` は Windows で 3 回、WSL で 1 回、どれも 211 件合格。隔離した Linux の 73 の道は、下の 3 つのほかは ok（KW は合否の決め方を新しい案内に合わせ、SWEEP は検査の時間の上限を延ばして流し直した）。ブラウザ（development）で、デモの生徒として 1 回練習し、結果がサーバーへ届き、CSP の違反が 0 件。
+- 残したもの
+  - RBLIBCAP: DB の置き場が一杯のときの `rollback --with-db` は、サイトが止まったまま終わる。戻す直前の DB の写しは残っていて、容量を空けてから画面の 1 行を流せば戻る。入れるときに 100MB の空きを求めるようにしたので、起こりにくくなった。
+  - KR2: 切り戻しの途中、前の版を置いた直後に殺されると止まったままになる。もう一度流すと「戻す版がありません」と `systemctl restart onkan` が出て、それで動く。
+  - EMPTYRB: 先生が 1 人もいなかったころの写しへ戻すと、先生を作り直すまで、毎日のバックアップと入れ替えが断られる。空の DB で良い写しを押し出さない守りの裏返し。
 
 ### WP-6 βを回す道具（`T-707`）
 
@@ -1730,7 +1843,8 @@ F5 の直しの確認の結果（2026-12-10、F5 の直しの確認のセッシ�
   - 設定の画面に、読み取り専用の `autocomplete="username"` の欄を置く。
   - 使い終わった・期限切れのリンクを、パスワードを打つ前に伝えられる利点もある。
   - 実際のパスワード管理ソフト（iPhone の Safari、Android の Chrome）で確かめる。
-- `monitoring.js` のエラー報告が User-Agent を送っている（HEAD から）。D8 とプライバシーの説明に合わせて、送るか、送ると書くかを決める（2026-12-09 に追加。WP-4b の確認で見つかった）。
+- `monitoring.js` のエラー報告が User-Agent を送っている件は、WP-5 で「送ると書く」に決めて、プライバシーポリシーの 1 章に書いた（済み。2026-12-12）。
+- **生徒と先生の記録を消す道具を足す: `scripts/admin.js` の `delete-student` と `delete-teacher`（2026-12-12 に追加。WP-5 の確認の D4）。** プライバシーポリシーの 8 章が「ご連絡いただければ消す」と約束しているのに、消す手段がまだ無い。宿題・練習の結果・手帳・セッション・設定用リンクまで消えることと、消す前に対象（呼び名と件数）を見せて確かめることを条件にする。**βの最初の先生を招く前に入れる。**
 - セッションの行の数（WP-3a の確認で見つかった）: 成功した参加（`POST /api/v1/auth/join`）には回数制限が無く、参加のたびに `sessions` の行が 1 つ増える。期限切れの行はログイン・参加のたびに消している（`server/server.js` の `issueSession`）が、生徒の期限は 180 日なので、同じコードで入り続けると期限内の行が増え続ける。1 人あたりの行の数に上限を設けて古いものから消すか、`list-teachers` のような道具で行の数を見られるようにする。
 
 **完了条件**: 手元の DB に複数の先生と生徒、4 週間ぶんの練習を作り（テスト用の投入スクリプトでよい）、`beta_report.js` の数字が手計算と合う。意見が画面から届き、CLI で読める。
