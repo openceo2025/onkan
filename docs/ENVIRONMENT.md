@@ -88,6 +88,7 @@ node scripts/admin.js list-students --email <先生のメールアドレス>   #
 node scripts/admin.js delete-student --email <先生のメールアドレス> --student <生徒の ID> [--confirm <確認コード>]
 node scripts/admin.js delete-teacher --email <メールアドレス> [--confirm <確認コード>]
 node scripts/admin.js feedback [--since YYYY-MM-DD] [--limit <件数>]   # 先生のノートから届いたご意見（新しい順、既定 50 件。--since は日本時間のその日から）
+node scripts/admin.js usage [--days 7]                         # 先生ごとの利用状況（生徒の数、最近練習した生徒と練習の数、最終ログイン、セッションの行の数、ご意見の数）
 ```
 
 - **記録を消す（WP-6。プライバシーポリシー 8 章の「ご連絡いただければ消す」）。** 2 段で使う。

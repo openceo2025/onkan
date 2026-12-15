@@ -10,6 +10,7 @@
 //   node scripts/admin.js delete-student --email <先生のメールアドレス> --student <生徒の ID> [--confirm <確認コード>]
 //   node scripts/admin.js delete-teacher --email <メールアドレス> [--confirm <確認コード>]
 //   node scripts/admin.js feedback [--since YYYY-MM-DD] [--limit <件数>]   先生のノートから届いた意見（新しい順）
+//   node scripts/admin.js usage [--days <日数>]                   先生ごとの利用状況（既定は最近 7 日）
 //
 // 消す道具（WP-6。プライバシーポリシー 8 章）は 2 段で使う。--confirm を付けずに流すと、何が消えるか（呼び名・件数）
 // を見せるだけで何も変えず、最後に確認コードを出す。そのコードを --confirm に付けて同じコマンドを流すと消す。
@@ -39,6 +40,7 @@ const USAGE = `使い方:
   node scripts/admin.js delete-student --email <先生のメールアドレス> --student <生徒の ID> [--confirm <確認コード>]
   node scripts/admin.js delete-teacher --email <メールアドレス> [--confirm <確認コード>]
   node scripts/admin.js feedback [--since YYYY-MM-DD] [--limit <件数>]
+  node scripts/admin.js usage [--days <日数>]
 
 消す道具は、まず --confirm を付けずに流して対象と確認コードを確かめ、そのコードを付けて流し直すと消します。
 --origin は設定用リンクの URL（既定は ONKAN_PUBLIC_ORIGIN）。ONKAN_ENV はサーバーと同じ値を必ず渡す。`;
@@ -54,7 +56,8 @@ const OPTIONS = {
   "list-students": ["email"],
   "delete-student": ["email", "student", "confirm"],
   "delete-teacher": ["email", "confirm"],
-  feedback: ["since", "limit"]
+  feedback: ["since", "limit"],
+  usage: ["days"]
 };
 
 class UsageError extends Error {}
@@ -375,6 +378,30 @@ const COMMANDS = {
     console.log(`  練習の結果 ${d.training_results} 件、手帳 ${d.notebooks} 冊、宿題 ${d.assignments + d.teacher_assignments} 件、セッション ${d.student_sessions + d.teacher_sessions} 件、設定用リンク ${d.setup_tokens} 件、ご意見 ${d.student_feedback + d.teacher_feedback} 件`);
     if (d.unlinked_results > 0) console.log(`  別の生徒の練習の結果 ${d.unlinked_results} 件から、宿題との結び付きを外しました。`);
     console.log("消した後に DB を確かめ、この先生と生徒の記録が 1 件も残っていないことを確かめました。");
+  },
+
+  // 先生ごとの利用状況（WP-6）。セッションの行の数もここで見る（1 人 10 件が上限。server.js の MAX_SESSIONS_PER_ACCOUNT）。
+  usage(store, settings, options) {
+    const days = options.days === undefined ? 7 : Number(options.days);
+    if (!Number.isInteger(days) || days < 1 || days > 3650) throw new UsageError(`--days は 1〜3650 の整数です: ${options.days}`);
+    const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+    const rows = store.teacherUsage(since);
+    if (rows.length === 0) {
+      console.log("先生はまだいません。");
+      return;
+    }
+    console.log(`最近 ${days} 日（${formatJst(since)}〔日本時間〕から）の練習は、サーバーが受け取った時刻で数えています。`);
+    console.log(["メールアドレス", "名前", "プラン", "生徒", `最近${days}日に練習した生徒`, `最近${days}日の練習`, "練習の合計", "最後の練習", "宿題", "最終ログイン", "セッション（先生/生徒）", "ご意見", "状態"].join("\t"));
+    for (const t of rows) {
+      console.log([
+        t.email, t.name, t.plan, t.active_students, t.recent_students, t.recent_results, t.total_results,
+        formatJst(t.last_result_at), t.assignments, formatJst(t.last_login_at),
+        `${t.teacher_sessions}/${t.student_sessions}`, t.feedback,
+        t.disabled_at ? "無効" : "有効"
+      ].join("\t"));
+    }
+    const sessions = store.countSessions();
+    console.log(`セッションの行: 先生 ${sessions.teacher}、生徒 ${sessions.student}（期限切れの行は、だれかがログインするたびに消えます）`);
   },
 
   // 先生のノートの「ご意見・不具合」から届いたもの（WP-6）。新しい順。

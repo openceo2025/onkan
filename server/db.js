@@ -451,6 +451,14 @@ function createStore(db) {
     deleteSession: db.prepare("DELETE FROM sessions WHERE token_hash = ?"),
     deleteSessionsFor: db.prepare("DELETE FROM sessions WHERE account_type = ? AND account_id = ?"),
     deleteExpiredSessions: db.prepare("DELETE FROM sessions WHERE expires_at <= ?"),
+    // 1 人あたりのセッションを、最近使った keep 件だけ残す（WP-6）。同じ時刻なら後に作った方を残す。
+    trimSessionsFor: db.prepare(`
+      DELETE FROM sessions WHERE account_type = :type AND account_id = :id AND rowid NOT IN (
+        SELECT rowid FROM sessions WHERE account_type = :type AND account_id = :id
+        ORDER BY last_seen_at DESC, created_at DESC, rowid DESC LIMIT :keep
+      )
+    `),
+    countSessions: db.prepare("SELECT account_type, COUNT(*) AS n FROM sessions GROUP BY account_type"),
     revokeSetupTokens: db.prepare("DELETE FROM setup_tokens WHERE teacher_id = ? AND used_at IS NULL"),
     insertSetupToken: db.prepare(`
       INSERT INTO setup_tokens (token_hash, teacher_id, purpose, created_at, expires_at)
@@ -740,6 +748,18 @@ function createStore(db) {
       return sql.deleteSessionsFor.run(accountType, accountId).changes;
     },
 
+    /** その人のセッションを、最近使った keep 件だけ残す。消した数を返す。 */
+    trimSessionsFor(accountType, accountId, keep) {
+      return sql.trimSessionsFor.run({ type: accountType, id: accountId, keep }).changes;
+    },
+
+    /** 種類ごとのセッションの行の数（運営者の道具が見る）。 */
+    countSessions() {
+      const out = { teacher: 0, student: 0 };
+      for (const row of sql.countSessions.all()) out[row.account_type] = Number(row.n);
+      return out;
+    },
+
     deleteExpiredSessions(now) {
       return sql.deleteExpiredSessions.run(now).changes;
     },
@@ -939,6 +959,30 @@ function createStore(db) {
 
     insertBillingWebhookEvent(receivedAt, body) {
       sql.insertBillingWebhookEvent.run(receivedAt, JSON.stringify(body) ?? "null");
+    },
+
+    /**
+     * 先生ごとの利用状況（WP-6。scripts/admin.js usage）。since（ISO の時刻）より後に受け取った練習を「最近」と数える。
+     * 日付は受け取った時刻（created_at）で数える。βの合否の数字は scripts/beta_report.js が練習した日の規則で出す。
+     */
+    teacherUsage(since) {
+      const feedback = hasTable("feedback");
+      return db.prepare(`
+        SELECT t.email, t.name, t.plan, t.last_login_at, t.disabled_at,
+          (SELECT COUNT(*) FROM students s WHERE s.teacher_id = t.id AND s.archived_at IS NULL) AS active_students,
+          (SELECT COUNT(DISTINCT r.student_id) FROM training_results r JOIN students s ON s.id = r.student_id
+            WHERE s.teacher_id = t.id AND r.created_at >= :since) AS recent_students,
+          (SELECT COUNT(*) FROM training_results r JOIN students s ON s.id = r.student_id
+            WHERE s.teacher_id = t.id AND r.created_at >= :since) AS recent_results,
+          (SELECT COUNT(*) FROM training_results r JOIN students s ON s.id = r.student_id WHERE s.teacher_id = t.id) AS total_results,
+          (SELECT MAX(r.created_at) FROM training_results r JOIN students s ON s.id = r.student_id WHERE s.teacher_id = t.id) AS last_result_at,
+          (SELECT COUNT(*) FROM assignments a WHERE a.teacher_id = t.id) AS assignments,
+          (SELECT COUNT(*) FROM sessions x WHERE x.account_type = 'teacher' AND x.account_id = t.id) AS teacher_sessions,
+          (SELECT COUNT(*) FROM sessions x JOIN students s ON x.account_type = 'student' AND x.account_id = s.id
+            WHERE s.teacher_id = t.id) AS student_sessions,
+          ${feedback ? "(SELECT COUNT(*) FROM feedback f WHERE f.account_type = 'teacher' AND f.account_id = t.id)" : "0"} AS feedback
+        FROM teachers t ORDER BY t.seq
+      `).all({ since: String(since) }).map((row) => ({ ...row }));
     },
 
     // ---- 意見（WP-6）----

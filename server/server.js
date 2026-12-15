@@ -170,6 +170,10 @@ const SESSION_TTL_MS = { teacher: 30 * DAY, student: 180 * DAY };
 // 使われたセッションの期限を延ばす間隔。リクエストのたびに書くと、ページを開くたびに何本も書き込む。
 // 延ばしたときはクッキーの Max-Age も出し直す（出し直さないと、サーバーでは有効なのにブラウザが捨てる）。
 const SESSION_REFRESH_MS = 60 * MINUTE;
+// 1 人あたりのセッションの数の上限（WP-6）。成功した参加には回数制限が無く、生徒の期限は 180 日なので、同じ
+// あいことばで入り続けると行が増え続けた。上限を超えたら、最近使っていないものから消す（その端末はログインが
+// 切れる）。家の端末をいくつか使い分けても届かない数にしてある。
+const MAX_SESSIONS_PER_ACCOUNT = 10;
 
 // 試行回数の制限（プロセス内のメモリ）。どれも「失敗」と「処理中」を数え、成功した分は戻す。
 const limits = {
@@ -277,6 +281,7 @@ function issueSession(req, accountType, accountId, now) {
     now: iso(now),
     expiresAt: iso(new Date(now.getTime() + ttlMs))
   });
+  store.trimSessionsFor(accountType, accountId, MAX_SESSIONS_PER_ACCOUNT);
   return sessionCookie(req, token, ttlMs);
 }
 
