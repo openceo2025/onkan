@@ -2009,3 +2009,16 @@ test("startMic shows those fixed sentences, not the detector's or the browser's 
   assert.match(source, /state\.textContent = micErrorText\(e\)/);
   assert.match(source, /micModeNotice\(cap\)/);
 });
+
+test("the setup screen has a read-only username field filled from POST /auth/setup/check (WP-6)", () => {
+  const source = stripComments(extractFunction(APP_SOURCE, "renderSetup"));
+  // パスワード管理ソフトが、新しいパスワードをメールアドレスと結び付けられるように。
+  assert.match(source, /name: "username", type: "email", autocomplete: "username", readonly: true/);
+  assert.match(source, /autocomplete: "new-password"/);
+  // リンクは使い切らずに確かめる（/auth/setup ではなく /auth/setup/check）。
+  assert.match(source, /api\("\/auth\/setup\/check", \{ method: "POST", body: \{ token \} \}\)/);
+  // username の欄はパスワードの欄より前（管理ソフトは前にある欄を username と読む）。
+  assert.ok(source.indexOf('autocomplete: "username"') < source.indexOf('autocomplete: "new-password"'));
+  // 使えないリンクは、パスワードを打つ前に伝える。
+  assert.match(source, /INVALID_SETUP_TOKEN/);
+});

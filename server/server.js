@@ -578,6 +578,33 @@ async function handleSetup(req, res) {
   sendJson(res, 200, { account: result.account });
 }
 
+// 設定用リンクを使い切らずに確かめ、その先生のメールアドレスを返す（WP-6）。設定の画面が、パスワード管理ソフトの
+// ために読み取り専用の username の欄へ入れる。使えないリンクは POST /auth/setup と同じ 400 で、同じ回数制限
+// （IP ごとの失敗）で数える。リンクを持っている人はその先生本人なので、メールアドレスと名前を返してよい。
+async function handleSetupCheck(req, res) {
+  const body = await readObjectBody(req);
+  const token = typeof body.token === "string" ? body.token : "";
+  if (!token) {
+    sendError(res, 400, "INVALID_REQUEST", "token is required");
+    return;
+  }
+  const ip = clientIp(req);
+  const ticket = limits.setupByIp.take(ip);
+  if (!ticket.ok) {
+    sendTooManyRequests(res, ticket.retryAfterMs);
+    return;
+  }
+  const tokenHash = auth.isSecretTokenShaped(token) ? auth.hashToken(token) : "";
+  const pending = tokenHash ? store.findUsableSetupToken(tokenHash, iso(new Date())) : null;
+  const teacher = pending ? store.findTeacherById(pending.teacher_id) : null;
+  if (!teacher || teacher.disabled_at) {
+    sendError(res, 400, "INVALID_SETUP_TOKEN", "setup link is not valid");
+    return;
+  }
+  limits.setupByIp.refund(ip);
+  sendJson(res, 200, { email: teacher.email, name: teacher.name, purpose: pending.purpose });
+}
+
 async function handleJoin(req, res) {
   const body = await readObjectBody(req);
   const ip = clientIp(req);
@@ -792,6 +819,11 @@ async function handleApi(req, res, url) {
 
   if (method === "POST" && route === "/api/v1/auth/setup") {
     await handleSetup(req, res);
+    return;
+  }
+
+  if (method === "POST" && route === "/api/v1/auth/setup/check") {
+    await handleSetupCheck(req, res);
     return;
   }
 

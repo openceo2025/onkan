@@ -834,6 +834,9 @@ input:focus, select:focus { outline: none; border-color: var(--indigo-2); box-sh
 .field { display: grid; gap: 6px; }
 .field > span { font-size: 13px; font-weight: 700; color: var(--ink-2); letter-spacing: .06em; }
 .field.small input { width: 90px; }
+/* 設定用リンクの画面のメールアドレス（読み取り専用。パスワード管理ソフトのための username の欄）。 */
+.field input.readonly-field { background: var(--paper); color: var(--ink-2); border-style: dashed; }
+.field input.readonly-field:focus { box-shadow: none; border-color: var(--line); }
 .field-row { display: flex; gap: 22px; flex-wrap: wrap; align-items: end; }
 .range-picker { background: var(--paper); border-radius: 12px; padding: 10px 8px 0; max-width: 560px; }
 .range-summary { margin: 4px 0 0; font-size: 14px; color: var(--ink-2); }

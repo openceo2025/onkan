@@ -26,7 +26,8 @@ const PORTS = {
   startup: 18207,
   host: 18208,
   demoDev: 18209,
-  casing: 18210
+  casing: 18210,
+  setupCheck: 18211
 };
 
 // テスト用の値。本物のパスワードではない。
@@ -239,6 +240,54 @@ test("a setup link works once, not after it expires, and only once when used twi
     assert.equal((await login(main, email, winner)).response.status, 200);
     assert.equal((await login(main, email, loser)).response.status, 401);
   }
+});
+
+test("checking a setup link tells the teacher's email without using the link, and bad links get the same 400 (WP-6)", async () => {
+  // 確かめの失敗は設定用リンクの回数制限（IP ごと 10 回）で数えるので、ほかのテストと分けたサーバーで流す。
+  const server = await startServer("setupCheck");
+  const email = nextEmail("check");
+  const token = await createTeacher(server, email);
+  const check = (value) => createHttpSession(server.base).post("/api/v1/auth/setup/check", { token: value });
+
+  // 何度確かめても使い切らない。セッションもクッキーも作らない。
+  for (let i = 0; i < 3; i += 1) {
+    const checked = await check(token);
+    assert.equal(checked.status, 200, checked.text);
+    assert.deepEqual(checked.body, { email, name: "テスト先生", purpose: "initial" });
+    assert.equal(checked.setCookies.length, 0);
+  }
+  assert.equal((await setup(server, token)).response.status, 200);
+
+  // 使い終わった・期限切れ・形の違う・知らない・無効にした先生のリンクは、どれも同じ 400。
+  const used = await check(token);
+  assert.equal(used.status, 400);
+  assert.equal(used.body.error.code, "INVALID_SETUP_TOKEN");
+  const expiredToken = await createTeacher(server, nextEmail("check"));
+  withDb(server, (db) => db.prepare("UPDATE setup_tokens SET expires_at = ? WHERE token_hash = ?")
+    .run("2000-01-01T00:00:00.000Z", hashToken(expiredToken)));
+  const disabledEmail = nextEmail("check");
+  const disabledToken = await createTeacher(server, disabledEmail);
+  await admin(server, ["disable-teacher", "--email", disabledEmail]);
+  for (const bad of [expiredToken, "A".repeat(43), "short", disabledToken]) {
+    const refused = await check(bad);
+    assert.equal(refused.status, 400, bad);
+    assert.deepEqual(refused.body, used.body);
+  }
+  const empty = await check("");
+  assert.equal(empty.status, 400);
+  assert.equal(empty.body.error.code, "INVALID_REQUEST");
+
+  // 新しいリンクを出したら、古いリンクの確かめも 400。
+  const resetEmail = nextEmail("check");
+  const first = await createTeacher(server, resetEmail);
+  const second = setupTokenFrom(await admin(server, ["setup-link", "--email", resetEmail]));
+  secrets.add(second);
+  assert.equal((await check(first)).status, 400);
+  assert.equal((await check(second)).body.purpose, "initial");
+
+  // 別のサイトからは確かめられない（ほかの書き込みと同じ Origin の検査）。
+  const crossSite = await createHttpSession(server.base, { origin: "https://evil.example" }).post("/api/v1/auth/setup/check", { token: second });
+  assert.equal(crossSite.status, 403);
 });
 
 test("resetting a password, archiving a student and disabling a teacher end the right sessions", async () => {
@@ -1044,6 +1093,9 @@ test("login, join, setup and error reports are rate limited, and concurrent gues
     assert.equal((await setup(server, "C".repeat(43))).response.status, 400);
   }
   assert.equal((await setup(server, "C".repeat(43))).response.status, 429);
+  // リンクの確かめ（WP-6）も同じ制限で数える。確かめで総当たりはできない。
+  const checked = await createHttpSession(server.base).post("/api/v1/auth/setup/check", { token: "C".repeat(43) });
+  assert.equal(checked.status, 429);
 
   // エラー報告: 10 分に 30 件まで。
   const reporter = createHttpSession(server.base);
