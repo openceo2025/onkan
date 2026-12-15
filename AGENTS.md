@@ -296,6 +296,7 @@ Get-NetTCPConnection -LocalPort 8443 | ForEach-Object { Stop-Process -Id $_.Owni
   - `docs/PITCH_CALIBRATION_SPEC.md`
   - `docs/PITCH_EVAL_PLAN.md`
   - `docs/RELEASE_IMPLEMENTATION_PLAN.md`
+  - `docs/BETA_TEACHER_GUIDE.md`（βの先生に渡す 1 枚。画面の言葉を変えたら合わせる。WP-6）
   - `tasks.json`
   - `tasks`
 

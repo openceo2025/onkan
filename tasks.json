@@ -697,13 +697,13 @@
       "id": "T-707",
       "milestone_id": "M7",
       "title": "βを回す道具（WP-6）",
-      "status": "TODO",
+      "status": "DOING",
       "owner": "agent",
       "depends_on": [
         "T-705"
       ],
       "done_criteria": "scripts/beta_report.js が継続率・週あたりの練習日数・マイクの利用と聴き取りの数字を出し、画面からの意見が届いて CLI で読め、先生に渡す docs/BETA_TEACHER_GUIDE.md がある",
-      "notes": "docs/RELEASE_IMPLEMENTATION_PLAN.md の WP-6 と 6 章。利用者の音声は集めない。βの設定用リンクを送る前に、設定の画面にユーザー名の欄を足す（2026-12-08 追加。WP-3b の確認で見つかった）。"
+      "notes": "docs/RELEASE_IMPLEMENTATION_PLAN.md の WP-6 と 6 章。利用者の音声は集めない。βの設定用リンクを送る前に、設定の画面にユーザー名の欄を足す（2026-12-08 追加。WP-3b の確認で見つかった）。2026-12-15 実装済み（確認待ち）: 消す道具（admin.js delete-student / delete-teacher、2 段と確認コード）、設定用リンクの username の欄（POST /api/v1/auth/setup/check）、ご意見の欄（POST /api/v1/feedback、admin.js feedback）、1 人 10 件のセッションの上限と admin.js usage、scripts/beta_report.js、docs/BETA_TEACHER_GUIDE.md。実際のパスワード管理ソフトとブラウザでの見た目は未確認。"
     },
     {
       "id": "T-708",

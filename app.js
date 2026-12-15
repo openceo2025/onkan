@@ -2033,7 +2033,7 @@ function joinPanel(s) {
         h("span", { class: "join-code", translate: "no" }, formatJoinCode(s.join_code))),
       linkInput,
       actions,
-      h("p", { class: "hint" }, "リンクを開けないときは、ようこそ画面の「あいことば」の欄に上のことばを入れても入れます。家のスマホとタブレットのように、いくつの端末からでも入れます。"),
+      h("p", { class: "hint" }, "リンクを開けないときは、ようこそ画面の「あいことば」の欄に上のことばを入れても入れます。家のスマホとタブレットのように、いくつかの端末から入れます（ログインしたままにできるのは 10 台まで。それより多いと、しばらく使っていない端末から順に出ます）。"),
       inlineConfirm({
         trigger: "あいことばを作り直す",
         ok: "作り直す",
