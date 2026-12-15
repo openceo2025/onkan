@@ -278,7 +278,8 @@ Get-NetTCPConnection -LocalPort 8443 | ForEach-Object { Stop-Process -Id $_.Owni
 - 配るフォント（`fonts/NotoMusic-Regular.ttf` と `fonts/OFL.txt`。入手元と sha256 は `fonts/README.md`）
 - 規約とプライバシーポリシー（`terms.html`、`privacy.html`、`legal.css`。たたき台で、【要記入】が残っている）
 - 運営者の道具
-  - `scripts/admin.js`（`create-teacher`、`setup-link`、`list-teachers`、`set-plan`、`disable-teacher`。サーバーと同じ `ONKAN_ENV`・`ONKAN_DB_PATH`・`ONKAN_PUBLIC_ORIGIN` を読み、動いているサーバーと同じ DB を開いてよい。使い方は `docs/ENVIRONMENT.md`）
+  - `scripts/admin.js`（`create-teacher`、`setup-link`、`list-teachers`、`set-plan`、`disable-teacher`、`list-students`、`delete-student`、`delete-teacher`。サーバーと同じ `ONKAN_ENV`・`ONKAN_DB_PATH`・`ONKAN_PUBLIC_ORIGIN` を読み、動いているサーバーと同じ DB を開いてよい。使い方は `docs/ENVIRONMENT.md`）
+  - **記録を消す道具（`delete-student`・`delete-teacher`、2026-12-15、WP-6）は 2 段で使う。** `--confirm` を付けずに流すと何も変えずに対象（呼び名・件数）と確認コードを出し、そのコードを付けて流し直すと消す。コードは対象の種類・ID・作成時刻の SHA-256 から決まるので、取り違えた人のコードでは消えない。生徒は先生のメールアドレスと組で指定する。消す範囲（練習の結果・手帳・宿題・セッション・設定用リンク・ご意見）は `server/db.js` の `footprintOfStudents`・`eraseStudents`・`footprintOfTeacher` の 1 か所にあり、消した後に同じ関数で数え直して 0 でなければ失敗にする。**生徒や先生を指す表を足したら、この 3 つにも足す。** 足さないと外部キーで消せなくなるか、消したはずの記録が残る。`tests/admin-delete.test.js` が、消す前後で関係のない行が 1 文字も変わらないことを表ごとに比べている。
 - データ
   - `data/songs.json`
   - `data/charts/*.json`

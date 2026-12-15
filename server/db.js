@@ -922,8 +922,141 @@ function createStore(db) {
 
     insertBillingWebhookEvent(receivedAt, body) {
       sql.insertBillingWebhookEvent.run(receivedAt, JSON.stringify(body) ?? "null");
+    },
+
+    // -----------------------------------------------------------------------
+    // 記録を消す（WP-6。プライバシーポリシー 8 章「ご連絡いただければ消す」）。scripts/admin.js の
+    // delete-student / delete-teacher だけが使う。footprint は何も変えずに「消えるもの」を数え、
+    // delete は同じ範囲を 1 つのトランザクションで消して、消した数と、消した後に残った数（0 のはず）を返す。
+    // 外部キーがあるので、指す側（練習の結果・手帳・宿題）から先に消す。
+    // -----------------------------------------------------------------------
+
+    studentFootprint(studentId) {
+      return atomically(() => footprintOfStudents([studentId]));
+    },
+
+    deleteStudent(studentId) {
+      return atomically(() => {
+        const before = footprintOfStudents([studentId]);
+        if (before.students.length === 0) return null;
+        const deleted = eraseStudents([studentId]);
+        return { before, deleted, remaining: footprintOfStudents([studentId]) };
+      });
+    },
+
+    teacherFootprint(teacherId) {
+      return atomically(() => footprintOfTeacher(teacherId));
+    },
+
+    deleteTeacher(teacherId) {
+      return atomically(() => {
+        const before = footprintOfTeacher(teacherId);
+        if (!before.teacher) return null;
+        const studentIds = before.students.map((s) => s.id);
+        const deleted = eraseStudents(studentIds);
+        deleted.unlinked_results += db.prepare(`
+          UPDATE training_results SET assignment_id = NULL
+          WHERE assignment_id IN (SELECT id FROM assignments WHERE teacher_id = ?)
+        `).run(teacherId).changes;
+        deleted.teacher_assignments = db.prepare("DELETE FROM assignments WHERE teacher_id = ?").run(teacherId).changes;
+        deleted.setup_tokens = db.prepare("DELETE FROM setup_tokens WHERE teacher_id = ?").run(teacherId).changes;
+        deleted.teacher_sessions = db.prepare("DELETE FROM sessions WHERE account_type = 'teacher' AND account_id = ?").run(teacherId).changes;
+        deleted.teacher_feedback = deleteFeedbackOf("teacher", [teacherId]);
+        deleted.teachers = db.prepare("DELETE FROM teachers WHERE id = ?").run(teacherId).changes;
+        return { before, deleted, remaining: footprintOfTeacher(teacherId, studentIds) };
+      });
     }
   };
+
+  // 表があるときだけ数える・消す（feedback はマイグレーション 4 番。古い DB を開いた道具でも動くように）。
+  function hasTable(name) {
+    return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name));
+  }
+
+  function placeholders(ids) {
+    return ids.map(() => "?").join(", ");
+  }
+
+  function countWhere(table, where, params) {
+    return db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE ${where}`).get(...params).n;
+  }
+
+  function countFeedbackOf(accountType, ids) {
+    if (ids.length === 0 || !hasTable("feedback")) return 0;
+    return countWhere("feedback", `account_type = ? AND account_id IN (${placeholders(ids)})`, [accountType, ...ids]);
+  }
+
+  function deleteFeedbackOf(accountType, ids) {
+    if (ids.length === 0 || !hasTable("feedback")) return 0;
+    return db.prepare(`DELETE FROM feedback WHERE account_type = ? AND account_id IN (${placeholders(ids)})`)
+      .run(accountType, ...ids).changes;
+  }
+
+  // 生徒（複数可）について、消すと消えるもの。名前と練習の回数は、消す前に運営者が「この人で合っているか」を
+  // 確かめるために返す。other_students_results は、別の生徒の練習の結果がこの生徒の宿題を指している数で、
+  // 結果そのものは消さずに宿題との結び付きだけを外す（ふつうは 0。宿題の持ち主の確認があるので）。
+  function footprintOfStudents(ids) {
+    const students = ids.length === 0
+      ? []
+      : db.prepare(`
+          SELECT s.id, s.name, s.teacher_id, s.created_at, s.archived_at,
+            (SELECT COUNT(*) FROM training_results r WHERE r.student_id = s.id) AS results,
+            (SELECT MAX(r.created_at) FROM training_results r WHERE r.student_id = s.id) AS last_result_at
+          FROM students s WHERE s.id IN (${placeholders(ids)}) ORDER BY s.seq
+        `).all(...ids).map((row) => ({ ...row, results: Number(row.results) }));
+    const found = students.map((s) => s.id);
+    const inList = `IN (${placeholders(found)})`;
+    const none = found.length === 0;
+    return {
+      students,
+      training_results: none ? 0 : countWhere("training_results", `student_id ${inList}`, found),
+      notebooks: none ? 0 : countWhere("notebooks", `student_id ${inList}`, found),
+      assignments: none ? 0 : countWhere("assignments", `student_id ${inList}`, found),
+      student_sessions: none ? 0 : countWhere("sessions", `account_type = 'student' AND account_id ${inList}`, found),
+      student_feedback: countFeedbackOf("student", found),
+      other_students_results: none
+        ? 0
+        : countWhere(
+          "training_results",
+          `student_id NOT ${inList} AND assignment_id IN (SELECT id FROM assignments WHERE student_id ${inList})`,
+          [...found, ...found]
+        )
+    };
+  }
+
+  function eraseStudents(ids) {
+    const deleted = { training_results: 0, notebooks: 0, assignments: 0, student_sessions: 0, student_feedback: 0, students: 0, unlinked_results: 0 };
+    if (ids.length === 0) return deleted;
+    const inList = `IN (${placeholders(ids)})`;
+    deleted.unlinked_results = db.prepare(`
+      UPDATE training_results SET assignment_id = NULL
+      WHERE student_id NOT ${inList} AND assignment_id IN (SELECT id FROM assignments WHERE student_id ${inList})
+    `).run(...ids, ...ids).changes;
+    deleted.training_results = db.prepare(`DELETE FROM training_results WHERE student_id ${inList}`).run(...ids).changes;
+    deleted.notebooks = db.prepare(`DELETE FROM notebooks WHERE student_id ${inList}`).run(...ids).changes;
+    deleted.assignments = db.prepare(`DELETE FROM assignments WHERE student_id ${inList}`).run(...ids).changes;
+    deleted.student_sessions = db.prepare(`DELETE FROM sessions WHERE account_type = 'student' AND account_id ${inList}`).run(...ids).changes;
+    deleted.student_feedback = deleteFeedbackOf("student", ids);
+    deleted.students = db.prepare(`DELETE FROM students WHERE id ${inList}`).run(...ids).changes;
+    return deleted;
+  }
+
+  // 先生について、消すと消えるもの。studentIds を渡すと、その生徒（消す前にいた生徒）が残っていないかも数える。
+  function footprintOfTeacher(teacherId, studentIds = null) {
+    const teacher = db.prepare(`
+      SELECT id, email, name, plan, created_at, last_login_at, disabled_at FROM teachers WHERE id = ?
+    `).get(teacherId) || null;
+    const ids = studentIds || db.prepare("SELECT id FROM students WHERE teacher_id = ? ORDER BY seq").all(teacherId).map((r) => r.id);
+    return {
+      teacher,
+      ...footprintOfStudents(ids),
+      // 生徒が今は別の先生のところにいても、この先生が出した宿題は消える（宿題は teacher_id でも先生を指す）。
+      teacher_assignments: countWhere("assignments", "teacher_id = ?", [teacherId]),
+      setup_tokens: countWhere("setup_tokens", "teacher_id = ?", [teacherId]),
+      teacher_sessions: countWhere("sessions", "account_type = 'teacher' AND account_id = ?", [teacherId]),
+      teacher_feedback: countFeedbackOf("teacher", [teacherId])
+    };
+  }
 
   return store;
 }
