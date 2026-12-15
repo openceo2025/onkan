@@ -985,6 +985,21 @@ function createStore(db) {
       `).all({ since: String(since) }).map((row) => ({ ...row }));
     },
 
+    /**
+     * βの数字（scripts/beta_report.js）の材料。先生・生徒・練習の結果のうち、数字に要る列だけを返す。
+     * 生徒の呼び名は返さない（報告に出さないので、読まない）。JSON の列は文字列のまま返す。
+     */
+    betaReportRows() {
+      return {
+        teachers: db.prepare("SELECT id, email, name, plan, created_at, disabled_at FROM teachers ORDER BY seq").all().map((row) => ({ ...row })),
+        students: db.prepare("SELECT id, teacher_id, created_at, archived_at FROM students ORDER BY seq").all().map((row) => ({ ...row })),
+        results: db.prepare(`
+          SELECT student_id, local_day, created_at, kind, mode, input_counts, mic_stats, screen
+          FROM training_results ORDER BY seq
+        `).all().map((row) => ({ ...row }))
+      };
+    },
+
     // ---- 意見（WP-6）----
 
     insertFeedback({ accountType, accountId, body, createdAt }) {

@@ -276,6 +276,8 @@ Get-NetTCPConnection -LocalPort 8443 | ForEach-Object { Stop-Process -Id $_.Owni
 - 本番の配置（WP-5。手順は `docs/DEPLOY.md`、決定は `docs/DEPLOYMENT_DECISION.md`）
   - `deploy/`（systemd のユニット 3 つ、nginx の設定、設定ファイルの例、版を入れる・戻す道具 `onkan-release.sh`）。配信しない。
   - `scripts/backup.js`（DB の写しを取る・確かめる・戻す）
+- βの数字（WP-6）
+  - `scripts/beta_report.js [--as-of YYYY-MM-DD]`（計画書 6 章の数字を、全体と先生ごとに Markdown で出す。サーバーと同じ `ONKAN_ENV`・`ONKAN_DB_PATH` を読む。材料は `store.betaReportRows()` で、生徒の呼び名は読まない。練習した日は `practiceDay` と同じ規則で、`local_day` だけで数えてはならない（null の行がある）。端末の種類は記録していないので、窓の大きさから推す（`screenClass`）。数字の定義を変えたら、`tests/beta-report.test.js` の手計算のコメントと値を同じコミットで直す）
 - 配るフォント（`fonts/NotoMusic-Regular.ttf` と `fonts/OFL.txt`。入手元と sha256 は `fonts/README.md`）
 - 規約とプライバシーポリシー（`terms.html`、`privacy.html`、`legal.css`。たたき台で、【要記入】が残っている）
 - 運営者の道具

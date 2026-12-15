@@ -104,6 +104,10 @@ node scripts/admin.js usage [--days 7]                         # 先生ごとの
 - 終了コードは 0（成功）、1（失敗。同じメールアドレスの先生がもういる、無効にした先生にリンクを出そうとした、など）、2（使い方の誤り）。
 - development の DB で、サーバーを一度も起動しないうちに先生を作ると、デモの先生と生徒は作られない（DB が空のときだけ作るため）。その DB ではデモログインは 404 になる（ほかの先生の代わりには入らない）。
 
+## βの数字（`scripts/beta_report.js`）
+- `node scripts/beta_report.js [--as-of YYYY-MM-DD]` で、計画書 6 章の数字（継続率、週あたりの練習日数、マイクを使った割合、聴き取れなかった割合）を、全体と先生ごとに Markdown で出す。`--as-of` の既定はいまの UTC の日付。
+- `admin.js` と同じ環境変数で動かす（`ONKAN_ENV` が要る）。生徒は ID の先頭 10 文字で出し、呼び名は出さない。
+
 ## Notes
 - 課金の 2 つの経路（`/api/v1/billing/*`）は `features.billing` が `true` の環境でだけあり、いまはどの環境も `false`（未知の経路と同じ 404）。webhook が署名を検証しないので、WP-7 で検証を入れるまで開けない（2026-12-12、WP-5 の確認の C1）。
 - `PORT` は 1〜65535 の整数だけ（無ければ 8080）。空白・0・範囲の外なら起動しない。staging と production の `ONKAN_PUBLIC_ORIGIN` は `https://` だけ（`localhost`・`127.0.0.1`・`[::1]` の http は手元の確認用に許す）。
