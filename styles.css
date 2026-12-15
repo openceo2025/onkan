@@ -1004,3 +1004,18 @@ input:focus, select:focus { outline: none; border-color: var(--indigo-2); box-sh
   .song-result { padding: 14px 12px 6px; }
   .song-result-head { flex-wrap: wrap; }
 }
+
+/* 先生のノートの「ご意見・不具合」（WP-6）。 */
+.feedback details > summary { cursor: pointer; list-style: none; }
+.feedback details > summary::-webkit-details-marker { display: none; }
+.feedback-title { font-weight: 700; color: var(--ink-2); }
+.feedback-title::before { content: "＋ "; color: var(--muted); }
+.feedback details[open] .feedback-title::before { content: "－ "; }
+.feedback-form { display: grid; gap: 10px; margin-top: 14px; }
+.feedback-form textarea {
+  width: 100%; box-sizing: border-box; font: inherit; line-height: 1.6;
+  border: 1.5px solid var(--line); border-radius: 10px; background: #fff; padding: 10px 12px; resize: vertical;
+}
+.feedback-form textarea:focus { outline: none; border-color: var(--indigo-2); box-shadow: 0 0 0 3px rgba(58, 79, 148, .15); }
+.feedback-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.feedback-count { font-size: 13px; color: var(--muted); }

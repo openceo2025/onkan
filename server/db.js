@@ -213,6 +213,23 @@ const MIGRATIONS = [
         updated_at TEXT NOT NULL
       );
     `
+  },
+  {
+    version: 4,
+    name: "feedback",
+    // 画面からの意見（WP-6、計画書 4 章の表）。いまは先生のノートからだけ送れる（POST /api/v1/feedback）。
+    // account_type を持つのは、生徒から受けることにしたときに表を作り直さないため。外部キーは張らない
+    // （先生と生徒の 2 つの表を指すので）。先生・生徒を消すときは scripts/admin.js の消す道具が一緒に消す。
+    sql: `
+      CREATE TABLE feedback (
+        id INTEGER PRIMARY KEY,
+        account_type TEXT NOT NULL CHECK (account_type IN ('teacher', 'student')),
+        account_id TEXT NOT NULL,
+        body TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX feedback_by_account ON feedback(account_type, account_id);
+    `
   }
 ];
 
@@ -922,6 +939,28 @@ function createStore(db) {
 
     insertBillingWebhookEvent(receivedAt, body) {
       sql.insertBillingWebhookEvent.run(receivedAt, JSON.stringify(body) ?? "null");
+    },
+
+    // ---- 意見（WP-6）----
+
+    insertFeedback({ accountType, accountId, body, createdAt }) {
+      const { lastInsertRowid } = db.prepare(`
+        INSERT INTO feedback (account_type, account_id, body, created_at) VALUES (?, ?, ?, ?)
+      `).run(accountType, accountId, body, createdAt);
+      return { id: Number(lastInsertRowid), created_at: createdAt };
+    },
+
+    /** 新しい順。since（ISO の時刻）より後のものだけ、limit 件まで。送った先生のメールアドレスと名前を付ける。 */
+    listFeedback({ since = "", limit = 100 } = {}) {
+      return db.prepare(`
+        SELECT f.id, f.account_type, f.account_id, f.body, f.created_at,
+          t.email AS teacher_email, t.name AS teacher_name
+        FROM feedback f
+        LEFT JOIN teachers t ON f.account_type = 'teacher' AND t.id = f.account_id
+        WHERE f.created_at >= ?
+        ORDER BY f.created_at DESC, f.id DESC
+        LIMIT ?
+      `).all(String(since), Number(limit)).map((row) => ({ ...row }));
     },
 
     // -----------------------------------------------------------------------

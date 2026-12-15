@@ -259,6 +259,7 @@ Get-NetTCPConnection -LocalPort 8443 | ForEach-Object { Stop-Process -Id $_.Owni
   - 数を `Number()` した結果が NaN のとき（`target_sessions: "abc"` など）は NULL として保存し、API でも `null` を返す。JSON のころは保存した瞬間に `null` へ化けていたので、それに合わせた。
   - デモの先生と生徒（`teacher_demo` / `student_demo`）は、`development` で teachers が空のときだけ作る。staging と production では作らず、デモログインの経路も無い（`features.demo_login`）。デモログインはこの 2 行の本人にしか入らない（`store.demoAccount`、ID は `DEMO_ACCOUNT_IDS`）。development の DB で、サーバーを一度も起動しないうちに `scripts/admin.js create-teacher` で先生を作ると、デモの先生と生徒は作られず、デモログインは 404 になる。以前は「最初に作った先生（生徒）」として入ったので、この DB ではその先生にパスワード無しで入れ、`ONKAN_ENV` を付け忘れた本番でも同じことが起きた（WP-3a の確認の F1）。
   - マイグレーション 3 番（`notebooks`、WP-4a）は 10 章「手帳」。
+  - マイグレーション 4 番（`feedback`、WP-6）で、画面からの意見の表を作った（`id`・`account_type`・`account_id`・`body`・`created_at`）。外部キーは張らない（先生と生徒の 2 つの表を指すため）ので、先生・生徒を消すときは `scripts/admin.js` の消す道具が一緒に消す。
   - マイグレーション 2 番（`auth`、WP-3a）で、teachers に `password_hash`・`plan`・`last_login_at`・`disabled_at`、students に `join_code`・`archived_at` を足し、`sessions` と `setup_tokens` の表を作り、`students.email` を落とした（生徒のメールアドレスは持たない。計画書 3 章 5。`POST /api/v1/students` は `email` を送られても捨てる）。`join_code` は `ALTER TABLE ADD COLUMN` では NOT NULL にできず、表を作り直すと宿題と練習結果の外部キーが指す表を消すことになるので、列は NULL を許し、既存の生徒には同じマイグレーションの `up` でコードを付け、一意の索引を張る。以後は `insertStudent` が必ず付ける。
   - 暫定で持っている表が 1 つある。`billing_webhook_events` は署名を検証しない旧い webhook の受け口の置き場で（受け口は 2026-12-12 から閉じている）、WP-7 で Stripe の署名検証と `stripe_events` に置き換える。
   - 旧ゲーム用 API（`songs`、`sessions`、`leaderboards`、`me/entitlements`、`me/subscription`）は SQLite へ移さず、従来の JSON ファイル（`RUNTIME_FILE_PATH`、既定 `data/runtime/state.<env>.local.json`）のまま `server/legacy-game.js` へ切り出した（計画書 D6）。`config/env.<env>.json` の `features.legacy_game_api` が `true`（development だけ）のときだけ作り、無効な環境では経路を 1 つも登録しないので未知の経路と同じ `NOT_FOUND` の 404 になる。JSON ファイルも読まず、作らない。
@@ -278,7 +279,7 @@ Get-NetTCPConnection -LocalPort 8443 | ForEach-Object { Stop-Process -Id $_.Owni
 - 配るフォント（`fonts/NotoMusic-Regular.ttf` と `fonts/OFL.txt`。入手元と sha256 は `fonts/README.md`）
 - 規約とプライバシーポリシー（`terms.html`、`privacy.html`、`legal.css`。たたき台で、【要記入】が残っている）
 - 運営者の道具
-  - `scripts/admin.js`（`create-teacher`、`setup-link`、`list-teachers`、`set-plan`、`disable-teacher`、`list-students`、`delete-student`、`delete-teacher`。サーバーと同じ `ONKAN_ENV`・`ONKAN_DB_PATH`・`ONKAN_PUBLIC_ORIGIN` を読み、動いているサーバーと同じ DB を開いてよい。使い方は `docs/ENVIRONMENT.md`）
+  - `scripts/admin.js`（`create-teacher`、`setup-link`、`list-teachers`、`set-plan`、`disable-teacher`、`list-students`、`delete-student`、`delete-teacher`、`feedback`。サーバーと同じ `ONKAN_ENV`・`ONKAN_DB_PATH`・`ONKAN_PUBLIC_ORIGIN` を読み、動いているサーバーと同じ DB を開いてよい。使い方は `docs/ENVIRONMENT.md`）
   - **記録を消す道具（`delete-student`・`delete-teacher`、2026-12-15、WP-6）は 2 段で使う。** `--confirm` を付けずに流すと何も変えずに対象（呼び名・件数）と確認コードを出し、そのコードを付けて流し直すと消す。コードは対象の種類・ID・作成時刻の SHA-256 から決まるので、取り違えた人のコードでは消えない。生徒は先生のメールアドレスと組で指定する。消す範囲（練習の結果・手帳・宿題・セッション・設定用リンク・ご意見）は `server/db.js` の `footprintOfStudents`・`eraseStudents`・`footprintOfTeacher` の 1 か所にあり、消した後に同じ関数で数え直して 0 でなければ失敗にする。**生徒や先生を指す表を足したら、この 3 つにも足す。** 足さないと外部キーで消せなくなるか、消したはずの記録が残る。`tests/admin-delete.test.js` が、消す前後で関係のない行が 1 文字も変わらないことを表ごとに比べている。
 - データ
   - `data/songs.json`
@@ -328,6 +329,7 @@ Get-NetTCPConnection -LocalPort 8443 | ForEach-Object { Stop-Process -Id $_.Owni
 - `GET /api/v1/me/entitlements`
 - `GET /api/v1/me/subscription`
 - `POST /api/v1/billing/checkout-session`・`POST /api/v1/billing/webhook`（`features.billing` が `true` の環境だけ。いまはどの環境も `false` で 404。WP-7 で署名の検証と一緒に開ける）
+- `POST /api/v1/feedback`（先生だけ。`{ body }`、2,000 文字まで、先生ごとに 1 時間 10 件。201 `{ feedback: { id, created_at } }`。WP-6）
 - `POST /api/v1/client-errors`
 
 ## 9. 実運用前の残作業
@@ -372,6 +374,7 @@ Get-NetTCPConnection -LocalPort 8443 | ForEach-Object { Stop-Process -Id $_.Owni
   - 相手の IP は `req.socket.remoteAddress`。`ONKAN_TRUST_PROXY` が有効なときだけ `X-Forwarded-For` の**一番右**（手前のリバースプロキシが付け足した値）を使う。左側は相手が自由に書けるので、左を使うと偽の値で制限が外れる。`X-Forwarded-Proto` も同じときだけ信じる。
   - 生徒の上限はアーカイブしていない生徒を数え、数えて足すまでを 1 つのトランザクションにする（同時に 8 件足しても free の 3 人を超えない。テストで固定）。アーカイブを戻すと上限を超えるなら断る（アーカイブを繰り返して上限を外せないように）。プランを下げても、いる生徒の練習は止めず、追加だけを断る。
   - エラー報告（`client_errors`）に入った `#j=` と `#setup=` の後ろは、保存する前に `[redacted]` へ置き換える。`monitoring.js` も送る前に `href` の `#` 以降を落とす（WP-3b）ので、二重の守りになっている。
+  - **画面からの意見（2026-12-15、WP-6）。** 先生のノートの一番下の「ご意見・不具合を送る」（`feedbackSection`、`<details>` にたたんである）から `POST /api/v1/feedback` へ送る。受けるのは先生だけで、生徒は 403（子どもの自由記述を集めない。表の `account_type` は生徒の行も持てるが、いまは入らない）。本文は改行を `\n` に揃えて前後の空白を除き、空なら 400、2,000 文字（コードポイント）を超えたら 400（`details.max_length`）。回数制限は先生ごとに 1 時間 10 件（成功も数える）。`#j=`・`#setup=` の後ろはエラー報告と同じく `[redacted]` にしてから保存する。運営者は `scripts/admin.js feedback` で新しい順に読む。プライバシーポリシーの 1 章に「ご意見」の行を足した。
   - **`ONKAN_ENV` は必ず明示させる**（3 章。`server/settings.js` の `requireEnvironment`）。無い・空・`development` / `staging` / `production` のどれでもない（大文字小文字の違いを含む）ときは、サーバーも `admin.js` も理由を出して起動せず、DB も開かない。大文字小文字まで揃えるのは、Windows と macOS ではファイル名の大文字小文字を区別しないので、`Production` でも `config/env.production.json` が読めてしまい、`=== "production"` の判定（lab の閉鎖など）だけが外れるため。
   - リクエストの URL は固定の基準（`http://localhost`）で組み立て、`try` の内側に置く（`requestUrl`）。使うのはパスと問い合わせだけである。以前は `Host` ヘッダーを基準にしていて、`Host: a b` 1 本で `new URL` の例外が `try` の外で起き、プロセスごと落ちた（WP-3a の確認の F2。HEAD からあった）。回数制限はプロセスのメモリにあるので、落として起動し直させれば制限を外せる。`Host` を読むところ（development の Origin の判定）は `req.headers.host` を直接見て、比べられない値なら 403 で断る。
   - `scripts/admin.js` はコマンドごとに受け付けるオプションを決めてあり（`OPTIONS`）、ほかのオプションと、同じオプションの 2 回目は終了コード 2 で断る。エラーにはオプションの名前だけを出し、値は出さない（`--password <値>` を黙って受け付けると、先生は作られ、値がシェルの履歴にだけ残る）。

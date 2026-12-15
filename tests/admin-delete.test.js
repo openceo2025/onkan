@@ -19,7 +19,7 @@ const { runAdmin, startOnkanServer } = require("./helpers/onkan-server");
 const { createHttpSession } = require("./helpers/http-session");
 
 const PORT = 18500;
-const TABLES = ["teachers", "students", "assignments", "training_results", "notebooks", "sessions", "setup_tokens"];
+const TABLES = ["teachers", "students", "assignments", "training_results", "notebooks", "sessions", "setup_tokens", "feedback"];
 
 let tmpDir;
 test.before(() => {
@@ -65,10 +65,13 @@ function seed(dbFile) {
     store.insertTeacher({ ...t, plan: "beta", created_at: at(minute++) });
     store.createSession({ tokenHash: auth.hashToken(`t-${t.teacher_id}`), accountType: "teacher", accountId: t.teacher_id, now: at(minute), expiresAt: at(100_000) });
     store.createSetupToken({ tokenHash: auth.hashToken(`s-${t.teacher_id}`), teacherId: t.teacher_id, purpose: "initial", now: at(minute), expiresAt: at(100_000) });
+    store.insertFeedback({ accountType: "teacher", accountId: t.teacher_id, body: "先生のご意見", createdAt: at(minute) });
   }
   for (const s of students) {
     store.insertStudent({ ...s, level: "初級", created_at: at(minute++) });
     store.createSession({ tokenHash: auth.hashToken(`st-${s.student_id}`), accountType: "student", accountId: s.student_id, now: at(minute), expiresAt: at(100_000) });
+    // いまの画面は生徒から受けないが、表は生徒の行も持てる。消す道具はそれも消す。
+    store.insertFeedback({ accountType: "student", accountId: s.student_id, body: "せいとの いけん", createdAt: at(minute) });
     store.insertAssignment({
       assignment_id: `asg_${s.student_id}`, teacher_id: s.teacher_id, student_id: s.student_id,
       title: "宿題", mode: "single", note_range: "C4-G4", target_sessions: 3, due_date: "2026-12-01",
@@ -114,6 +117,7 @@ function rowsAbout(snap, { students = [], teachers = [] }) {
       case "notebooks": return studentSet.has(row.student_id);
       case "sessions": return (row.account_type === "student" && studentSet.has(row.account_id)) || (row.account_type === "teacher" && teacherSet.has(row.account_id));
       case "setup_tokens": return teacherSet.has(row.teacher_id);
+      case "feedback": return (row.account_type === "student" && studentSet.has(row.account_id)) || (row.account_type === "teacher" && teacherSet.has(row.account_id));
       default: return false;
     }
   };
@@ -150,6 +154,7 @@ test("delete-student without --confirm changes nothing and shows the name, the c
   assert.match(preview.stdout, /手帳: 1 冊/);
   assert.match(preview.stdout, /宿題: 1 件/);
   assert.match(preview.stdout, /セッション）: 1 件/);
+  assert.match(preview.stdout, /生徒からのご意見: 1 件/);
   assert.match(preview.stdout, /別の生徒の練習の結果 1 件は消さず/);
   assert.match(preview.stdout, /1 か月以内に消えます/);
   codeFrom(preview.stdout);
@@ -203,7 +208,7 @@ test("delete-student with the right code removes every row of that student and n
   // 小文字やハイフン無しでも受け付ける（コードを手で写すとき）。
   const done = await admin(dbFile, ["delete-student", "--email", "a@example.test", "--student", "stu_a1", "--confirm", code.toLowerCase().replace("-", "")]);
   assert.equal(done.code, 0, done.stderr);
-  assert.match(done.stdout, /練習の結果 3 件、手帳 1 冊、宿題 1 件、セッション 1 件/);
+  assert.match(done.stdout, /練習の結果 3 件、手帳 1 冊、宿題 1 件、セッション 1 件、ご意見 1 件/);
   assert.match(done.stdout, /宿題との結び付きを外しました/);
 
   const after = snapshot(dbFile);
@@ -236,6 +241,7 @@ test("delete-teacher previews, refuses a wrong code, then removes the teacher an
   assert.match(preview.stdout, /stu_a1/);
   assert.match(preview.stdout, /stu_a2/);
   assert.match(preview.stdout, /設定用リンク: 1 件/);
+  assert.match(preview.stdout, /先生からのご意見: 1 件/);
   assert.match(preview.stdout, /disable-teacher/);
   const code = codeFrom(preview.stdout);
   assert.deepEqual(snapshot(dbFile), before);

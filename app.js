@@ -1896,8 +1896,65 @@ async function renderTeacher({ added = null } = {}) {
     h("section", null, sectionHead("生徒", cards.length ? "名前をさわると、記録とあいことば" : ""),
       cards.length ? h("div", { class: "student-grid" }, cards) : h("p", { class: "empty" }, "まだ生徒がいません。下から追加してください。")),
     addSection,
-    archivedSection));
+    archivedSection,
+    feedbackSection()));
   if (addedPanel) addedPanel.scrollIntoView({ block: "start", behavior: "auto" });
+}
+
+// 意見の上限（サーバーの FEEDBACK_MAX_CHARS と同じ）。
+const FEEDBACK_MAX_CHARS = 2000;
+
+/**
+ * 先生のノートの「ご意見・不具合」の欄（WP-6）。POST /api/v1/feedback へ送る。運営は scripts/admin.js feedback で読む。
+ * 開いたときだけ欄が出るよう、<details> にたたんでおく（毎日開くノートの邪魔をしない）。
+ */
+function feedbackSection() {
+  const textarea = h("textarea", {
+    name: "body", rows: 5, maxlength: FEEDBACK_MAX_CHARS, required: true, "aria-label": "ご意見・不具合",
+    placeholder: "使いにくいところ、聴き取りがうまくいかなかったこと、ほしい機能など。"
+  });
+  const count = h("span", { class: "feedback-count" }, `0 / ${FEEDBACK_MAX_CHARS}`);
+  const error = h("p", { class: "form-error", role: "alert" });
+  const button = h("button", { class: "btn primary", type: "submit" }, "送る");
+  textarea.addEventListener("input", () => {
+    count.textContent = `${[...textarea.value].length} / ${FEEDBACK_MAX_CHARS}`;
+  });
+  const form = h("form", { class: "feedback-form" },
+    textarea,
+    h("div", { class: "feedback-foot" }, count, button),
+    error,
+    h("p", { class: "hint" },
+      "運営が読みます。生徒の本名や連絡先など、だれのことか分かることは書かないでください。",
+      "お返事が要るときは、ご登録のメールアドレスへご連絡します。"));
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const text = textarea.value.trim();
+    error.textContent = "";
+    if (!text) {
+      error.textContent = "書いてから送ってください。";
+      return;
+    }
+    if ([...text].length > FEEDBACK_MAX_CHARS) {
+      error.textContent = `${FEEDBACK_MAX_CHARS} 文字までです。`;
+      return;
+    }
+    button.disabled = true;
+    try {
+      await api("/feedback", { method: "POST", body: { body: text } });
+      textarea.value = "";
+      count.textContent = `0 / ${FEEDBACK_MAX_CHARS}`;
+      toast("届きました。ありがとうございます。", "good");
+    } catch (err) {
+      if (err?.sessionLost || err?.switched) return;
+      error.textContent = errorText(err, { who: "teacher" });
+    } finally {
+      button.disabled = false;
+    }
+  });
+  return h("section", { class: "card-soft feedback" },
+    h("details", null,
+      h("summary", null, h("span", { class: "feedback-title" }, "ご意見・不具合を送る")),
+      form));
 }
 
 /** 名簿から外す（アーカイブ）・もどす。もどすと上限を超えるならサーバーが断る（計画書 D4）。 */

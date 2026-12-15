@@ -2022,3 +2022,15 @@ test("the setup screen has a read-only username field filled from POST /auth/set
   // 使えないリンクは、パスワードを打つ前に伝える。
   assert.match(source, /INVALID_SETUP_TOKEN/);
 });
+
+test("the teacher notebook has a feedback form that posts to /feedback and warns against names (WP-6)", () => {
+  const teacher = stripComments(extractFunction(APP_SOURCE, "renderTeacher"));
+  assert.match(teacher, /feedbackSection\(\)/);
+  const source = stripComments(extractFunction(APP_SOURCE, "feedbackSection"));
+  assert.match(source, /api\("\/feedback", \{ method: "POST", body: \{ body: text \} \}\)/);
+  assert.match(source, /maxlength: FEEDBACK_MAX_CHARS/);
+  assert.match(source, /だれのことか分かることは書かないでください/);
+  // サーバーやブラウザの英語は出さない。
+  assert.doesNotMatch(source, /\.message/);
+  assert.match(APP_SOURCE, /const FEEDBACK_MAX_CHARS = 2000;/);
+});

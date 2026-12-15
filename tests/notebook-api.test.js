@@ -673,7 +673,7 @@ test("a WP-3 database (migrations 1 and 2, with results) gets the notebook table
   const db = new DatabaseSync(dbFile);
   try {
     const versions = db.prepare("SELECT version FROM schema_migrations ORDER BY version").all().map((r) => r.version);
-    assert.deepEqual(versions, [1, 2, 3]);
+    assert.deepEqual(versions, [1, 2, 3, 4]);
     const columns = db.prepare("PRAGMA table_info(training_results)").all().map((r) => r.name);
     for (const column of ["client_result_id", "kind", "step_id", "song_id", "local_day", "note_stats", "sticker_id", "input_counts", "mic_stats", "screen", "duration_ms", "outcome"]) {
       assert.ok(columns.includes(column), column);

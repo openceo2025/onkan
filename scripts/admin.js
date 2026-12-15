@@ -9,6 +9,7 @@
 //   node scripts/admin.js list-students --email <先生のメールアドレス>
 //   node scripts/admin.js delete-student --email <先生のメールアドレス> --student <生徒の ID> [--confirm <確認コード>]
 //   node scripts/admin.js delete-teacher --email <メールアドレス> [--confirm <確認コード>]
+//   node scripts/admin.js feedback [--since YYYY-MM-DD] [--limit <件数>]   先生のノートから届いた意見（新しい順）
 //
 // 消す道具（WP-6。プライバシーポリシー 8 章）は 2 段で使う。--confirm を付けずに流すと、何が消えるか（呼び名・件数）
 // を見せるだけで何も変えず、最後に確認コードを出す。そのコードを --confirm に付けて同じコマンドを流すと消す。
@@ -37,6 +38,7 @@ const USAGE = `使い方:
   node scripts/admin.js list-students --email <先生のメールアドレス>
   node scripts/admin.js delete-student --email <先生のメールアドレス> --student <生徒の ID> [--confirm <確認コード>]
   node scripts/admin.js delete-teacher --email <メールアドレス> [--confirm <確認コード>]
+  node scripts/admin.js feedback [--since YYYY-MM-DD] [--limit <件数>]
 
 消す道具は、まず --confirm を付けずに流して対象と確認コードを確かめ、そのコードを付けて流し直すと消します。
 --origin は設定用リンクの URL（既定は ONKAN_PUBLIC_ORIGIN）。ONKAN_ENV はサーバーと同じ値を必ず渡す。`;
@@ -51,7 +53,8 @@ const OPTIONS = {
   "disable-teacher": ["email"],
   "list-students": ["email"],
   "delete-student": ["email", "student", "confirm"],
-  "delete-teacher": ["email", "confirm"]
+  "delete-teacher": ["email", "confirm"],
+  feedback: ["since", "limit"]
 };
 
 class UsageError extends Error {}
@@ -176,6 +179,23 @@ function printDeletionNotes() {
 function requireNoRemains(remaining, keys) {
   const left = keys.filter((key) => (Array.isArray(remaining[key]) ? remaining[key].length : remaining[key]) > 0);
   if (left.length > 0) throw new Error(`消した後に残っているものがあります: ${left.join(", ")}`);
+}
+
+function parseSince(value) {
+  if (value === undefined) return "";
+  const text = String(value).trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text) || Number.isNaN(Date.parse(`${text}T00:00:00.000Z`))) {
+    throw new UsageError(`--since は YYYY-MM-DD の形です: ${text}`);
+  }
+  // 日本時間のその日の 0 時から。
+  return new Date(Date.parse(`${text}T00:00:00.000+09:00`)).toISOString();
+}
+
+function parseLimit(value) {
+  if (value === undefined) return 50;
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 1 || n > 10000) throw new UsageError(`--limit は 1〜10000 の整数です: ${value}`);
+  return n;
 }
 
 const STUDENT_KEYS = ["students", "training_results", "notebooks", "assignments", "student_sessions", "student_feedback"];
@@ -355,6 +375,23 @@ const COMMANDS = {
     console.log(`  練習の結果 ${d.training_results} 件、手帳 ${d.notebooks} 冊、宿題 ${d.assignments + d.teacher_assignments} 件、セッション ${d.student_sessions + d.teacher_sessions} 件、設定用リンク ${d.setup_tokens} 件、ご意見 ${d.student_feedback + d.teacher_feedback} 件`);
     if (d.unlinked_results > 0) console.log(`  別の生徒の練習の結果 ${d.unlinked_results} 件から、宿題との結び付きを外しました。`);
     console.log("消した後に DB を確かめ、この先生と生徒の記録が 1 件も残っていないことを確かめました。");
+  },
+
+  // 先生のノートの「ご意見・不具合」から届いたもの（WP-6）。新しい順。
+  feedback(store, settings, options) {
+    const since = parseSince(options.since);
+    const limit = parseLimit(options.limit);
+    const items = store.listFeedback({ since, limit });
+    if (items.length === 0) {
+      console.log(since ? `${options.since} からのご意見はありません。` : "ご意見はまだありません。");
+      return;
+    }
+    for (const item of items) {
+      const who = item.teacher_email ? `${item.teacher_email}（${item.teacher_name}）` : `${item.account_type} ${item.account_id}`;
+      console.log(`--- #${item.id}  ${formatJst(item.created_at)}〔日本時間〕  ${who}`);
+      console.log(item.body);
+    }
+    console.log(`--- ${items.length} 件（新しい順${items.length === limit ? `。--limit ${limit} で切りました` : ""}）`);
   }
 };
 

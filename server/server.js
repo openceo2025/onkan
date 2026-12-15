@@ -182,8 +182,13 @@ const limits = {
   // 設定用リンクの失敗。
   setupByIp: createWindowLimiter({ limit: 10, windowMs: 15 * MINUTE }),
   // エラー報告。壊れたページが同じ例外を出し続けても、DB を埋めない。成功も数える。
-  clientErrorsByIp: createWindowLimiter({ limit: 30, windowMs: 10 * MINUTE })
+  clientErrorsByIp: createWindowLimiter({ limit: 30, windowMs: 10 * MINUTE }),
+  // 意見（WP-6）。先生ごとに 1 時間 10 件まで。成功も数える（送り間違いの連打で DB を埋めない）。
+  feedbackByAccount: createWindowLimiter({ limit: 10, windowMs: 60 * MINUTE })
 };
+
+// 意見の本文の長さの上限（計画書 WP-6）。文字（コードポイント）で数える。
+const FEEDBACK_MAX_CHARS = 2000;
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
@@ -1108,6 +1113,36 @@ async function handleApi(req, res, url) {
     const body = await parseBody(req, { maxBytes: WEBHOOK_MAX_BODY_BYTES });
     store.insertBillingWebhookEvent(new Date().toISOString(), body);
     sendJson(res, 202, { accepted: true });
+    return;
+  }
+
+  // 画面からの意見（WP-6）。いまは先生のノートからだけ受ける（子どもの自由記述は受けない）。
+  if (method === "POST" && route === "/api/v1/feedback") {
+    const account = requireTeacher(req, res);
+    if (!account) return;
+    const body = await readObjectBody(req);
+    const text = typeof body.body === "string" ? body.body.replace(/\r\n?/g, "\n").trim() : "";
+    if (!text) {
+      sendError(res, 400, "INVALID_REQUEST", "body is required", { field: "body" });
+      return;
+    }
+    if ([...text].length > FEEDBACK_MAX_CHARS) {
+      sendError(res, 400, "INVALID_REQUEST", `body must be at most ${FEEDBACK_MAX_CHARS} characters`, { field: "body", max_length: FEEDBACK_MAX_CHARS });
+      return;
+    }
+    const ticket = limits.feedbackByAccount.take(`teacher:${account.account_id}`);
+    if (!ticket.ok) {
+      sendTooManyRequests(res, ticket.retryAfterMs);
+      return;
+    }
+    const saved = store.insertFeedback({
+      accountType: "teacher",
+      accountId: account.account_id,
+      // 生徒の参加リンクや設定用リンクを貼られても、#j= と #setup= の後ろは残さない（エラー報告と同じ）。
+      body: redactLinkSecrets({ text }).text,
+      createdAt: new Date().toISOString()
+    });
+    sendJson(res, 201, { feedback: saved });
     return;
   }
 
