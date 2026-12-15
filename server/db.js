@@ -452,10 +452,12 @@ function createStore(db) {
     deleteSessionsFor: db.prepare("DELETE FROM sessions WHERE account_type = ? AND account_id = ?"),
     deleteExpiredSessions: db.prepare("DELETE FROM sessions WHERE expires_at <= ?"),
     // 1 人あたりのセッションを、最近使った keep 件だけ残す（WP-6）。同じ時刻なら後に作った方を残す。
+    // いま作ったセッション（:fresh）は必ず残す。サーバーの時計が戻ると、ほかのセッションの last_seen_at が
+    // いまより後になり、時刻の順だけで選ぶと、ログインした直後にそのセッションを消して入れなくなる。
     trimSessionsFor: db.prepare(`
       DELETE FROM sessions WHERE account_type = :type AND account_id = :id AND rowid NOT IN (
         SELECT rowid FROM sessions WHERE account_type = :type AND account_id = :id
-        ORDER BY last_seen_at DESC, created_at DESC, rowid DESC LIMIT :keep
+        ORDER BY (token_hash = :fresh) DESC, last_seen_at DESC, created_at DESC, rowid DESC LIMIT :keep
       )
     `),
     countSessions: db.prepare("SELECT account_type, COUNT(*) AS n FROM sessions GROUP BY account_type"),
@@ -748,9 +750,9 @@ function createStore(db) {
       return sql.deleteSessionsFor.run(accountType, accountId).changes;
     },
 
-    /** その人のセッションを、最近使った keep 件だけ残す。消した数を返す。 */
-    trimSessionsFor(accountType, accountId, keep) {
-      return sql.trimSessionsFor.run({ type: accountType, id: accountId, keep }).changes;
+    /** その人のセッションを、最近使った keep 件だけ残す（freshTokenHash のセッションは必ず残す）。消した数を返す。 */
+    trimSessionsFor(accountType, accountId, keep, freshTokenHash = "") {
+      return sql.trimSessionsFor.run({ type: accountType, id: accountId, keep, fresh: freshTokenHash }).changes;
     },
 
     /** 種類ごとのセッションの行の数（運営者の道具が見る）。 */

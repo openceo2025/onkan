@@ -76,3 +76,30 @@ test("joining again and again keeps at most 10 sessions per student, dropping th
   assert.match(usage.stdout, /セッションの行: 先生 1、生徒 11/);
   assert.equal((await runAdmin(["usage", "--days", "0"], env)).code, 2);
 });
+
+test("a session just issued is never trimmed, even when the others look newer (the server clock went back)", async () => {
+  const teacher = createHttpSession(server.base);
+  assert.equal((await teacher.post("/api/v1/auth/demo-login", { role: "teacher" })).status, 200);
+  const added = await teacher.post("/api/v1/students", { name: "とけい" });
+  assert.equal(added.status, 201, added.text);
+  const { student_id: studentId, join_code: code } = added.body.student;
+
+  // 時計が戻る前に使われた（last_seen_at がいまより後の）セッションを、上限ぶん置いておく。
+  const future = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+  const expires = new Date(Date.now() + 100 * 24 * 60 * 60 * 1000).toISOString();
+  const db = new DatabaseSync(server.env.ONKAN_DB_PATH);
+  try {
+    const insert = db.prepare(`
+      INSERT INTO sessions (token_hash, account_type, account_id, created_at, last_seen_at, expires_at)
+      VALUES (?, 'student', ?, ?, ?, ?)
+    `);
+    for (let i = 0; i < LIMIT; i += 1) insert.run(`future-${i}`.padEnd(64, "0"), studentId, future, future, expires);
+  } finally {
+    db.close();
+  }
+
+  const device = createHttpSession(server.base);
+  assert.equal((await device.post("/api/v1/auth/join", { code })).status, 200);
+  assert.equal((await device.get("/api/v1/me")).status, 200);
+  assert.equal(sessionRows("student", studentId), LIMIT);
+});

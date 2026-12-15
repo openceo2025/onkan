@@ -273,15 +273,16 @@ function issueSession(req, accountType, accountId, now) {
   for (const previous of readSessionCookies(req)) store.deleteSession(auth.hashToken(previous));
   store.deleteExpiredSessions(iso(now));
   const token = auth.newSecretToken();
+  const tokenHash = auth.hashToken(token);
   const ttlMs = SESSION_TTL_MS[accountType];
   store.createSession({
-    tokenHash: auth.hashToken(token),
+    tokenHash,
     accountType,
     accountId,
     now: iso(now),
     expiresAt: iso(new Date(now.getTime() + ttlMs))
   });
-  store.trimSessionsFor(accountType, accountId, MAX_SESSIONS_PER_ACCOUNT);
+  store.trimSessionsFor(accountType, accountId, MAX_SESSIONS_PER_ACCOUNT, tokenHash);
   return sessionCookie(req, token, ttlMs);
 }
 

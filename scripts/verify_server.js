@@ -254,10 +254,16 @@ async function verifyProductionAuth(base, dbFile) {
     body: JSON.stringify(body)
   });
 
+  // 設定の画面が、リンクを使い切らずにメールアドレスを確かめる（WP-6）。
+  const checked = await post("/auth/setup/check", { token: link[1] });
+  const checkedBody = checked.status === 200 ? await checked.json() : null;
+  check(checked.status === 200 && checkedBody?.email === email, "設定用リンクの確かめは、リンクを使わずに先生のメールアドレスを返す", `実際は ${checked.status}`);
   const setup = await post("/auth/setup", { token: link[1], password });
   check(setup.status === 200, "設定用リンクでパスワードを決められる", `実際は ${setup.status}`);
   const again = await post("/auth/setup", { token: link[1], password: `${password}-2` });
   check(again.status === 400, "設定用リンクは 2 回目を断る", `実際は ${again.status}`);
+  const checkedAgain = await post("/auth/setup/check", { token: link[1] });
+  check(checkedAgain.status === 400, "使った設定用リンクの確かめは 400", `実際は ${checkedAgain.status}`);
 
   const login = await post("/auth/login", { email, password });
   check(login.status === 200, "決めたパスワードで入れる", `実際は ${login.status}`);
@@ -300,9 +306,21 @@ async function verifyProductionAuth(base, dbFile) {
   const added = await post("/students", { name: "確認の生徒" }, { Cookie: cookie.pair });
   check(added.status === 201, "同じ Origin からの書き込みは 201", `実際は ${added.status}`);
   const student = added.status === 201 ? (await added.json()).student : null;
+  let studentCookie = null;
   if (student) {
     const join = await post("/auth/join", { code: student.join_code });
     check(join.status === 200, "生徒は参加コードで入れる", `実際は ${join.status}`);
+    studentCookie = sessionCookieFrom(join);
+  }
+
+  // 意見の欄（WP-6）。先生だけ、同じ Origin からだけ受ける。
+  const feedbackOther = await post("/feedback", { body: "別のサイトから" }, { Origin: "https://evil.example", Cookie: cookie.pair });
+  check(feedbackOther.status === 403, "別の Origin からの意見は 403", `実際は ${feedbackOther.status}`);
+  const feedbackOk = await post("/feedback", { body: "確認の意見" }, { Cookie: cookie.pair });
+  check(feedbackOk.status === 201, "先生の意見は 201", `実際は ${feedbackOk.status}`);
+  if (studentCookie) {
+    const feedbackStudent = await post("/feedback", { body: "せいとから" }, { Cookie: studentCookie.pair });
+    check(feedbackStudent.status === 403, "生徒の意見は 403（子どもの自由記述は受けない）", `実際は ${feedbackStudent.status}`);
   }
 
   const logout = await post("/auth/logout", {}, { Cookie: cookie.pair });
