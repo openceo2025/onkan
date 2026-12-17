@@ -33,7 +33,7 @@ export function audioContext() {
   if (!ctx) {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return null;
-    ctx = new AC();
+    try { ctx = new AC(); } catch { return null; }
   }
   return ctx;
 }
@@ -43,6 +43,7 @@ export function preloadSamples() {
   const ac = audioContext();
   if (!ac) return Promise.resolve();
   loading = Promise.all(KEYS.map(async (k) => {
+    if (buffers.has(k.note)) return;
     try {
       const res = await fetch(`./wav/${k.file}`);
       const data = await res.arrayBuffer();
@@ -50,11 +51,14 @@ export function preloadSamples() {
     } catch {
       // 音が無くても練習は続けられる。
     }
-  }));
+  })).finally(() => {
+    // 読み込み途中で通信が切れた場合も、次の再生で欠けた鍵だけを読み直す。
+    if (buffers.size !== KEYS.length) loading = null;
+  });
   return loading;
 }
 
-export function playNote(note, { gain = 0.9 } = {}) {
+export function playNote(note, { gain = 0.9, length = 2 } = {}) {
   const ac = audioContext();
   const buf = buffers.get(note);
   if (!ac || !buf) return;
@@ -66,9 +70,11 @@ export function playNote(note, { gain = 0.9 } = {}) {
   src.connect(g).connect(ac.destination);
   src.start();
   // 長く伸ばさない。次の音を聴き分けやすくする。
-  g.gain.setValueAtTime(gain, ac.currentTime + 1.2);
-  g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 1.9);
-  src.stop(ac.currentTime + 2);
+  g.gain.setValueAtTime(gain, ac.currentTime + length * 0.6);
+  g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + length * 0.95);
+  src.stop(ac.currentTime + length);
+  // 聴きくらべや曲を中断するときは、鳴っている音も次の練習に持ち越さない。
+  return () => src.stop();
 }
 
 /**
@@ -92,6 +98,7 @@ export function createKeyboard(container, { onPress, labelStyle = () => null }) 
     b.className = `pkey ${k.black ? "black" : "white"}`;
     b.dataset.note = k.note;
     b.setAttribute("aria-label", `${noteLabel(k.note)}（${k.hint} キー）`);
+    b.setAttribute("aria-keyshortcuts", k.hint);
     if (k.black) {
       const base = k.note[0];
       const left = whiteIndex.get(`${base}${k.note.slice(-1)}`);
@@ -106,8 +113,14 @@ export function createKeyboard(container, { onPress, labelStyle = () => null }) 
     hint.textContent = k.hint;
     b.append(label, hint);
     b.addEventListener("pointerdown", (ev) => {
+      if (ev.button !== 0) return;
       ev.preventDefault();
       press(k.note);
+    });
+    // 実際の指・マウスは押した瞬間に鳴らす。Enter / Space や読み上げ操作の
+    // click も同じ鍵盤を使えるようにし、通常のクリックの二重発音は避ける。
+    b.addEventListener("click", (ev) => {
+      if (ev.detail === 0) press(k.note);
     });
     nodes.set(k.note, b);
     root.appendChild(b);

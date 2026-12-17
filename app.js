@@ -9,7 +9,7 @@ import { engrave, engraveBars, fitScore, ghostHead, redCircle, redTick, el as sv
 import { hanamaru, stamp, sticker, STICKERS, stickerById, drawSticker } from "./ui/marks.js";
 import {
   STEPS, STAMPS_TO_CLEAR, STAMP_ACCURACY, stepById, stepStatus, currentStep,
-  notesForRange, buildSession, noteLabel, ALL_NOTES, NATURALS
+  notesForRange, buildSession, noteLabel, readingCue, ALL_NOTES, NATURALS
 } from "./ui/curriculum.js";
 import { createKeyboard, keyForCode, playNote, preloadSamples, audioContext } from "./ui/piano.js";
 import {
@@ -38,8 +38,9 @@ const app = {
   account: null,
   progress: null,
   practice: null,
-  mic: { on: false, subs: [], log: [], level: null },
+  mic: { on: false, subs: [], log: [], level: null, panel: null, starting: null },
   lastConfig: null,
+  replay: null,
   // パソコンのキーで鍵盤を押している最中だけ "computer"。画面の鍵盤との区別に使う（input_counts）。
   pressSource: null
 };
@@ -171,6 +172,9 @@ function secondsLabel(ms) {
 }
 
 function setScreen(name) {
+  app.replay?.stop();
+  app.scoreObserver?.disconnect();
+  app.scoreObserver = null;
   document.body.dataset.screen = name;
   const tb = $("topbar");
   tb.hidden = name === "welcome" || name === "practice";
@@ -766,7 +770,11 @@ async function renderHome() {
         h("div", { class: "today-stamps" }, stampSlots(Math.min(st.stamps || 0, STAMPS_TO_CLEAR), STAMPS_TO_CLEAR),
           h("span", { class: "stamps-caption" }, `正解率 ${Math.round(STAMP_ACCURACY * 100)}% 以上でスタンプ。${STAMPS_TO_CLEAR} つで次のステップへ`)),
         h("div", { class: "today-actions" },
-          h("button", { class: "btn primary big", type: "button", onClick: () => startPractice(configForStep(step)) }, "レッスンをはじめる"),
+          h("button", { class: "btn primary big", type: "button", onClick: () => startPractice(configForStep(step)) }, "画面の鍵盤で"),
+          h("button", { class: "btn secondary big", type: "button", onClick: () => {
+            startPractice(configForStep(step));
+            openMic();
+          } }, icon("mic"), "ピアノで"),
           weakCount(p) >= 2 ? h("button", { class: "btn ghost", type: "button", onClick: () => startPractice(configForWeak()) }, "苦手な音だけ") : null)),
       preview),
     h("p", { class: "today-tip" }, h("span", { class: "tip-mark" }, "先生のひとこと"), step.tip));
@@ -992,7 +1000,7 @@ function startPractice(config) {
     config, pages, measure, total, song, songBars,
     page: 0, index: 0, answered: 0, correct: 0,
     attempts: 0, combo: 0, bestCombo: 0,
-    misses: [], reactions: [], startedAt: 0, lockUntil: 0, score: null, done: false, paused: false, advancing: false,
+    misses: [], comparisons: [], reactions: [], startedAt: 0, lockUntil: 0, score: null, done: false, paused: false, advancing: false,
     // この練習 1 回ぶんの記録。終わりに結果の本文（note_stats・input_counts・mic_stats・duration_ms）になる。
     noteStats: {}, inputs: emptyInputCounts(), mic: emptyMicStats(), micUsed: app.mic.on, beganAt: performance.now()
   };
@@ -1001,11 +1009,23 @@ function startPractice(config) {
   showPage(true);
 }
 
+function icon(name) {
+  const path = {
+    mic: "M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0ZM5 10v1a7 7 0 0 0 14 0v-1M12 18v4M9 22h6",
+    sound: "M3 9h4l5-4v14l-5-4H3ZM16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12",
+    left: "m14 6-6 6 6 6",
+    right: "m10 6 6 6-6 6"
+  };
+  return svgEl("svg", { viewBox: "0 0 24 24", width: 20, height: 20, "aria-hidden": "true", fill: "none",
+    stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round", "stroke-linejoin": "round" },
+  [svgEl("path", { d: path[name] })]);
+}
+
 function renderPracticeShell() {
   const pr = app.practice;
   const dots = h("div", { class: "page-dots", "aria-hidden": "true" }, pr.pages.map(() => h("span", { class: "pd" })));
-  const micChip = h("button", { type: "button", class: `mic-chip${app.mic.on ? " on" : ""}`, id: "mic-chip", onClick: openMic },
-    h("span", { class: "mic-chip-dot" }), h("span", { class: "mic-chip-text" }, app.mic.on ? "ピアノを聴いています" : "ピアノで答える"));
+  const micChip = h("button", { type: "button", class: "mic-chip", id: "mic-chip", "aria-haspopup": "dialog", onClick: openMic },
+    icon("mic"), h("span", { class: "mic-chip-text" }));
   const top = h("header", { class: "practice-top" },
     h("button", { type: "button", class: "icon-btn close", id: "quit-x", "aria-label": "やめる", onClick: quitPractice }, "×"),
     h("div", { class: "practice-title" }, h("span", null, pr.config.title), dots),
@@ -1016,8 +1036,16 @@ function renderPracticeShell() {
     combo);
   const feedback = h("p", { class: "practice-feedback", id: "feedback", "aria-live": "polite" }, "");
   const kb = h("div", { class: "keyboard-dock", id: "keyboard-dock" });
-  const counter = h("div", { class: "practice-counter", id: "counter" });
+  const counter = h("div", { class: "practice-counter", id: "counter", role: "progressbar", "aria-label": "読んだ音", "aria-valuemax": pr.total });
   view().replaceChildren(h("div", { class: "practice" }, top, h("div", { class: "practice-main" }, counter, sheet, feedback), kb));
+  updateMicChip();
+  // スマホでは resize 時点でまだ 100dvh が古いことがある。実際の中央の段と
+  // ヒントの折り返しを観測する。伸び縮みする譜面そのものは観測しない。
+  if (typeof ResizeObserver !== "undefined") {
+    app.scoreObserver = new ResizeObserver(fitPracticeScore);
+    app.scoreObserver.observe(document.querySelector(".practice-main"));
+    app.scoreObserver.observe(feedback);
+  }
   app.keyboard = createKeyboard(kb, {
     onPress: pressedKey,
     labelStyle: (note) => {
@@ -1056,6 +1084,7 @@ function pressComputerKey(e) {
 function updateCounter() {
   const pr = app.practice;
   $("counter").textContent = `${pr.answered} / ${pr.total}`;
+  $("counter").setAttribute("aria-valuenow", String(pr.answered));
   document.querySelectorAll(".page-dots .pd").forEach((d, i) => {
     d.classList.toggle("done", i < pr.page);
     d.classList.toggle("now", i === pr.page);
@@ -1207,7 +1236,11 @@ function answer(note, source) {
   } else {
     pr.combo = 0;
     showCombo(0, false);
-    if (firstTry) pr.misses.push(expected);
+    if (firstTry) {
+      pr.misses.push(expected);
+      // 画面で聴きくらべるためだけの組。送信・置き場・端末の手帳には入れない。
+      pr.comparisons.push({ expected, played: note, number: pr.answered + 1, source });
+    }
     recordAnswer(pr.noteStats, expected, false, ms);
     target.g.querySelectorAll(".ghost").forEach((g) => g.remove());
     ghostHead(pr.score, pr.index, note);
@@ -1217,11 +1250,12 @@ function answer(note, source) {
     target.g.classList.add("shake");
     app.keyboard?.flash(note, "bad");
     const said = noteLabel(note, labelStyle());
+    const prefix = source === "mic" ? `聴こえたのは ${said}。` : `今の音は ${said}。`;
     if (pr.attempts >= 3) {
       app.keyboard?.hintKey(expected);
-      setFeedback(`弾いたのは ${said}。光っている鍵盤が、この音符です。`, "bad");
+      setFeedback(`${prefix}印のついた鍵盤です。`, "bad");
     } else {
-      setFeedback(`弾いたのは ${said}。薄く書いた音符と、もう一度くらべてみましょう。`, "bad");
+      setFeedback(`${prefix}${readingCue(expected, note).hint}`, "bad");
     }
   }
   updateCounter();
@@ -1354,11 +1388,11 @@ async function finishPractice(practice) {
     misses: pr.misses, noteStats: pr.noteStats, stickerId: prize.id,
     clientResultId: newClientResultId(), localDay: todayKey(),
     inputCounts: pr.inputs,
-    micStats: pr.micUsed ? { mode: micMode(capability), ...pr.mic } : null,
+    micStats: pr.micUsed ? { mode: pr.micMode || micMode(capability), ...pr.mic } : null,
     screen: { width: window.innerWidth, height: window.innerHeight },
     durationMs: performance.now() - pr.beganAt
   });
-  const shown = { accuracy, avg, weak, total, correct: pr.correct, bestCombo: pr.bestCombo, prize, config: pr.config };
+  const shown = { accuracy, avg, weak, comparisons: pr.comparisons, total, correct: pr.correct, bestCombo: pr.bestCombo, prize, config: pr.config };
 
   if (!sends) {
     // 先生の試し: 送らず、置き場にも入れず、端末の写しも書き換えない。結果画面は同じ基準で見せる。
@@ -1426,6 +1460,113 @@ async function finishPractice(practice) {
 // 結果
 // ---------------------------------------------------------------------------
 
+// 曲と聴きくらべは同時に鳴らさない。読み込み中の中断も含め、画面を移ると
+// 予約と発音の両方を止める（次の練習でマイクが再生音を拾わないように）。
+async function replayNotes(button, events, duration, onChange = () => {}) {
+  const same = app.replay?.button === button;
+  app.replay?.stop();
+  if (same) return;
+  const timers = [];
+  const releases = [];
+  const stop = () => {
+    if (app.replay?.stop !== stop) return;
+    app.replay = null;
+    timers.forEach(clearTimeout);
+    releases.forEach((release) => release());
+    for (const e of events) e.node.classList.remove("playing");
+    button.setAttribute("aria-pressed", "false");
+    onChange(false);
+  };
+  const failed = () => {
+    if (app.replay?.stop !== stop) return;
+    stop();
+    toast("音を再生できませんでした。譜面はそのまま見られます。", "bad");
+  };
+  app.replay = { button, stop };
+  button.setAttribute("aria-pressed", "true");
+  onChange(true);
+  try {
+    const ac = audioContext();
+    if (!ac) return failed();
+    if (ac.state === "suspended") await ac.resume();
+    await preloadSamples();
+    if (app.replay?.stop !== stop) return;
+    let last;
+    for (const e of events) {
+      timers.push(setTimeout(() => {
+        if (app.replay?.stop !== stop) return;
+        last?.classList.remove("playing");
+        last = e.node;
+        e.node.classList.add("playing");
+        // 遅延して実行されるので、外側の catch には入らない。
+        try {
+          const release = playNote(e.note, { gain: 0.8, length: e.length });
+          if (!release) return failed();
+          releases.push(release);
+        } catch {
+          failed();
+        }
+      }, e.at));
+    }
+    timers.push(setTimeout(stop, duration));
+  } catch {
+    failed();
+  }
+}
+
+/** 迷った問題を順に、最初の答えと楽譜の音で聴きくらべる。使うのは 17 鍵の見本音だけ。 */
+function compareNotes(pairs) {
+  let index = 0;
+  const number = h("span", { class: "compare-number" });
+  const cue = h("p", { class: "compare-cue" });
+  const cards = h("div", { class: "compare-pair" });
+  const label = h("span");
+  const play = h("button", { class: "btn secondary compare-play", type: "button", "aria-pressed": "false",
+    onClick: () => replayNotes(play, events, 1900, (active) => { label.textContent = active ? "とめる" : "続けて聴く"; }) }, icon("sound"), label);
+  const previous = h("button", { class: "icon-btn", type: "button", "aria-label": "前の音", onClick: () => draw(index - 1) }, icon("left"));
+  const next = h("button", { class: "icon-btn", type: "button", "aria-label": "次の音", onClick: () => draw(index + 1) }, icon("right"));
+  const pager = h("div", { class: "compare-pager" }, previous, number, next);
+  const status = h("span", { class: "compare-status", role: "status", "aria-atomic": "true" });
+  const explanation = h("p", { class: "compare-origin" });
+  let events = [];
+  function draw(i) {
+    app.replay?.stop();
+    index = (i + pairs.length) % pairs.length;
+    const { expected, played, number: position, source } = pairs[index];
+    const style = labelStyle();
+    const { hint, position: staff } = readingCue(expected, played);
+    number.textContent = `${index + 1} / ${pairs.length}`;
+    label.textContent = "続けて聴く";
+    const first = source === "mic" ? "聴こえた音" : "最初の音";
+    const a = noteLabel(played, style);
+    const b = noteLabel(expected, style);
+    status.textContent = `${position} 音目　${first}は ${a}、楽譜は ${b}`;
+    cue.replaceChildren(h("span", null, hint), h("span", null, `${b}は${staff}。`));
+    explanation.textContent = source === "mic" ? "録音ではなく、聴き取った音名を鍵盤の音で再生します。" : "片方ずつでも聴けます。";
+    const scores = [played, expected].map((note) => engrave([{ note, kind: "whole" }], { barline: "none" }));
+    const width = Math.max(...scores.map((s) => s.width)) + 4;
+    events = scores.map(({ svg, notes }, k) => {
+      // ♯ の有無で左右の五線に段差がつかないよう、同じ縮尺で並べる。
+      svg.setAttribute("viewBox", `-2 19 ${width} 91`);
+      svg.setAttribute("aria-hidden", "true");
+      const note = notes[0].note;
+      const title = k === 0 ? first : "楽譜の音";
+      const name = noteLabel(note, style);
+      const node = h("button", { class: `compare-card ${k === 0 ? "played" : "target"}`, type: "button",
+        "aria-label": `${title} ${name}を聴く`, "aria-pressed": "false",
+        onClick: () => replayNotes(node, [{ note, node, at: 0, length: 1.2 }], 1200) },
+      h("span", { class: "compare-title" }, title), svg,
+      h("span", { class: "compare-name" }, icon("sound"), name));
+      return { note, node, at: k * 950, length: 0.9 };
+    });
+    cards.replaceChildren(events[0].node, icon("right"), events[1].node);
+  }
+  draw(0);
+  return h("div", { class: "compare" },
+    h("div", { class: "compare-head" }, h("h3", null, "聴きくらべ"), pairs.length > 1 ? pager : null),
+    status, cards, cue, play, explanation);
+}
+
 function renderResult(r) {
   setScreen("result");
   app.practice = null;
@@ -1444,10 +1585,9 @@ function renderResult(r) {
 
   const weakBlock = r.weak.length
     ? h("section", { class: "review" },
-      h("h3", null, "見直す音"),
-      h("p", { class: "review-lead" }, "音符をさわると、その音が鳴ります。形と音を結びつけましょう。"),
-      noteChart(r.weak, { classify: () => "m-learning", onTap: (note) => { preloadSamples().then(() => playNote(note)); } }),
-      h("button", { class: "btn secondary", type: "button", onClick: () => startPractice(configForWeak(r.weak)) }, "見直す音だけ練習する"))
+      compareNotes(r.comparisons),
+      h("button", { class: "btn ghost retry-weak", type: "button", onClick: () => startPractice(configForWeak(r.weak)) },
+        `迷った ${r.weak.length} 種類だけ練習`))
     : h("section", { class: "review clean" }, h("h3", null, "見直す音"), h("p", null, "ひとつもありません。一度目で全部読めました。"));
 
   const prize = outcome
@@ -1459,7 +1599,6 @@ function renderResult(r) {
 
   const stepBlock = step
     ? h("div", { class: `step-progress${cleared ? " cleared" : ""}` },
-      h("span", { class: "step-no" }, `ステップ ${step.no}　${step.title}`),
       stampSlots(Math.min(st.stamps || 0, STAMPS_TO_CLEAR), STAMPS_TO_CLEAR),
       // 記録できなかった（outcome が null）ときは何も言わない（stepResultText）。
       stepText ? h("p", null, stepText) : null)
@@ -1471,16 +1610,19 @@ function renderResult(r) {
 
   const card = h("article", { class: "result paper" },
     h("div", { class: "result-head" },
-      h("p", { class: "eyebrow" }, r.config.title),
+      h("div", { class: "result-summary" },
+        h("p", { class: "eyebrow" }, r.config.title),
+        h("h2", null, `${r.total} 音中 ${r.correct} 音`),
+        h("p", null, "一度目で読めました")),
       h("div", { class: "result-mark-wrap" }, mark),
       h("div", { class: "result-stats" },
-        stat(`${pct(r.accuracy)}`, "%", "一度目で読めた"),
+        stat(`${pct(r.accuracy)}`, "%", "正解率"),
         stat(secondsLabel(r.avg), "秒", "1 音を読む速さ"),
         stat(String(r.bestCombo), "", "最高れんぞく"))),
+    notice ? h("p", { class: r.status === "trial" ? "hint" : "warn", role: "status" }, notice) : null,
     stepBlock,
-    songBlock,
     h("div", { class: "result-body" }, weakBlock, prize),
-    notice ? h("p", { class: r.status === "trial" ? "hint" : "warn" }, notice) : null,
+    songBlock,
     h("footer", { class: "result-actions" },
       h("button", { class: "btn ghost", type: "button", onClick: () => renderHome() }, "手帳にもどる"),
       next ? h("button", { class: "btn primary", type: "button", onClick: () => startPractice(configForStep(next)) }, "次のステップへ")
@@ -1513,36 +1655,16 @@ function songSheet(song, best) {
   const notes = scores.flatMap((sc) => sc.notes);
   const items = bars.flat();
   const button = h("button", { class: "btn secondary", type: "button" }, "聴いてみる");
-  let timers = [];
-  const stop = () => {
-    timers.forEach(clearTimeout);
-    timers = [];
-    notes.forEach((nd) => nd.g.classList.remove("playing"));
-    button.textContent = "聴いてみる";
-  };
-  button.addEventListener("click", async () => {
-    if (timers.length) { stop(); return; }
-    audioContext();
-    await preloadSamples();
-    button.textContent = "とめる";
-    const beatMs = 60000 / song.tempo;
-    let t = 0;
-    let k = 0;
-    for (const it of items) {
-      if (!it.rest) {
-        const node = notes[k];
-        const note = it.note;
-        timers.push(setTimeout(() => {
-          notes.forEach((nd) => nd.g.classList.remove("playing"));
-          node.g.classList.add("playing");
-          playNote(note, { gain: 0.8 });
-        }, t));
-        k += 1;
-      }
-      t += durationOf(it.dur) * beatMs;
-    }
-    timers.push(setTimeout(stop, t + 400));
-  });
+  const beatMs = 60000 / song.tempo;
+  let t = 0;
+  const events = [];
+  for (const it of items) {
+    if (!it.rest) events.push({ note: it.note, node: notes[events.length].g, at: t });
+    t += durationOf(it.dur) * beatMs;
+  }
+  button.addEventListener("click", () => replayNotes(button, events, t + 400, (active) => {
+    button.textContent = active ? "とめる" : "聴いてみる";
+  }));
   return h("section", { class: "song-result" },
     h("header", { class: "song-result-head" },
       h("div", null,
@@ -1613,9 +1735,18 @@ function logPitch(p) {
   renderStrikeLog();
 }
 
+function showHeard(text, kind) {
+  const field = $("heard-note");
+  field.className = kind;
+  field.textContent = text;
+}
+
 function renderStrikeLog() {
   const list = $("strike-log");
   if (!list || !$("mic-sheet").open) return;
+  const last = app.mic.log[0];
+  if (last?.result) showHeard(last.result.text, last.result.kind);
+  else if (!last) showHeard("音を待っています", "wait");
   if (!app.mic.log.length) {
     list.replaceChildren(h("li", { class: "sl-empty" }, "まだ打鍵を聴いていません。ピアノを一つ弾いてみてください。"));
     return;
@@ -1646,34 +1777,73 @@ function updateMeter(frame) {
   $("meter-text").textContent = text;
 }
 
+// 開いている間は試し弾き。入力を止め、閉じたときにこの音の読譜時間から
+// 準備の時間だけを外す。ページめくりの途中なら、新しい譜面が出た時刻から外す。
 function openMic() {
-  const sheet = $("mic-sheet");
+  const pr = app.practice;
+  if (!pr || pr.done || pr.paused || app.mic.panel) return;
+  pr.paused = true;
+  app.mic.panel = { pr, openedAt: performance.now(), wasOn: app.mic.on };
   const det = window.onkanPitchDetector;
-  $("mic-state").textContent = "";
-  $("mic-start").textContent = app.mic.on ? "マイクを止める" : "マイクを使う";
-  $("mic-lead").textContent = app.mic.on
-    ? "いまピアノの音を聴いています。画面の鍵盤で答えることもできます。"
-    : "ピアノの近く（50cm〜1m）に端末を置いて、マイクの使用を許可してください。はじめの一秒は、お部屋の静かさを測ります。";
-  if (!det) $("mic-state").textContent = "この画面ではマイク判定を読み込めませんでした。";
-  $("mic-log").hidden = !app.mic.on;
-  sheet.showModal();
+  $("mic-state").textContent = det ? "" : "マイクが使えません。画面の鍵盤で練習できます。";
+  $("mic-start").disabled = !det;
+  $("mic-history").open = false;
+  $("mic-sheet").showModal();
+  updateMicPanel();
+}
+
+function updateMicPanel() {
+  const on = app.mic.on;
+  $("mic-start").textContent = on ? "ピアノで続ける" : "マイクを使う";
+  $("mic-screen").textContent = on ? "マイクを止めて、画面の鍵盤へ" : "画面の鍵盤へ";
+  $("mic-lead").textContent = on
+    ? "ピアノで 1 音弾いて、聴こえた音が合っているか確かめましょう。"
+    : "ピアノから 50 cm〜1 m のところに置きます。マイクを許可したら、はじめの 1 秒は静かに。";
+  $("mic-log").hidden = !on;
+  if (!on) return;
+  const cap = window.onkanPitchDetector?.getCapability?.();
+  $("mic-history").hidden = cap?.mode === "legacy_pitch_only";
+  $("mic-state").textContent = window.onkanPitchDetector?.getInputNotice?.() || micModeNotice(cap);
   renderStrikeLog();
   if (app.mic.level) updateMeter(app.mic.level);
+}
+
+function closeMicCheck() {
+  const panel = app.mic.panel;
+  if (!panel) return;
+  app.mic.panel = null;
+  const { pr, openedAt } = panel;
+  if (app.practice === pr) {
+    pr.startedAt += performance.now() - Math.max(openedAt, pr.startedAt);
+    pr.paused = false;
+  }
+  $("mic-sheet").close();
+}
+
+// × / Escape は、開く前の入力方法に戻す。画面の鍵盤を選んだときは必ず止める。
+function cancelMicCheck() {
+  if (app.mic.panel?.wasOn) closeMicCheck();
+  else stopMic();
 }
 
 async function startMic() {
   const det = window.onkanPitchDetector;
   const state = $("mic-state");
-  if (!det) return;
+  const panel = app.mic.panel;
+  if (!det || !panel || app.mic.starting) return;
   if (app.mic.on) {
-    stopMic();
-    $("mic-sheet").close();
+    if (app.practice) app.practice.micUsed = true;
+    panel.pr.micMode = micMode(det.getCapability?.());
+    app.progress.settings.micPreferred = true;
+    saveLocal();
+    closeMicCheck();
     return;
   }
   const btn = $("mic-start");
   btn.disabled = true;
   state.textContent = "マイクを準備しています…";
-  document.querySelector(".mic-illu")?.classList.add("listening");
+  app.mic.starting = panel;
+  const current = () => app.mic.panel === panel && app.mic.starting === panel && app.practice === panel.pr;
   try {
     stopMicSubs();
     app.mic.subs.push(det.onCalibration?.((ev) => {
@@ -1682,48 +1852,50 @@ async function startMic() {
       if (ev.status === "needs_recalibration") toast("まわりの音が大きくなりました。静かなところで練習すると、よく聴き取れます。");
     }) || null);
     const ok = await det.init();
+    if (!current()) return;
     if (!ok) throw new Error("マイクの準備が中断されました。");
-    await det.resume();
+    const resumed = await det.resume();
+    if (!current()) return;
+    if (resumed === false) throw new Error("マイクの準備が中断されました。");
+    const cap = det.getCapability?.();
+    if (cap && cap.mode !== "full") console.warn("[mic] capability", cap.mode, cap.reason);
     app.mic.subs.push(det.onDetection((payload) => {
-      if (!payload || payload.clipping) return;
+      if (!payload || payload.clipping || app.practice !== panel.pr) return;
+      if (panel.pr.paused) {
+        if (cap?.mode === "legacy_pitch_only" && app.mic.panel) showHeard(noteLabel(payload.note, labelStyle()), "ok");
+        return;
+      }
+      if (panel.pr.ignoreDetection) return;
       answer(payload.note, "mic");
     }));
     app.mic.subs.push(det.onFrame?.((frame) => updateMeter(frame)) || null);
     app.mic.subs.push(det.onAttack?.(heardAttack) || null);
     app.mic.subs.push(det.onPitch?.(heardPitch) || null);
     app.mic.on = true;
-    // この練習はマイクを使った（結果の mic_stats を送る）。
-    if (app.practice) app.practice.micUsed = true;
-    app.progress.settings.micPreferred = true;
-    saveLocal();
-    const cap = det.getCapability?.();
-    const notice = det.getInputNotice?.();
-    // 検出器の知らせの文は理由の英語を含むので、画面には決まった言葉だけを出す。
-    // 理由は開発者がコンソールで見られるように残す。
-    if (cap && cap.mode !== "full") console.warn("[mic] capability", cap.mode, cap.reason);
-    state.textContent = notice || micModeNotice(cap);
     updateMicChip();
-    // 閉じずに、その場で音の大きさを見せる。置き場所を決めるのに使う。
-    $("mic-log").hidden = false;
-    $("mic-start").textContent = "マイクを止める";
-    $("mic-lead").textContent = "スマホを置いたら、ピアノを一つ弾いてみてください。下の帯が赤まで届くときは、少し離します。";
-    renderStrikeLog();
+    updateMicPanel();
   } catch (e) {
-    // ブラウザや検出器の例外の文（英語のことがある）は画面に出さない。開発者向けにコンソールへ残す。
+    if (!current()) return;
     console.warn("[mic]", e);
+    releaseMic();
+    updateMicPanel();
     state.textContent = micErrorText(e);
-    stopMic();
   } finally {
-    btn.disabled = false;
-    document.querySelector(".mic-illu")?.classList.remove("listening");
+    if (app.mic.starting === panel) app.mic.starting = null;
+    if (app.mic.panel === panel) btn.disabled = false;
   }
 }
 
 /** 打鍵が鳴った（第1段の attack）。練習中なら数える（mic_stats.attacks。音の変わり目からの attack は数えない）。 */
 function heardAttack(a) {
   const pr = app.practice;
-  if (pr && !pr.done) countMicAttack(pr.mic, a);
   logStrike(a);
+  if (pr?.paused) {
+    // 閉じたあとで音名が決まっても、試し弾きだった打鍵を答えにしない。
+    (pr.checkAttacks ??= new Set()).add(a.attack_id);
+    return;
+  }
+  if (pr && !pr.done) countMicAttack(pr.mic, a);
   const chip = $("mic-chip");
   chip?.classList.remove("hear");
   void chip?.offsetWidth;
@@ -1743,11 +1915,21 @@ function heardAttack(a) {
  */
 function heardPitch(p) {
   const pr = app.practice;
-  if (pr && !pr.done) countMicPitch(pr.mic, p);
   logPitch(p);
+  // full では、この pitch の直後に同じ打鍵の onDetection が同期で届く。
+  // 音名だけの経路には attack / pitch が無いので、そちらは paused だけで止める。
+  if (pr) {
+    const checked = pr.checkAttacks?.delete(p.attack_id);
+    pr.ignoreDetection = Boolean(checked || pr.paused);
+    if (pr.ignoreDetection) return;
+  }
+  if (pr && !pr.done) countMicPitch(pr.mic, p);
   // 音の変わり目から立てた attack（レガート）は、確定できなくても何も言わない。
   // こちらは「鳴ったことは確かだが読めなかった」ではなく「変わったかもしれない」
   // という入口なので、外れたときに弾き直しを求めると、押さえているだけで注意が出る。
+  if (p.status === "resolved" && p.effective_in_target_range === false && pr && !pr.done && !pr.advancing) {
+    setFeedback("聴こえた音は範囲の外です。中央のドから高いミまでで弾いてください。", "soft");
+  }
   if (p.status !== "resolved" && p.attack_source !== "pitch_change" && pr && !pr.done) {
     setFeedback(p.reject_reason === "clipped" ? "音が大きすぎます。端末を少し離してください。" : "聴き取れませんでした。もう一度、はっきり弾いてください。", "soft");
   }
@@ -1758,21 +1940,39 @@ function stopMicSubs() {
   app.mic.subs = [];
 }
 
-function stopMic() {
+function releaseMic() {
   stopMicSubs();
-  if (app.mic.on) {
+  if (app.mic.on || app.mic.starting) {
     const r = window.onkanPitchDetector?.stop?.();
     if (r?.catch) r.catch(() => {});
   }
   app.mic.on = false;
+  app.mic.starting = null;
+  app.mic.level = null;
+  app.mic.log = [];
+  $("strike-log").replaceChildren();
+  $("meter-text").textContent = "";
+  $("meter-fill").style.width = "0%";
+  $("meter-floor").style.left = "0%";
+  $("heard-note").textContent = "";
+  if (app.practice) {
+    app.practice.checkAttacks?.clear();
+    app.practice.ignoreDetection = false;
+  }
   updateMicChip();
+}
+
+function stopMic() {
+  closeMicCheck();
+  releaseMic();
 }
 
 function updateMicChip() {
   const chip = $("mic-chip");
   if (!chip) return;
   chip.classList.toggle("on", app.mic.on);
-  chip.querySelector(".mic-chip-text").textContent = app.mic.on ? "ピアノを聴いています" : "ピアノで答える";
+  chip.querySelector(".mic-chip-text").textContent = app.mic.on ? "聴取中" : "マイク";
+  chip.setAttribute("aria-label", app.mic.on ? "マイクで聴取中。確認・停止" : "マイクでピアノの音を確認");
 }
 
 // ---------------------------------------------------------------------------
@@ -1859,7 +2059,7 @@ async function renderTeacher({ added = null } = {}) {
 
   view().replaceChildren(h("div", { class: "teacher" },
     h("header", { class: "teacher-head" },
-      h("div", null, h("p", { class: "eyebrow" }, "先生のノート"), h("h1", null, `${me.name} 先生のクラス`),
+      h("div", null, h("p", { class: "eyebrow" }, "先生のノート"), h("h1", null, `${me.name}${me.name?.endsWith("先生") ? "" : " 先生"}のクラス`),
         h("p", { class: "teacher-lead" }, "生徒ごとの読めている音・迷っている音と、宿題の進み具合をひと目で。")),
       h("div", { class: "teacher-summary" },
         stat(String(active.length), "人", "生徒"),
@@ -1997,7 +2197,7 @@ function studentCard(s, progress, results, assignments, summary) {
   const last = results[0];
   const weak = (progress?.weak_notes || []).map((w) => w.note).filter((n) => ALL_NOTES.includes(n)).slice(0, 4);
   return h("article", { class: "student-card", tabindex: "0", role: "button", onClick: () => renderStudentDetail(s),
-    onKeydown: (e) => { if (e.key === "Enter") renderStudentDetail(s); } },
+    onKeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); renderStudentDetail(s); } } },
   h("div", { class: "sc-top" },
     h("span", { class: "avatar" }, Array.from(s.name || "生")[0]),
     h("div", null, h("h3", null, s.name), h("span", { class: "sc-meta" }, `${s.level}${last ? `・最後の練習 ${formatDay(last.created_at)}` : "・まだ練習なし"}`))),
@@ -2081,45 +2281,71 @@ function teacherHomework(a, results) {
     stampSlots(Math.min(done, target), target));
 }
 
-/** 範囲は譜表の上の音符を 2 回さわって決める。数字や文字で入力させない。 */
+/** 譜表の 2 点でも、小さな画面では下の選択欄でも読む範囲を決められる。 */
 function assignmentForm(s, weak) {
   let from = weak.length ? NATURALS[Math.max(0, NATURALS.indexOf(weak.find((n) => NATURALS.includes(n)) || "C4") - 2)] : "C4";
   let to = "G4";
   if (NATURALS.indexOf(to) < NATURALS.indexOf(from)) to = NATURALS[Math.min(NATURALS.length - 1, NATURALS.indexOf(from) + 4)];
-  let picking = "from";
+  let choosingEnd = false;
   const picker = h("div", { class: "range-picker" });
-  const summary = h("p", { class: "range-summary" });
-  const draw = () => {
-    const score = engraveInto(picker, NATURALS.map((note) => ({ note, kind: "whole" })), { barline: "none", spacing: 3.2, space: 11 });
-    const a = NATURALS.indexOf(from);
-    const b = NATURALS.indexOf(to);
-    score.notes.forEach((n, i) => {
-      n.g.classList.add("tappable");
-      n.g.classList.toggle("in-range", i >= a && i <= b);
-      n.g.classList.toggle("edge", i === a || i === b);
-      n.g.setAttribute("role", "button");
-      n.g.setAttribute("tabindex", "0");
-      n.g.setAttribute("aria-label", noteLabel(n.note, labelStyle()));
-      const pick = () => {
-        if (picking === "from") { from = n.note; picking = "to"; if (NATURALS.indexOf(to) < i) { /* keep */ } }
-        else { to = n.note; picking = "from"; }
-        if (NATURALS.indexOf(to) < NATURALS.indexOf(from)) [from, to] = [to, from];
-        draw();
-      };
-      n.g.addEventListener("click", pick);
-      n.g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } });
-    });
-    summary.textContent = `${noteLabel(from, labelStyle())} 〜 ${noteLabel(to, labelStyle())}（${b - a + 1} 音）　${picking === "from" ? "音符をさわると下の端を選びます" : "もう一つさわると上の端を選びます"}`;
-  };
+  const summary = h("p", { class: "range-summary", role: "status" });
+  const sharps = h("input", { type: "checkbox", name: "sharps", onChange: draw });
+  const choices = () => NATURALS.map((note) => h("option", { value: note }, noteLabel(note, labelStyle())));
+  const low = h("select", { "aria-label": "いちばん低い音", onChange: () => {
+    from = low.value;
+    if (NATURALS.indexOf(from) > NATURALS.indexOf(to)) to = from;
+    choosingEnd = false;
+    draw();
+  } }, choices());
+  const high = h("select", { "aria-label": "いちばん高い音", onChange: () => {
+    to = high.value;
+    if (NATURALS.indexOf(to) < NATURALS.indexOf(from)) from = to;
+    choosingEnd = false;
+    draw();
+  } }, choices());
+  const score = engraveInto(picker, NATURALS.map((note) => ({ note, kind: "whole" })), { barline: "none", spacing: 3.2, space: 11 });
+  score.svg.setAttribute("role", "group");
+  score.svg.setAttribute("aria-label", "譜面で範囲を選ぶ");
+  score.notes.forEach((n) => {
+    n.g.classList.add("tappable");
+    n.g.setAttribute("role", "button");
+    n.g.setAttribute("tabindex", "0");
+    n.g.setAttribute("aria-label", noteLabel(n.note, labelStyle()));
+    const pick = () => {
+      // 1 音目が前の上端より高くても、その音を起点にする。2 音目は上下どちらでもよい。
+      if (!choosingEnd) from = to = n.note;
+      else if (NATURALS.indexOf(n.note) < NATURALS.indexOf(from)) from = n.note;
+      else to = n.note;
+      choosingEnd = !choosingEnd;
+      draw();
+    };
+    n.g.addEventListener("click", pick);
+    n.g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (!e.repeat) pick(); } });
+  });
+  function draw() {
+    low.value = from;
+    high.value = to;
+    const notes = notesForRange(`${from}-${to}`, sharps.checked);
+    for (const { g, note } of score.notes) {
+      g.classList.toggle("in-range", notes.includes(note));
+      g.classList.toggle("edge", note === from || note === to);
+      g.setAttribute("aria-pressed", String(notes.includes(note)));
+    }
+    const range = from === to ? noteLabel(from, labelStyle()) : `${noteLabel(from, labelStyle())} 〜 ${noteLabel(to, labelStyle())}`;
+    summary.textContent = `${range}（${notes.length} 音）　${choosingEnd ? "もう一音で範囲を広げます。" : "譜面でも 2 音を選べます。"}`;
+  }
   draw();
   const form = h("form", { class: "assign-form", onSubmit: async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
+    const submit = e.target.querySelector("button[type=submit]");
+    if (submit.disabled) return;
+    submit.disabled = true;
     const mode = `${fd.get("mode")}${fd.get("sharps") ? "_sharps" : ""}`;
     try {
       await api("/assignments", { method: "POST", body: {
         student_id: s.student_id,
-        title: String(fd.get("title") || "").trim() || `${noteLabel(from)}〜${noteLabel(to)} を読む`,
+        title: String(fd.get("title") || "").trim() || (from === to ? `${noteLabel(from)} を読む` : `${noteLabel(from)}〜${noteLabel(to)} を読む`),
         note_range: `${from}-${to}`,
         mode,
         target_sessions: Math.max(1, Math.min(14, Number(fd.get("target") || 3)))
@@ -2127,17 +2353,19 @@ function assignmentForm(s, weak) {
       toast("宿題を出しました", "good");
       renderStudentDetail(s);
     } catch (err) {
+      submit.disabled = false;
       toastError("出せませんでした。", err);
     }
   } },
   h("label", { class: "field" }, h("span", null, "宿題の名前"), h("input", { name: "title", placeholder: "例：線の音をすらすら" })),
-  h("div", { class: "field" }, h("span", null, "読む範囲"), picker, summary),
+  h("div", { class: "field" }, h("span", null, "読む範囲"), picker,
+    h("div", { class: "range-controls" }, low, h("span", { "aria-hidden": "true" }, "〜"), high), summary),
   h("div", { class: "field-row" },
     h("div", { class: "field" }, h("span", null, "読み方"),
       h("div", { class: "segmented" },
         h("label", null, h("input", { type: "radio", name: "mode", value: "single", checked: true }), h("span", null, "一音ずつ")),
         h("label", null, h("input", { type: "radio", name: "mode", value: "measure" }), h("span", null, "小節で読む")))),
-    h("label", { class: "switch" }, h("input", { type: "checkbox", name: "sharps" }), h("span", { class: "switch-track" }), h("span", null, "♯ もまぜる")),
+    h("label", { class: "switch" }, sharps, h("span", { class: "switch-track" }), h("span", null, "♯ もまぜる")),
     h("label", { class: "field small" }, h("span", null, "回数"), h("input", { name: "target", type: "number", min: 1, max: 14, value: 3 }))),
   h("button", { class: "btn primary", type: "submit" }, "宿題を出す"));
   return form;
@@ -2193,9 +2421,14 @@ function bindChrome() {
   });
   form.sensitivity.addEventListener("input", () => { $("sens-out").textContent = form.sensitivity.value; });
   $("mic-start").addEventListener("click", startMic);
-  document.querySelectorAll("#mic-sheet [data-close]").forEach((b) => b.addEventListener("click", () => $("mic-sheet").close()));
+  $("mic-screen").addEventListener("click", stopMic);
+  $("mic-cancel").addEventListener("click", cancelMicCheck);
+  $("mic-sheet").addEventListener("cancel", (e) => { e.preventDefault(); cancelMicCheck(); });
   window.addEventListener("keydown", pressComputerKey);
-  window.addEventListener("pagehide", stopMic);
+  window.addEventListener("pagehide", () => {
+    app.replay?.stop();
+    stopMic();
+  });
   // 向きや窓の大きさが変わったら、練習中のページの譜面を置き直す（小節の割り付けは変えない）。
   // requestAnimationFrame へ回さずにその場で行う。置き直しは軽く（幅を 1 つ書くだけ）、
   // rAF は画面に出ていない間は止まるので、向きを変えた直後に古い大きさのまま残ることがある。

@@ -122,6 +122,8 @@ export function buildSession(config, stats) {
   // 小節読み: 4 小節 × 4 拍
   const measures = [];
   const measuresCount = config.measures || 4;
+  // 同じ音を両端にした宿題。別の音を選ぶ候補がなくても、4 拍を正しく作る。
+  if (notes.length === 1) return Array.from({ length: measuresCount }, () => Array(4).fill(notes[0]));
   const naturals = notes.filter((n) => !n.includes("#"));
   let prev = naturals[Math.floor(Math.random() * naturals.length)];
   for (let m = 0; m < measuresCount; m += 1) {
@@ -175,4 +177,26 @@ export function midiOf(note) {
   const m = /^([A-G])(#?)(\d)$/.exec(note);
   const base = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }[m[1]];
   return (Number(m[3]) + 1) * 12 + base + (m[2] ? 1 : 0);
+}
+
+// 読み直すときの手がかり。出題や採点には使わない。♯ では音の高さと、
+// 五線の上での位置（元の白鍵と同じ）を区別する。
+export function readingCue(expected, played) {
+  const natural = expected.replace("#", "");
+  const staff = [
+    "五線の下の短い線の上", "いちばん下の線のすぐ下", "いちばん下の線の上",
+    "下から 1 番目の間", "下から 2 本目の線の上", "下から 2 番目の間",
+    "真ん中の線の上", "下から 3 番目の間", "下から 4 本目の線の上", "いちばん上の間"
+  ][NATURALS.indexOf(natural)];
+  const distance = midiOf(expected) - midiOf(played);
+  const higher = distance > 0;
+  const where = higher ? "高い" : "低い";
+  const side = higher ? "右" : "左";
+  let hint = `楽譜はもっと${where}音です。`;
+  if (Math.abs(distance) === 12) hint = `同じ名前で、1 オクターブ${where}音です。`;
+  if (Math.abs(distance) === 1) hint = `${side}となりの鍵盤です。`;
+  if (natural === played.replace("#", "")) {
+    hint = expected.includes("#") ? "♯ は、右となりの黒鍵です。" : "♯ はありません。左となりの白鍵です。";
+  }
+  return { hint, position: staff + (expected.includes("#") ? "に ♯" : "") };
 }

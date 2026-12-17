@@ -124,6 +124,9 @@
 
   var state = {
     initialized: false,
+    // 権限の問い合わせや Worker の準備の最中に stop() された場合、遅れて届いた
+    // 古い応答で新しいマイクを上書きしたり、閉じたマイクを再び開いたりしない。
+    inputGeneration: 0,
     running: false,
     // T-608: environment profile 由来の engine option。live stream にしか属さないので永続化しない。
     calibrationOptions: null,
@@ -622,7 +625,9 @@
         var message = event.data || {};
         if (message.type === "ready") {
           clearTimeout(timer);
-          worker.onmessage = function (next) { handleWorkerEvent(next.data); };
+          worker.onmessage = function (next) {
+            if (state.worker === worker) handleWorkerEvent(next.data);
+          };
           resolve(message);
           return;
         }
@@ -693,8 +698,10 @@
     return audioContext.audioWorklet.addModule(ONSET_WORKLET_URL).catch(function (err) {
       throw twoStageError("worklet_module_failed", (err && err.message) || String(err));
     }).then(function () {
+      if (state.audioContext !== audioContext) return;
       return startWorker(audioContext);
     }).then(function () {
+      if (state.audioContext !== audioContext) return;
       attachWorkletNode(audioContext, source);
       buildVisualizerChain(audioContext, source);
     });
@@ -791,6 +798,8 @@
     }
 
     // getUserMedia（音楽検出向けにブラウザのノイズ抑制はオフ）
+    var generation = ++state.inputGeneration;
+    function current() { return state.inputGeneration === generation; }
     return navigator.mediaDevices.getUserMedia({
       audio: {
         channelCount: { ideal: 1 },
@@ -800,12 +809,17 @@
       },
       video: false
     }).then(function (stream) {
+      if (!current()) {
+        stream.getTracks().forEach(function (track) { track.stop(); });
+        return false;
+      }
+      // AudioContext や source の作成で失敗しても stop で track を解放できる順に代入。
+      state.stream = stream;
       var audioContext = new AudioContextImpl();
+      state.audioContext = audioContext;
       var source = audioContext.createMediaStreamSource(stream);
       var audioTrack = stream.getAudioTracks && stream.getAudioTracks()[0];
 
-      state.stream = stream;
-      state.audioContext = audioContext;
       state.source = source;
       state.inputSettings = audioTrack && audioTrack.getSettings ? audioTrack.getSettings() : null;
       state.initialized = true;
@@ -815,8 +829,9 @@
       // かつ module load と processor 生成まで成功したときだけ使う。
       // どれか一つでも欠けたら黙って劣化させず、明示警告付きで legacy_pitch_only にする。
       return startTwoStage(audioContext, source).then(function () {
-        setCapability("full", null, "");
+        if (current()) setCapability("full", null, "");
       }).catch(function (err) {
+        if (!current()) return;
         teardownTwoStage();
         teardownVisualizerChain();
         startLegacyOnly(audioContext, source);
@@ -827,6 +842,7 @@
           "タイミング判定なしの音程検出だけで動作します。理由: " + ((err && err.message) || "unknown")
         );
       }).then(function () {
+        if (!current()) return false;
         // 共有参照（他モジュールから使えるように）
         window.sharedAudioContext = audioContext;
         window.sharedAnalyser = state.vizAnalyser;
@@ -837,11 +853,15 @@
           : Promise.resolve();
 
         return ready.then(function () {
+          if (!current()) return false;
           state.animationFrameId = requestAnimationFrame(renderLoop);
           return waitForCalibration();
         });
       });
     }).catch(function (err) {
+      if (!current()) return false;
+      // 許可後の初期化失敗でも、取得できたマイクを使い続けない。
+      if (state.stream) stop().catch(function () {});
       throw new Error(explainGetUserMediaError(err));
     });
   }
@@ -854,6 +874,7 @@
   }
 
   function stop() {
+    state.inputGeneration += 1;
     var audioContext = state.audioContext;
     state.running = false;
     // environment profile は track_ended で失効する。次の getUserMedia へ持ち越さない。
