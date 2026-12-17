@@ -1,0 +1,522 @@
+[
+  {
+    "content_id": "arcade/twinkle",
+    "title": "きらきら星",
+    "composer": "フランス伝承曲／モーツァルト",
+    "source_url": "https://vmirror.imslp.org/files/imglnks/usimg/b/b3/IMSLP56885-PMLP55775-Mozart_Werke_Breitkopf_Serie_21_KV265.pdf",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "not applicable: expired composition copyright",
+    "license_url": {
+      "JP": "https://www.bunka.go.jp/seisaku/chosakuken/hokaisei/kantaiheiyo_chosakuken/1411890.html",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "https://vmirror.imslp.org/files/imglnks/usimg/b/b3/IMSLP56885-PMLP55775-Mozart_Werke_Breitkopf_Serie_21_KV265.pdf",
+      "https://imslp.org/wiki/12_Variations_on_%22Ah_vous_dirai-je%2C_Maman%22%2C_K.265_%28Mozart%2C_Wolfgang_Amadeus%29"
+    ],
+    "attribution_text": "フランス伝承曲／モーツァルト",
+    "attribution_display_location": "曲一覧、選択中の曲、docs/RHYTHM_PUBLIC_DOMAIN.md",
+    "modification_notice": "ONKAN の短い単旋律譜。採用箇所・移調・省略は docs/RHYTHM_PUBLIC_DOMAIN.md。",
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "chart_source": "ui/rhythm-library.js",
+    "audio_source": "runtime synthesized; no imported recording",
+    "reviewer": "self review for PR #2",
+    "review_scope": "historical composition in JP/US; production release not approved"
+  },
+  {
+    "content_id": "arcade/joy",
+    "title": "よろこびの歌",
+    "composer": "ベートーヴェン",
+    "source_url": "https://www.loc.gov/item/m%2059000619/",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "not applicable: expired composition copyright",
+    "license_url": {
+      "JP": "https://www.bunka.go.jp/seisaku/chosakuken/hokaisei/kantaiheiyo_chosakuken/1411890.html",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "https://www.loc.gov/item/m%2059000619/",
+      "https://www.loc.gov/item/m%2059000619/"
+    ],
+    "attribution_text": "ベートーヴェン",
+    "attribution_display_location": "曲一覧、選択中の曲、docs/RHYTHM_PUBLIC_DOMAIN.md",
+    "modification_notice": "ONKAN の短い単旋律譜。採用箇所・移調・省略は docs/RHYTHM_PUBLIC_DOMAIN.md。",
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "chart_source": "ui/rhythm-library.js",
+    "audio_source": "runtime synthesized; no imported recording",
+    "reviewer": "self review for PR #2",
+    "review_scope": "historical composition in JP/US; production release not approved"
+  },
+  {
+    "content_id": "arcade/minuet",
+    "title": "メヌエット ト長調",
+    "composer": "クリスティアン・ペツォールト",
+    "source_url": "https://imslp.org/wiki/Minuet_%28Pezold%2C_Christian%29",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "not applicable: expired composition copyright",
+    "license_url": {
+      "JP": "https://www.bunka.go.jp/seisaku/chosakuken/hokaisei/kantaiheiyo_chosakuken/1411890.html",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "https://imslp.org/wiki/Minuet_%28Pezold%2C_Christian%29",
+      "https://imslp.org/wiki/Minuet_%28Pezold%2C_Christian%29"
+    ],
+    "attribution_text": "クリスティアン・ペツォールト",
+    "attribution_display_location": "曲一覧、選択中の曲、docs/RHYTHM_PUBLIC_DOMAIN.md",
+    "modification_notice": "ONKAN の短い単旋律譜。採用箇所・移調・省略は docs/RHYTHM_PUBLIC_DOMAIN.md。",
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "chart_source": "ui/rhythm-library.js",
+    "audio_source": "runtime synthesized; no imported recording",
+    "reviewer": "self review for PR #2",
+    "review_scope": "historical composition in JP/US; production release not approved"
+  },
+  {
+    "content_id": "arcade/elise",
+    "title": "エリーゼのために",
+    "composer": "ベートーヴェン",
+    "source_url": "https://imslp.org/wiki/Fur_elise",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "not applicable: expired composition copyright",
+    "license_url": {
+      "JP": "https://www.bunka.go.jp/seisaku/chosakuken/hokaisei/kantaiheiyo_chosakuken/1411890.html",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "https://imslp.org/wiki/Fur_elise",
+      "https://imslp.org/wiki/Fur_elise"
+    ],
+    "attribution_text": "ベートーヴェン",
+    "attribution_display_location": "曲一覧、選択中の曲、docs/RHYTHM_PUBLIC_DOMAIN.md",
+    "modification_notice": "ONKAN の短い単旋律譜。採用箇所・移調・省略は docs/RHYTHM_PUBLIC_DOMAIN.md。",
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "chart_source": "ui/rhythm-library.js",
+    "audio_source": "runtime synthesized; no imported recording",
+    "reviewer": "self review for PR #2",
+    "review_scope": "historical composition in JP/US; production release not approved"
+  },
+  {
+    "content_id": "arcade/largo",
+    "title": "家路（新世界より）",
+    "composer": "ドヴォルザーク",
+    "source_url": "https://imslp.org/wiki/Symphony_No._9_%28Dvo%C5%99%C3%A1k%2C_Anton%C3%ADn_Leopold%29",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "not applicable: expired composition copyright",
+    "license_url": {
+      "JP": "https://www.bunka.go.jp/seisaku/chosakuken/hokaisei/kantaiheiyo_chosakuken/1411890.html",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "https://imslp.org/wiki/Symphony_No._9_%28Dvo%C5%99%C3%A1k%2C_Anton%C3%ADn_Leopold%29",
+      "https://imslp.org/wiki/Symphony_No._9_%28Dvo%C5%99%C3%A1k%2C_Anton%C3%ADn_Leopold%29"
+    ],
+    "attribution_text": "ドヴォルザーク",
+    "attribution_display_location": "曲一覧、選択中の曲、docs/RHYTHM_PUBLIC_DOMAIN.md",
+    "modification_notice": "ONKAN の短い単旋律譜。採用箇所・移調・省略は docs/RHYTHM_PUBLIC_DOMAIN.md。",
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "chart_source": "ui/rhythm-library.js",
+    "audio_source": "runtime synthesized; no imported recording",
+    "reviewer": "self review for PR #2",
+    "review_scope": "historical composition in JP/US; production release not approved"
+  },
+  {
+    "content_id": "arcade/morning",
+    "title": "朝（ペール・ギュント）",
+    "composer": "グリーグ",
+    "source_url": "https://s9.imslp.org/files/imglnks/usimg/4/43/IMSLP88819-PMLP02533-Grieg_Klavierwerke_Band_3_Peters_Op_46_filter.pdf",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "not applicable: expired composition copyright",
+    "license_url": {
+      "JP": "https://www.bunka.go.jp/seisaku/chosakuken/hokaisei/kantaiheiyo_chosakuken/1411890.html",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "https://s9.imslp.org/files/imglnks/usimg/4/43/IMSLP88819-PMLP02533-Grieg_Klavierwerke_Band_3_Peters_Op_46_filter.pdf",
+      "https://imslp.org/wiki/Peer_Gynt_Suite_No.1%2C_Op.46_%28Grieg%2C_Edvard%29"
+    ],
+    "attribution_text": "グリーグ",
+    "attribution_display_location": "曲一覧、選択中の曲、docs/RHYTHM_PUBLIC_DOMAIN.md",
+    "modification_notice": "ONKAN の短い単旋律譜。採用箇所・移調・省略は docs/RHYTHM_PUBLIC_DOMAIN.md。",
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "chart_source": "ui/rhythm-library.js",
+    "audio_source": "runtime synthesized; no imported recording",
+    "reviewer": "self review for PR #2",
+    "review_scope": "historical composition in JP/US; production release not approved"
+  },
+  {
+    "content_id": "arcade/lullaby",
+    "title": "ブラームスの子守歌",
+    "composer": "ブラームス",
+    "source_url": "https://ks15.imslp.org/files/imglnks/usimg/a/a0/IMSLP81910-PMLP22223-Brahms_Werke_Band_24_Breitkopf_JB_148_Op_49_filter.pdf#page=10",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "not applicable: expired composition copyright",
+    "license_url": {
+      "JP": "https://www.bunka.go.jp/seisaku/chosakuken/hokaisei/kantaiheiyo_chosakuken/1411890.html",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "https://ks15.imslp.org/files/imglnks/usimg/a/a0/IMSLP81910-PMLP22223-Brahms_Werke_Band_24_Breitkopf_JB_148_Op_49_filter.pdf#page=10",
+      "https://imslp.org/wiki/5_Lieder%2C_Op.49_%28Brahms%2C_Johannes%29"
+    ],
+    "attribution_text": "ブラームス",
+    "attribution_display_location": "曲一覧、選択中の曲、docs/RHYTHM_PUBLIC_DOMAIN.md",
+    "modification_notice": "ONKAN の短い単旋律譜。採用箇所・移調・省略は docs/RHYTHM_PUBLIC_DOMAIN.md。",
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "chart_source": "ui/rhythm-library.js",
+    "audio_source": "runtime synthesized; no imported recording",
+    "reviewer": "self review for PR #2",
+    "review_scope": "historical composition in JP/US; production release not approved"
+  },
+  {
+    "content_id": "arcade/butterfly",
+    "title": "ちょうちょう",
+    "composer": "ドイツ伝承曲",
+    "source_url": "https://dl.ndl.go.jp/pid/992051",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "not applicable: expired composition copyright",
+    "license_url": {
+      "JP": "https://www.bunka.go.jp/seisaku/chosakuken/hokaisei/kantaiheiyo_chosakuken/1411890.html",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "https://dl.ndl.go.jp/pid/992051",
+      "https://ndlsearch.ndl.go.jp/books/R100000039-I992051"
+    ],
+    "attribution_text": "ドイツ伝承曲",
+    "attribution_display_location": "曲一覧、選択中の曲、docs/RHYTHM_PUBLIC_DOMAIN.md",
+    "modification_notice": "ONKAN の短い単旋律譜。採用箇所・移調・省略は docs/RHYTHM_PUBLIC_DOMAIN.md。",
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "chart_source": "ui/rhythm-library.js",
+    "audio_source": "runtime synthesized; no imported recording",
+    "reviewer": "self review for PR #2",
+    "review_scope": "historical composition in JP/US; production release not approved"
+  },
+  {
+    "content_id": "arcade/hotaru",
+    "title": "蛍の光",
+    "composer": "スコットランド伝承曲",
+    "source_url": "https://dl.ndl.go.jp/pid/992051",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "not applicable: expired composition copyright",
+    "license_url": {
+      "JP": "https://www.bunka.go.jp/seisaku/chosakuken/hokaisei/kantaiheiyo_chosakuken/1411890.html",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "https://dl.ndl.go.jp/pid/992051",
+      "https://www.loc.gov/item/2014568166/"
+    ],
+    "attribution_text": "スコットランド伝承曲",
+    "attribution_display_location": "曲一覧、選択中の曲、docs/RHYTHM_PUBLIC_DOMAIN.md",
+    "modification_notice": "ONKAN の短い単旋律譜。採用箇所・移調・省略は docs/RHYTHM_PUBLIC_DOMAIN.md。",
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "chart_source": "ui/rhythm-library.js",
+    "audio_source": "runtime synthesized; no imported recording",
+    "reviewer": "self review for PR #2",
+    "review_scope": "historical composition in JP/US; production release not approved"
+  },
+  {
+    "content_id": "arcade/susanna",
+    "title": "おおスザンナ",
+    "composer": "スティーブン・フォスター",
+    "source_url": "https://tile.loc.gov/storage-services/public/music/mussm2-sm1848-450780/mussm2-sm1848-450780.pdf#page=2",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "not applicable: expired composition copyright",
+    "license_url": {
+      "JP": "https://www.bunka.go.jp/seisaku/chosakuken/hokaisei/kantaiheiyo_chosakuken/1411890.html",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "https://tile.loc.gov/storage-services/public/music/mussm2-sm1848-450780/mussm2-sm1848-450780.pdf#page=2",
+      "https://www.loc.gov/item/2023801424/"
+    ],
+    "attribution_text": "スティーブン・フォスター",
+    "attribution_display_location": "曲一覧、選択中の曲、docs/RHYTHM_PUBLIC_DOMAIN.md",
+    "modification_notice": "ONKAN の短い単旋律譜。採用箇所・移調・省略は docs/RHYTHM_PUBLIC_DOMAIN.md。",
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "chart_source": "ui/rhythm-library.js",
+    "audio_source": "runtime synthesized; no imported recording",
+    "reviewer": "self review for PR #2",
+    "review_scope": "historical composition in JP/US; production release not approved"
+  },
+  {
+    "content_id": "arcade/jingle",
+    "title": "ジングル・ベル",
+    "composer": "ジェームズ・ピアポント",
+    "source_url": "https://tile.loc.gov/storage-services/public/music/mussm2-sm1857-620520/mussm2-sm1857-620520.pdf#page=2",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "not applicable: expired composition copyright",
+    "license_url": {
+      "JP": "https://www.bunka.go.jp/seisaku/chosakuken/hokaisei/kantaiheiyo_chosakuken/1411890.html",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "https://tile.loc.gov/storage-services/public/music/mussm2-sm1857-620520/mussm2-sm1857-620520.pdf#page=2",
+      "https://www.loc.gov/item/2023812429/"
+    ],
+    "attribution_text": "ジェームズ・ピアポント",
+    "attribution_display_location": "曲一覧、選択中の曲、docs/RHYTHM_PUBLIC_DOMAIN.md",
+    "modification_notice": "ONKAN の短い単旋律譜。採用箇所・移調・省略は docs/RHYTHM_PUBLIC_DOMAIN.md。",
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "chart_source": "ui/rhythm-library.js",
+    "audio_source": "runtime synthesized; no imported recording",
+    "reviewer": "self review for PR #2",
+    "review_scope": "historical composition in JP/US; production release not approved"
+  },
+  {
+    "content_id": "arcade/dream",
+    "title": "夢路より",
+    "composer": "スティーブン・フォスター",
+    "source_url": "https://tile.loc.gov/storage-services/public/music/musihas-200031127/musihas-200031127.pdf#page=2",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "not applicable: expired composition copyright",
+    "license_url": {
+      "JP": "https://www.bunka.go.jp/seisaku/chosakuken/hokaisei/kantaiheiyo_chosakuken/1411890.html",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "https://tile.loc.gov/storage-services/public/music/musihas-200031127/musihas-200031127.pdf#page=2",
+      "https://www.loc.gov/item/2023871074/"
+    ],
+    "attribution_text": "スティーブン・フォスター",
+    "attribution_display_location": "曲一覧、選択中の曲、docs/RHYTHM_PUBLIC_DOMAIN.md",
+    "modification_notice": "ONKAN の短い単旋律譜。採用箇所・移調・省略は docs/RHYTHM_PUBLIC_DOMAIN.md。",
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "chart_source": "ui/rhythm-library.js",
+    "audio_source": "runtime synthesized; no imported recording",
+    "reviewer": "self review for PR #2",
+    "review_scope": "historical composition in JP/US; production release not approved"
+  },
+  {
+    "content_id": "arcade/grace",
+    "title": "アメイジング・グレイス",
+    "composer": "米国伝承曲 New Britain",
+    "source_url": "https://tile.loc.gov/storage-services/service/music/amazinggrace/200038830/200038830.pdf",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "not applicable: expired composition copyright",
+    "license_url": {
+      "JP": "https://www.bunka.go.jp/seisaku/chosakuken/hokaisei/kantaiheiyo_chosakuken/1411890.html",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "https://tile.loc.gov/storage-services/service/music/amazinggrace/200038830/200038830.pdf",
+      "https://www.loc.gov/collections/amazing-grace/articles-and-essays/timeline/"
+    ],
+    "attribution_text": "米国伝承曲 New Britain",
+    "attribution_display_location": "曲一覧、選択中の曲、docs/RHYTHM_PUBLIC_DOMAIN.md",
+    "modification_notice": "ONKAN の短い単旋律譜。採用箇所・移調・省略は docs/RHYTHM_PUBLIC_DOMAIN.md。",
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "chart_source": "ui/rhythm-library.js",
+    "audio_source": "runtime synthesized; no imported recording",
+    "reviewer": "self review for PR #2",
+    "review_scope": "historical composition in JP/US; production release not approved"
+  },
+  {
+    "content_id": "arcade/mice",
+    "title": "3びきのねずみ",
+    "composer": "イギリス伝承曲",
+    "source_url": "https://www.gutenberg.org/cache/epub/25418/images/threeblindmice.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "not applicable: expired composition copyright",
+    "license_url": {
+      "JP": "https://www.bunka.go.jp/seisaku/chosakuken/hokaisei/kantaiheiyo_chosakuken/1411890.html",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "https://www.gutenberg.org/cache/epub/25418/images/threeblindmice.jpg",
+      "https://library.missouri.edu/specialcollections/items/show/1081"
+    ],
+    "attribution_text": "イギリス伝承曲",
+    "attribution_display_location": "曲一覧、選択中の曲、docs/RHYTHM_PUBLIC_DOMAIN.md",
+    "modification_notice": "ONKAN の短い単旋律譜。採用箇所・移調・省略は docs/RHYTHM_PUBLIC_DOMAIN.md。",
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "chart_source": "ui/rhythm-library.js",
+    "audio_source": "runtime synthesized; no imported recording",
+    "reviewer": "self review for PR #2",
+    "review_scope": "historical composition in JP/US; production release not approved"
+  },
+  {
+    "content_id": "arcade/mulberry",
+    "title": "桑の木のまわりで",
+    "composer": "イギリス伝承曲",
+    "source_url": "https://www.gutenberg.org/cache/epub/25418/images/mulberrymusic.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "not applicable: expired composition copyright",
+    "license_url": {
+      "JP": "https://www.bunka.go.jp/seisaku/chosakuken/hokaisei/kantaiheiyo_chosakuken/1411890.html",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "https://www.gutenberg.org/cache/epub/25418/images/mulberrymusic.jpg",
+      "https://library.missouri.edu/specialcollections/items/show/1081"
+    ],
+    "attribution_text": "イギリス伝承曲",
+    "attribution_display_location": "曲一覧、選択中の曲、docs/RHYTHM_PUBLIC_DOMAIN.md",
+    "modification_notice": "ONKAN の短い単旋律譜。採用箇所・移調・省略は docs/RHYTHM_PUBLIC_DOMAIN.md。",
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "chart_source": "ui/rhythm-library.js",
+    "audio_source": "runtime synthesized; no imported recording",
+    "reviewer": "self review for PR #2",
+    "review_scope": "historical composition in JP/US; production release not approved"
+  },
+  {
+    "content_id": "arcade/harugakita",
+    "title": "春が来た",
+    "composer": "岡野貞一",
+    "source_url": "https://dc.lib.hiroshima-u.ac.jp/da/ja/4079",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "not applicable: expired composition copyright",
+    "license_url": {
+      "JP": "https://www.bunka.go.jp/seisaku/chosakuken/hokaisei/kantaiheiyo_chosakuken/1411890.html",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "https://dc.lib.hiroshima-u.ac.jp/da/ja/4079",
+      "https://warabe.or.jp/jinjo-school-song/"
+    ],
+    "attribution_text": "岡野貞一",
+    "attribution_display_location": "曲一覧、選択中の曲、docs/RHYTHM_PUBLIC_DOMAIN.md",
+    "modification_notice": "ONKAN の短い単旋律譜。採用箇所・移調・省略は docs/RHYTHM_PUBLIC_DOMAIN.md。",
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "chart_source": "ui/rhythm-library.js",
+    "audio_source": "runtime synthesized; no imported recording",
+    "reviewer": "self review for PR #2",
+    "review_scope": "historical composition in JP/US; production release not approved"
+  },
+  {
+    "content_id": "arcade/ogawa",
+    "title": "春の小川",
+    "composer": "岡野貞一",
+    "source_url": "https://dc.lib.hiroshima-u.ac.jp/da/ja/4080",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "not applicable: expired composition copyright",
+    "license_url": {
+      "JP": "https://www.bunka.go.jp/seisaku/chosakuken/hokaisei/kantaiheiyo_chosakuken/1411890.html",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "https://dc.lib.hiroshima-u.ac.jp/da/ja/4080",
+      "https://warabe.or.jp/jinjo-school-song/"
+    ],
+    "attribution_text": "岡野貞一",
+    "attribution_display_location": "曲一覧、選択中の曲、docs/RHYTHM_PUBLIC_DOMAIN.md",
+    "modification_notice": "ONKAN の短い単旋律譜。採用箇所・移調・省略は docs/RHYTHM_PUBLIC_DOMAIN.md。",
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "chart_source": "ui/rhythm-library.js",
+    "audio_source": "runtime synthesized; no imported recording",
+    "reviewer": "self review for PR #2",
+    "review_scope": "historical composition in JP/US; production release not approved"
+  },
+  {
+    "content_id": "arcade/oborozuki",
+    "title": "朧月夜",
+    "composer": "岡野貞一",
+    "source_url": "https://dc.lib.hiroshima-u.ac.jp/da/ja/4078",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "not applicable: expired composition copyright",
+    "license_url": {
+      "JP": "https://www.bunka.go.jp/seisaku/chosakuken/hokaisei/kantaiheiyo_chosakuken/1411890.html",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "https://dc.lib.hiroshima-u.ac.jp/da/ja/4078",
+      "https://warabe.or.jp/jinjo-school-song/"
+    ],
+    "attribution_text": "岡野貞一",
+    "attribution_display_location": "曲一覧、選択中の曲、docs/RHYTHM_PUBLIC_DOMAIN.md",
+    "modification_notice": "ONKAN の短い単旋律譜。採用箇所・移調・省略は docs/RHYTHM_PUBLIC_DOMAIN.md。",
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "chart_source": "ui/rhythm-library.js",
+    "audio_source": "runtime synthesized; no imported recording",
+    "reviewer": "self review for PR #2",
+    "review_scope": "historical composition in JP/US; production release not approved"
+  },
+  {
+    "content_id": "arcade/furusato",
+    "title": "故郷",
+    "composer": "岡野貞一",
+    "source_url": "https://dc.lib.hiroshima-u.ac.jp/da/ja/4078",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "not applicable: expired composition copyright",
+    "license_url": {
+      "JP": "https://www.bunka.go.jp/seisaku/chosakuken/hokaisei/kantaiheiyo_chosakuken/1411890.html",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "https://dc.lib.hiroshima-u.ac.jp/da/ja/4078",
+      "https://warabe.or.jp/jinjo-school-song/"
+    ],
+    "attribution_text": "岡野貞一",
+    "attribution_display_location": "曲一覧、選択中の曲、docs/RHYTHM_PUBLIC_DOMAIN.md",
+    "modification_notice": "ONKAN の短い単旋律譜。採用箇所・移調・省略は docs/RHYTHM_PUBLIC_DOMAIN.md。",
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "chart_source": "ui/rhythm-library.js",
+    "audio_source": "runtime synthesized; no imported recording",
+    "reviewer": "self review for PR #2",
+    "review_scope": "historical composition in JP/US; production release not approved"
+  },
+  {
+    "content_id": "arcade/momiji",
+    "title": "紅葉",
+    "composer": "岡野貞一",
+    "source_url": "https://dc.lib.hiroshima-u.ac.jp/da/ja/4102",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "not applicable: expired composition copyright",
+    "license_url": {
+      "JP": "https://www.bunka.go.jp/seisaku/chosakuken/hokaisei/kantaiheiyo_chosakuken/1411890.html",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "https://dc.lib.hiroshima-u.ac.jp/da/ja/4102",
+      "https://ndlsearch.ndl.go.jp/books/R100000002-I000008386849"
+    ],
+    "attribution_text": "岡野貞一",
+    "attribution_display_location": "曲一覧、選択中の曲、docs/RHYTHM_PUBLIC_DOMAIN.md",
+    "modification_notice": "ONKAN の短い単旋律譜。採用箇所・移調・省略は docs/RHYTHM_PUBLIC_DOMAIN.md。",
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "chart_source": "ui/rhythm-library.js",
+    "audio_source": "runtime synthesized; no imported recording",
+    "reviewer": "self review for PR #2",
+    "review_scope": "historical composition in JP/US; production release not approved"
+  }
+]

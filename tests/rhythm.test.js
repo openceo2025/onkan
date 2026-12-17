@@ -9,7 +9,7 @@ const { buildRhythmPreview } = require("../scripts/build_rhythm_preview.js");
 
 test("the original tracks have unique input keys, a one-beat call and a non-overlapping hit window", async () => {
   const { TRACKS, composeRound } = await score;
-  for (const track of TRACKS) for (const speed of [1, 0.8]) {
+  for (const track of TRACKS.filter((t) => t.original)) for (const speed of [1, 0.8]) {
     const round = composeRound(track.id, speed);
     assert.equal(new Set(round.pitches.map((p) => p.code)).size, track.keys);
     assert.equal(round.bpm, Math.round(track.bpm * speed));
@@ -149,4 +149,92 @@ test("offline preview is built from the actual arcade and has no dependency on t
   for (const first of ["朝焼けのパルス", "星をまわる夜", "function acousticClock", "function createJudge"]) assert.ok(html.includes(first));
   const script = /<script[^>]*>([\s\S]*?)<\/script>/.exec(html)[1];
   assert.doesNotThrow(() => new vm.Script(script));
+});
+
+test("all twenty historic phrases use real keys, keep their relative rhythm and can be played through", async () => {
+  const { TRACKS, PITCHES, composeRound, createJudge } = await score;
+  const { MELODIES, melodyParts } = await import("../ui/rhythm-library.js");
+  assert.equal(TRACKS.length, 22);
+  assert.equal(MELODIES.length, 20);
+  assert.equal(new Set(TRACKS.map(t => t.id)).size, TRACKS.length);
+  assert.equal(new Set(MELODIES.map(t => t.phrase)).size, MELODIES.length);
+  const tally = {};
+  for (const song of MELODIES) {
+    tally[song.category] = (tally[song.category] || 0) + 1;
+    assert.ok(song.published <= 1914 && song.published >= 1785);
+    if (song.died !== null) assert.ok(song.died < 1942);
+    const parsed = melodyParts(song.phrase);
+    for (const speed of [1, 0.8]) {
+      const r = composeRound(song.id, speed);
+      const never = createJudge(r);
+      const judge = createJudge(r);
+      assert.ok(r.duration >= 12 && r.duration <= 75, song.id + " " + speed);
+      assert.ok(r.pitches.length >= 3 && r.pitches.length <= 10);
+      assert.equal(new Set(r.pitches.map(p => p.code)).size, r.pitches.length);
+      assert.equal(r.chart.length, parsed.notes.length);
+      const used = [...new Set(r.chart.map(c => c.note))].sort();
+      assert.deepEqual(r.pitches.map(p => p.note).sort(), used);
+      const gain = (r.chart[1].hit - r.chart[0].hit) / (parsed.notes[1].at - parsed.notes[0].at);
+      for (const cue of r.chart) {
+        const source = parsed.notes[cue.index];
+        assert.equal(source.note, cue.note);
+        assert.ok(PITCHES.some(p => p.note === cue.note));
+        assert.ok(cue.length > 0 && cue.length < r.secondsPerBeat);
+        assert.ok(Math.abs(cue.hit - r.chart[0].hit - (source.at - parsed.notes[0].at) * gain) < 1e-8, song.id);
+        if (cue.index) {
+          const prior = r.chart[cue.index - 1];
+          assert.ok(cue.call > prior.hit + 0.195, song.id + " call overlaps previous hit");
+          assert.ok(cue.hit - prior.hit > 0.39, song.id + " hit windows overlap");
+        }
+        assert.equal(judge.strike(cue.note, cue.hit).row.kind, "perfect", song.id);
+      }
+      assert.equal(judge.summary().score, 100000);
+      assert.equal(judge.summary().bestCombo, r.chart.length);
+      assert.equal(never.advance(r.duration).length, r.chart.length);
+      assert.equal(never.summary().score, 0);
+    }
+  }
+  assert.deepEqual(tally,{ classical:7, world:8, japan:5 });
+  assert.throws(() => melodyParts("Z8b"), RangeError);
+});
+
+test("audition plays a real phrase, disappears on cancel and cannot overlap the round", async () => {
+  const { composeRound, midiForPitch, pitchFrequency } = await score;
+  const { createSoundboard } = await audio;
+  const ctx = fakeAudio();
+  const sb = createSoundboard(() => ctx);
+  await sb.wake();
+  const round = composeRound("furusato");
+  const length = sb.listenPhrase(round);
+  assert.ok(length > 5 && length < 12);
+  const preview = ctx.sources.slice();
+  assert.ok(preview.length >= 18);
+  assert.equal(preview[0].frequency.value,pitchFrequency(midiForPitch(round.chart[0].note)));
+  assert.ok(Math.abs(preview[3].when-preview[0].when-60/round.track.previewBpm) < 1e-8);
+  sb.start(round);
+  assert.ok(ctx.gains[0].disconnected);
+  assert.ok(preview.every(s => s.stopped.length === 2));
+  sb.stop();
+});
+
+test("every new melody has its own public-domain evidence record and follows the offline audio policy", async () => {
+  const ledger = require("../docs/RHYTHM_LICENSE_LEDGER.json");
+  const { MELODIES } = await import("../ui/rhythm-library.js");
+  assert.equal(ledger.length, MELODIES.length);
+  for (const melody of MELODIES) {
+    const record = ledger.find(r => r.content_id === "arcade/" + melody.id);
+    assert.ok(record, melody.id);
+    assert.equal(record.title, melody.name);
+    assert.equal(record.composer, melody.composer);
+    assert.equal(record.license_type, "PUBLIC_DOMAIN");
+    assert.ok(record.license_version);
+    assert.match(record.source_url, /^https:\/\//);
+    assert.deepEqual(Object.keys(record.license_url).sort(), ["JP", "US"]);
+    assert.ok(record.license_proof.length >= 2);
+    assert.ok(record.modification_notice && record.attribution_display_location);
+    assert.equal(record.commercial_use_allowed, true);
+    assert.equal(record.derivative_allowed, true);
+    assert.equal(record.additional_restrictions_added, false);
+    assert.equal(record.audio_source, "runtime synthesized; no imported recording");
+  }
 });

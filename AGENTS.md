@@ -174,7 +174,7 @@ Get-NetTCPConnection -LocalPort 8443 | ForEach-Object { Stop-Process -Id $_.Owni
   - 練習は「画面の鍵盤で」（タッチ・クリック、A/W/S/E...、フォーカスした鍵で Enter / Space）と「ピアノで」。マイクの確認中の試し弾きは採点・反応時間・マイク集計に含めない。画面の鍵盤へ切り替えるとマイクを止める。
   - 練習後は結果画面で正答率、反応時間、見直す音を確認する。「聴きくらべ」は各問題の最初の誤答と譜面の音を既存の鍵盤音で鳴らす。比較用の組はその画面だけに使い、結果 API・未送信の置き場・手帳に入れない。録音しない。
 - `/rhythm.html`（音あてビート）
-  - ログイン不要の音ゲー。1 拍前の呼びかけ音を聴いて、マーカーが HIT の線に来たら同じ音を返す。スマホのタッチ、PC の A/S/D（曲により F/G）、鍵を選んで Enter / Space。
+  - ログイン不要の音ゲー。1 拍前の呼びかけ音を聴いて、マーカーが HIT の線に来たら同じ音を返す。オリジナル2曲と歴史的な旋律20曲。ジャンル・曲名の絞り込み、試聴、スマホのタッチ・PCキー・Enter / Space に対応。追加曲の原譜と日米の保護期間は \`docs/RHYTHM_PUBLIC_DOMAIN.md\`。
   - 音は Web Audio で合成。出力のタイムスタンプを描画と判定で共有する。マイク・音源の取得・API・保存なし。スコアは音とタイミングのゲーム結果で、教室の成績や絶対音感の測定値ではない。
   - `npm run build:rhythm` で同じ実装のオフライン HTML を生成。確認は `docs/RHYTHM_ARCADE.md`。
 - `/legacy/original/`（`features.legacy_app` が `true` の development だけで配る。staging と production では 404。2026-12-10、WP-5）

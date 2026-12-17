@@ -68,6 +68,7 @@ const ROOT_PUBLIC_FILES = new Set([
   "/ui/rhythm.js",
   "/ui/rhythm-audio.js",
   "/ui/rhythm-score.js",
+  "/ui/rhythm-library.js",
   "/styles.css",
   "/app.js",
   "/pitch-engine.js",

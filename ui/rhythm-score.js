@@ -1,14 +1,24 @@
+import { MELODIES, melodyParts } from "./rhythm-library.js";
+
 // オリジナル譜面。各組は [返す拍, 音名]。呼びかけは必ず 1 拍前。
 // 画面のマーカーには音名を含めず、譜面・音源・採点を同じ秒単位の時間軸から作る。
-export const PITCHES = Object.freeze([
-  { note: "C4", ja: "ド", letter: "C", code: "KeyA", key: "A", midi: 60 },
-  { note: "D4", ja: "レ", letter: "D", code: "KeyS", key: "S", midi: 62 },
-  { note: "E4", ja: "ミ", letter: "E", code: "KeyD", key: "D", midi: 64 },
-  { note: "F4", ja: "ファ", letter: "F", code: "KeyF", key: "F", midi: 65 },
-  { note: "G4", ja: "ソ", letter: "G", code: "KeyG", key: "G", midi: 67 }
-].map(Object.freeze));
+const KEY_ROWS = [
+  ["C4", "ド", "A", 60], ["C#4", "ド♯", "W", 61],
+  ["D4", "レ", "S", 62], ["D#4", "レ♯", "E", 63],
+  ["E4", "ミ", "D", 64], ["F4", "ファ", "F", 65],
+  ["F#4", "ファ♯", "T", 66], ["G4", "ソ", "G", 67],
+  ["G#4", "ソ♯", "Y", 68], ["A4", "ラ", "H", 69],
+  ["A#4", "ラ♯", "U", 70], ["B4", "シ", "J", 71],
+  ["C5", "ド", "K", 72], ["C#5", "ド♯", "O", 73],
+  ["D5", "レ", "L", 74], ["D#5", "レ♯", "P", 75], ["E5", "ミ", ";", 76]
+];
 
-export const TRACKS = Object.freeze([
+export const PITCHES = Object.freeze(KEY_ROWS.map(([note, ja, key, midi]) => Object.freeze({
+  note, ja, key, midi, code: key === ";" ? "Semicolon" : "Key" + key,
+  letter: note.replace("#", "♯"), high: midi >= 72, sharp: note.includes("#")
+})));
+
+const ORIGINALS = [
   Object.freeze({
     id: "dawn", number: "01", name: "朝焼けのパルス", subtitle: "DAWN PULSE", bpm: 100, keys: 3,
     level: "はじめて", description: "ド・レ・ミ。ゆったりしたビート。", bars: 8,
@@ -31,6 +41,28 @@ export const TRACKS = Object.freeze([
       [44, "E4"], [46, "D4"], [48.5, "G4"], [50, "C4"]
     ].map(Object.freeze))
   })
+];
+
+function fromMelody(melody, i) {
+  const phrase = melodyParts(melody.phrase);
+  // 短い音符が来ても次の呼びかけが前の許容窓と重ならないよう、曲全体を同じ倍率で伸ばす。
+  // 付点や八分の比は保ち、休符の音は出さない。通常の速さの試聴は元の拍で鳴らす。
+  const stretch = Math.ceil(3 / phrase.shortestGap) / 2;
+  const pattern = phrase.notes.map(({ at, note, length }) => Object.freeze([4 + at * stretch, note, length * stretch]));
+  const noteCount = new Set(pattern.map((item) => item[1])).size;
+  return Object.freeze({
+    ...melody, number: String(i + 3).padStart(2, "0"), keys: noteCount, original: false,
+    subtitle: melody.category === "classical" ? "CLASSICS" : melody.category === "japan" ? "日本の唱歌" : "WORLD SONGS",
+    level: noteCount <= 4 ? "かんたん" : noteCount <= 6 ? "ふつう" : "チャレンジ",
+    description: melody.composer + " · " + melody.section,
+    endBeat: Math.ceil(4 + phrase.total * stretch) + 1,
+    pattern: Object.freeze(pattern), preview: Object.freeze(phrase.notes.map(Object.freeze))
+  });
+}
+
+export const TRACKS = Object.freeze([
+  ...ORIGINALS.map((track) => Object.freeze({ ...track, category: "original", composer: "ONKAN", original: true })),
+  ...MELODIES.map(fromMelody)
 ]);
 
 const ROUND_SPEEDS = Object.freeze([1, 0.8]);
@@ -43,12 +75,15 @@ export function composeRound(trackId, speed = 1) {
   if (!track || !ROUND_SPEEDS.includes(speed)) throw new RangeError("unknown track or tempo");
   const bpm = Math.round(track.bpm * speed);
   const secondsPerBeat = 60 / bpm;
-  const endBeat = 4 + track.bars * 4;
+  const endBeat = track.endBeat ?? 4 + track.bars * 4;
+  const used = new Set(track.pattern.map((entry) => entry[1]));
   return {
     track, speed, bpm, secondsPerBeat, endBeat, duration: endBeat * secondsPerBeat,
-    pitches: PITCHES.slice(0, track.keys),
-    chart: track.pattern.map(([beat, note], index) => ({
-      index, beat, note, call: (beat - 1) * secondsPerBeat, hit: beat * secondsPerBeat
+    pitches: track.original ? PITCHES.filter((pitch) => !pitch.sharp && !pitch.high).slice(0, track.keys)
+      : PITCHES.filter((pitch) => used.has(pitch.note)),
+    chart: track.pattern.map(([beat, note, held], index) => ({
+      index, beat, note, call: (beat - 1) * secondsPerBeat, hit: beat * secondsPerBeat,
+      length: held === undefined ? undefined : Math.min(0.62, held * secondsPerBeat * 0.77, secondsPerBeat * 0.90)
     }))
   };
 }

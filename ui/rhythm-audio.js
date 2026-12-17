@@ -145,13 +145,14 @@ export function createSoundboard(factory = () => {
         }
         noise(group, 0.025 * beatGain, 6350, t, 0.065);
         noise(group, 0.016 * beatGain, 7200, t + beatLength * 0.5, 0.04);
-        if (part === 0 || (glass && part === 2)) {
+        // 既存のオリジナル曲ではベースを残す。名曲の設問には原譜の調に合わない和音を足さない。
+        if (round.track.original && (part === 0 || (glass && part === 2))) {
           const bass = glass ? [36, 45, 41, 43] : [36, 41, 45, 43];
           const f = pitchFrequency(bass[Math.floor((beat - 4) / 4) % bass.length]);
           osc(group, "triangle", f, 0.095 * beatGain, t, beatLength * (glass ? 0.79 : 1.63));
         }
       }
-      for (const cue of round.chart) mallet(group, cue.note, t0 + cue.call, { glass });
+      for (const cue of round.chart) mallet(group, cue.note, t0 + cue.call, { glass, length: cue.length });
       return t0;
     } catch (err) {
       stop();
@@ -166,6 +167,29 @@ export function createSoundboard(factory = () => {
     mallet(preview, note, nowTime() + 0.005, { length: 0.65 });
   }
 
+  function stopPreview() {
+    preview?.stop();
+    preview = null;
+  }
+
+  function listenPhrase(round) {
+    if (!ctx || ctx.state !== "running") return 0;
+    stopPreview();
+    preview = newGroup(0.74);
+    const t0 = nowTime() + 0.026;
+    const spacing = 60 / (round.track.previewBpm || round.track.bpm);
+    const phrase = round.track.preview || round.chart.map((cue) => ({ at: cue.beat - 4, note: cue.note, length: 1 }));
+    let length = 0;
+    for (const item of phrase) {
+      const at = item.at * spacing;
+      if (at > 11.1) break;
+      const duration = Math.max(0.08, Math.min(11.8 - at, item.length * spacing * 0.93));
+      mallet(preview, item.note, t0 + at, { glass: round.track.id === "orbit", length: duration });
+      length = at + duration;
+    }
+    return length + 0.04;
+  }
+
   function answer(note, kind) {
     if (!group || ctx.state !== "running") return;
     const t = nowTime() + 0.003;
@@ -176,5 +200,5 @@ export function createSoundboard(factory = () => {
     }
   }
 
-  return { wake, start, stop, listen, answer, get context() { return ctx; } };
+  return { wake, start, stop, listen, listenPhrase, stopPreview, answer, get context() { return ctx; } };
 }

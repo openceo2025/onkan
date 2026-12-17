@@ -4,7 +4,10 @@ import { acousticClock, createSoundboard } from "./rhythm-audio.js";
 const $r = (id) => document.getElementById(id);
 const sound = createSoundboard();
 const bests = new Map(); // このタブを離れたら消える。教室や端末のストレージへは書き込まない。
-const state = { view: "lobby", selected: TRACKS[0].id, token: 0, asking: false, running: null, observed: null, animation: 0 };
+const state = {
+  view: "lobby", selected: TRACKS[0].id, token: 0, asking: false, running: null, observed: null, animation: 0,
+  excerpt: false, excerptTimer: 0
+};
 const info = {
   perfect: ["PERFECT", "ぴったり"], great: ["GREAT", "いいタイミング"], catch: ["GOOD", "音は合ってる"],
   wrong: ["WRONG NOTE", "ちがう音"], skip: ["MISS", "打鍵なし"]
@@ -24,7 +27,8 @@ function btn(className, text) {
 }
 
 function noteName(note) {
-  return PITCHES.find((p) => p.note === note)?.ja || "—";
+  const pitch = PITCHES.find((p) => p.note === note);
+  return pitch ? (pitch.high ? "高い" : "") + pitch.ja : "—";
 }
 
 function options() {
@@ -49,6 +53,7 @@ function stop() {
   cancelAnimationFrame(state.animation);
   state.animation = 0;
   state.running = null;
+  clearExcerpt();
   sound.stop();
   $r("start").disabled = $r("retry").disabled = false;
 }
@@ -72,6 +77,7 @@ function drawTrackList() {
   $r("tracks").replaceChildren(...TRACKS.map((track) => {
     const entry = btn("track", "");
     entry.dataset.track = track.id;
+    entry.dataset.genre = track.category;
     entry.addEventListener("click", () => choose(track.id));
     const disc = node("span", "disc", track.number);
     disc.setAttribute("aria-hidden", "true");
@@ -86,9 +92,30 @@ function drawTrackList() {
   }));
 }
 
+function normalized(text) {
+  return text.normalize("NFKC").toLowerCase().replace(/[ぁ-ゖ]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0x60))
+    .replace(/[^\p{L}\p{N}]/gu, "");
+}
+
+function filterTracks() {
+  const genre = $r("genre").value;
+  const query = normalized($r("track-search").value);
+  let matches = [];
+  for (const [i, track] of TRACKS.entries()) {
+    const haystack = normalized([track.name, track.composer, track.aliases || "", track.subtitle].join(" "));
+    const hit = (genre === "all" || track.category === genre) && haystack.includes(query);
+    $r("tracks").children[i].hidden = !hit;
+    if (hit) matches.push(track.id);
+  }
+  $r("track-count").textContent = matches.length + " / " + TRACKS.length + " 曲";
+  $r("no-tracks").hidden = matches.length > 0;
+  $r("tracks").hidden = matches.length === 0;
+  if (matches.length && !matches.includes(state.selected)) choose(matches[0]);
+}
+
 function drawLobby() {
   const { round } = options();
-  document.body.dataset.track = round.track.id;
+  setTheme(round.track);
   for (const el of $r("tracks").children) {
     const choice = el.dataset.track === round.track.id;
     const current = composeRound(el.dataset.track, round.speed);
@@ -97,10 +124,25 @@ function drawLobby() {
   }
   if ($r("preview-keys").dataset.track !== round.track.id) {
     $r("preview-keys").dataset.track = round.track.id;
-    $r("preview-keys").replaceChildren(...drawPads(round.pitches));
+    mountPads($r("preview-keys"), round.pitches);
   }
-  $r("key-label").textContent = round.pitches.map((p) => p.key).join(" · ");
+  $r("selected-song").textContent = round.track.name;
+  $r("track-credit").textContent = round.track.original ? "ONKAN オリジナル"
+    : round.track.composer + "　/　" + round.track.published + "年の刊行資料あり　/　" + round.track.section;
+  $r("key-label").textContent = round.pitches.length + " 鍵";
   $r("start-details").textContent = "約" + Math.round(round.duration) + "秒";
+}
+
+function setTheme(track) {
+  document.body.dataset.track = track.id;
+  document.body.dataset.genre = track.category;
+}
+
+function mountPads(container, pitches) {
+  container.classList.toggle("many-pads", pitches.length > 6);
+  container.style.setProperty("--columns", String(pitches.length));
+  container.style.setProperty("--compact-columns", String(Math.ceil(pitches.length / 2)));
+  container.replaceChildren(...drawPads(pitches));
 }
 
 function drawPads(pitches) {
@@ -109,9 +151,11 @@ function drawPads(pitches) {
     button.dataset.key = pitch.code;
     button.dataset.note = pitch.note;
     button.dataset.pitch = pitch.letter;
-    button.setAttribute("aria-label", pitch.ja + " (" + pitch.key + " キー)");
+    button.classList.toggle("accidental", pitch.sharp);
+    button.setAttribute("aria-label", noteName(pitch.note) + " (" + pitch.key + " キー)");
     button.setAttribute("aria-keyshortcuts", pitch.key);
     button.append(node("span", "pad-dot"), node("b", "", pitch.ja), node("kbd", "", pitch.key));
+    if (pitch.high) button.append(node("small", "pad-high", "高"));
     // pointerdown で発音して遅れを抑える。Enter / Space / 支援機能の click も受け付ける。
     button.addEventListener("pointerdown", (event) => {
       if (event.button === 0) input(pitch.note, event.timeStamp);
@@ -129,12 +173,47 @@ function drawPads(pitches) {
 let lastPreview = 0;
 async function audition(note, screen) {
   const token = state.token;
+  clearExcerpt();
   const latest = ++lastPreview;
   try {
     await sound.wake();
     if (token === state.token && latest === lastPreview && state.view === screen && !state.asking) sound.listen(note);
   } catch {
     if (token === state.token) $r(screen + "-status").textContent = "音を鳴らせません。ブラウザで音の出力を確認してください。";
+  }
+}
+
+function clearExcerpt() {
+  lastPreview += 1;
+  clearTimeout(state.excerptTimer);
+  state.excerpt = false;
+  state.excerptTimer = 0;
+  sound.stopPreview();
+  const button = $r("listen-excerpt");
+  button.textContent = "♪ 試聴";
+  button.setAttribute("aria-pressed", "false");
+}
+
+async function listenExcerpt() {
+  if (state.asking || state.view !== "lobby") return;
+  const wasPlaying = state.excerpt;
+  clearExcerpt();
+  if (wasPlaying) return;
+  const seq = lastPreview;
+  const token = state.token;
+  const { round } = options();
+  const button = $r("listen-excerpt");
+  state.excerpt = true;
+  button.textContent = "■ 試聴を止める";
+  button.setAttribute("aria-pressed", "true");
+  try {
+    await sound.wake();
+    if (seq !== lastPreview || token !== state.token || state.view !== "lobby") return;
+    state.excerptTimer = setTimeout(clearExcerpt, sound.listenPhrase(round) * 1000);
+  } catch {
+    if (seq !== lastPreview || token !== state.token) return;
+    clearExcerpt();
+    $r("lobby-status").textContent = "試聴できません。ブラウザの音声出力を確認してください。";
   }
 }
 
@@ -183,10 +262,10 @@ async function start() {
 
 function preparePlay(game) {
   const { round } = game;
-  document.body.dataset.track = round.track.id;
+  setTheme(round.track);
   $r("playing-meta").textContent = round.track.subtitle + " / " + round.bpm + " BPM" + (game.guide ? " / GUIDE" : "");
   $r("playing-title").textContent = round.track.name;
-  $r("pads").replaceChildren(...drawPads(round.pitches));
+  mountPads($r("pads"), round.pitches);
   $r("notes").replaceChildren();
   $r("judgment").replaceChildren();
   $r("countdown").hidden = false;
@@ -384,7 +463,7 @@ document.addEventListener("keydown", (e) => {
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) return;
   if (state.running || state.asking) quit("画面を離れたため中断しました。最初から遊び直せます。");
-  else { state.token += 1; sound.stop(); }
+  else { state.token += 1; clearExcerpt(); sound.stop(); }
 });
 window.addEventListener("pagehide", () => {
   if (state.running || state.asking) quit();
@@ -392,6 +471,9 @@ window.addEventListener("pagehide", () => {
 });
 
 $r("start").addEventListener("click", start);
+$r("listen-excerpt").addEventListener("click", listenExcerpt);
+$r("genre").addEventListener("change", filterTracks);
+$r("track-search").addEventListener("input", filterTracks);
 $r("retry").addEventListener("click", start);
 $r("quit").addEventListener("click", () => quit());
 $r("return").addEventListener("click", () => quit());
@@ -401,4 +483,5 @@ if (location.protocol === "file:" || document.documentElement.hasAttribute("data
   $r("offline-label").hidden = false;
 }
 drawTrackList();
+filterTracks();
 drawLobby();

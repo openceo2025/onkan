@@ -38,11 +38,27 @@
         </div>
         <div class="lobby-main">
           <section aria-labelledby="tracks-title" class="pick">
-            <div class="section-title"><h2 id="tracks-title">曲を選ぶ</h2><span>02 TRACKS</span></div>
+            <div class="section-title"><h2 id="tracks-title">曲を選ぶ</h2><span id="track-count" role="status"></span></div>
+            <div class="track-filters">
+              <label><span class="sr">ジャンル</span><select id="genre">
+                <option value="all">すべて</option>
+                <option value="classical">クラシック</option>
+                <option value="japan">日本の唱歌</option>
+                <option value="world">世界の歌</option>
+                <option value="original">オリジナル</option>
+              </select></label>
+              <label><span class="sr">曲名・作曲者を検索</span><input id="track-search" type="search" maxlength="80" placeholder="曲名・作曲者を検索"></label>
+            </div>
             <div id="tracks" class="tracks" role="group" aria-label="曲を選ぶ"></div>
+            <p id="no-tracks" class="sub" hidden>見つかりません。別の曲名やジャンルで探せます。</p>
           </section>
           <div class="start-box">
-            <div class="section-title"><h2>鳴らしてみる</h2><span id="key-label">A S D</span></div>
+            <div class="selection">
+              <div><p class="cap">選択中</p><strong id="selected-song"></strong></div>
+              <button type="button" class="secondary listen-excerpt" id="listen-excerpt" aria-pressed="false">♪ 試聴</button>
+            </div>
+            <p class="sub track-credit" id="track-credit"></p>
+            <div class="section-title"><h2>鍵盤を試す</h2><span id="key-label">A S D</span></div>
             <div id="preview-keys" class="pads preview-pads" role="group" aria-label="音を試せる鍵盤"></div>
             <div class="controls">
               <label class="switch"><input type="checkbox" id="slow"><span>ゆっくり</span></label>

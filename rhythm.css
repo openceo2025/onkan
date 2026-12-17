@@ -303,3 +303,62 @@ body[data-view="play"] main { flex: 1 1 auto; min-height: 0; }
   .cue-glow { opacity: .5; }
   .hit-line::after { box-shadow: none; }
 }
+
+/* 曲が増えても、選んだ曲と開始ボタンは一覧の外に置く。 */
+.sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+body[data-genre="classical"] { --accent: #ffe0a2; --accent-rgb: 255, 224, 162; --accent-dim: #423321; }
+body[data-genre="japan"] { --accent: #a6f1ad; --accent-rgb: 166, 241, 173; --accent-dim: #204339; }
+body[data-genre="world"] { --accent: #cbb9ff; --accent-rgb: 203, 185, 255; --accent-dim: #392e54; }
+.track-filters { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; margin-bottom: 9px; }
+.track-filters :is(input, select) {
+  width: 100%; min-height: 40px; border-radius: 7px; border: 1px solid #506080; padding: 6px 9px;
+  color: var(--ink); background-color: #1b2340; font: 650 13px system-ui, sans-serif;
+}
+.track-filters input::placeholder { color: #bdc8e4; opacity: 1; }
+.pick .tracks { max-height: clamp(168px, 34dvh, 328px); overflow-y: auto; padding: 3px 4px 3px 3px; scrollbar-color: #66789f #171e37; }
+.track-meta { line-height: 1.4; }
+.track[data-genre="japan"] .disc { color: #cbffcb; background: radial-gradient(circle, #234537 28%, #36564a 29% 39%, #243a35 42% 55%, #385953 56%); }
+.track[data-genre="classical"] .disc { color: #ffe8a9; background: radial-gradient(circle, #594126 28%, #6e5540 29% 39%, #3d3429 42% 55%, #605140 56%); }
+.track[data-genre="world"] .disc { color: #d9ccff; background: radial-gradient(circle, #44294e 28%, #604877 29% 39%, #362a48 42% 55%, #584775 56%); }
+.selection { display: flex; align-items: center; justify-content: space-between; gap: 9px; margin-bottom: 2px; }
+.selection div { min-width: 0; }
+.selection .cap { margin-bottom: 2px; font-size: 9px; }
+.selection strong { font-size: 16px; font-weight: 840; }
+.listen-excerpt { min-height: 40px; font-size: 12px; padding: 7px 10px; white-space: nowrap; }
+.listen-excerpt[aria-pressed="true"] { color: #0b1921; background: var(--accent); border-color: var(--accent); }
+.track-credit { margin: 2px 0 11px; }
+.pad-high { position: absolute; inset: 5px 6px auto auto; font-size: 10px; color: var(--muted); }
+.pad.accidental { background: linear-gradient(155deg, #262f4a, #0b122b); }
+.pad.accidental.pressed { animation: pad-flash .34s both ease-out; }
+.preview-pads .pad-high { inset: 1px 4px auto auto; font-size: 9px; }
+@media (max-width: 800px) {
+  .many-pads { display: grid; grid-template-columns: repeat(var(--compact-columns, 5), minmax(0, 1fr)); }
+  .many-pads .pad { min-height: 49px; }
+  .many-pads .pad b { font-size: 17px; }
+  .preview-pads.many-pads .pad { min-height: 40px; }
+}
+@media (max-width: 640px) {
+  .track-filters :is(input, select) { min-height: 42px; font-size: 16px; } /* iOS の入力時ズームを避ける。 */
+  .track-filters { margin-bottom: 5px; }
+  .pick .tracks { max-height: 121px; }
+  .track-desc b { font-size: 13px; }
+  .track-pace b { font-size: 10px; }
+  .track-credit { margin-bottom: 7px; }
+  .selection strong { font-size: 14px; }
+  .selection .listen-excerpt { min-height: 44px; }
+}
+@media (max-width: 640px) and (max-height: 700px) {
+  .hero { padding-block: 12px; }
+  .hero h1 { margin-top: 7px; font-size: clamp(24px, 8vw, 40px); }
+  .hero-copy { margin-top: 6px; }
+  .hero-art { opacity: .42; }
+  .how { display: none; }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .many-pads { display: grid; grid-template-columns: repeat(var(--columns, 9), minmax(0, 1fr)); }
+  .many-pads .pad { min-height: 46px; }
+  .many-pads .pad b { font-size: 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pad.accidental.pressed { animation: none; }
+}
