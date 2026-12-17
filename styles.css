@@ -432,6 +432,10 @@ body[data-screen="welcome"] .view { min-height: 100vh; }
 .today .stamps-caption, .today .eyebrow, .result .eyebrow, .result .stat-label { color: #71644f; }
 .today .stamps-caption { text-wrap: balance; word-break: auto-phrase; }
 .lesson-preview { padding: 22px 18px 8px; transform: rotate(1.2deg); justify-self: center; }
+.arcade-door { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 12px; min-height: 44px;
+  padding: 9px 13px; border: 1px solid #3b5369; border-radius: 9px; color: #e7fff7; background: #1b2942; text-decoration: none; font-size: 14px; font-weight: 700; }
+.arcade-door span { color: #b8eadc; font-size: 11px; text-align: right; }
+.arcade-door:hover { background: #293c59; }
 .today-tip { margin: 18px 0 0 18px; padding: 14px 16px; border-radius: 12px; background: var(--paper-2); font-size: 15px; color: var(--ink-2); }
 .tip-mark { display: inline-block; font-weight: 700; color: var(--indigo); margin-right: 10px; font-size: 13px; letter-spacing: .08em; }
 

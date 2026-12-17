@@ -624,7 +624,8 @@ function renderWelcome({ notice = "", tab = "student" } = {}) {
         "紙の楽譜と同じ約束で彫った譜面を、左から右へ読んで、あなたのピアノで答えます。",
         "正解には先生の赤ペンの丸。よく読めた日には、はなまる。"),
       notice ? h("p", { class: "notice", role: "alert" }, notice) : null,
-      entryCard(tab)),
+      entryCard(tab),
+      h("a", { class: "arcade-door", href: "./rhythm.html" }, "♪ 音あてビートで遊ぶ", h("span", null, "ログイン不要　↗"))),
     h("div", { class: "welcome-visual" }, welcomeStage()));
 
   const features = h("section", { class: "welcome-features" },
@@ -777,7 +778,8 @@ async function renderHome() {
           } }, icon("mic"), "ピアノで"),
           weakCount(p) >= 2 ? h("button", { class: "btn ghost", type: "button", onClick: () => startPractice(configForWeak()) }, "苦手な音だけ") : null)),
       preview),
-    h("p", { class: "today-tip" }, h("span", { class: "tip-mark" }, "先生のひとこと"), step.tip));
+    h("p", { class: "today-tip" }, h("span", { class: "tip-mark" }, "先生のひとこと"), step.tip),
+    h("a", { class: "arcade-door", href: "./rhythm.html" }, "♪ 音あてビートで遊ぶ", h("span", null, "自由にプレイ　↗")));
 
   // ---- 宿題 ----
   const hw = h("section", { class: "homework", "data-section": "homework" },

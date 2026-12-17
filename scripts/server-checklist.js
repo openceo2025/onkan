@@ -15,6 +15,11 @@ const ROOT_WAVS = Array.from({ length: 17 }, (_, i) => `/wav/${String(40 + i).pa
 const MUST_SERVE = [
   "/",
   "/index.html",
+  "/rhythm.html",
+  "/rhythm.css",
+  "/ui/rhythm.js",
+  "/ui/rhythm-audio.js",
+  "/ui/rhythm-score.js",
   "/styles.css",
   "/app.js",
   "/pitch-engine.js",
@@ -64,6 +69,8 @@ const MUST_NOT_SERVE = [
   // ui/ の ES モジュールを Node が読むための印（WP-4a）。画面は使わない。
   "/ui/package.json",
   "/scripts/verify_server.js",
+  "/scripts/build_rhythm_preview.js",
+  "/dist/Onkan-Arcade.html",
   "/scripts/admin.js",
   "/scripts/smoke.js",
   "/scripts/backup.js",

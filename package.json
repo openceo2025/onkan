@@ -10,6 +10,7 @@
     "dev:https": "node scripts/dev_https.js",
     "cert:dev": "node scripts/ensure_dev_cert.js",
     "test": "node --test",
+    "build:rhythm": "node scripts/build_rhythm_preview.js",
     "verify:server": "node scripts/verify_server.js",
     "report:pitch": "node scripts/generate_pitch_eval_report.js",
     "report:corpus": "node scripts/run_pitch_corpus.js",

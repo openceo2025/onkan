@@ -1,0 +1,152 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const vm = require("node:vm");
+const score = import("../ui/rhythm-score.js");
+const audio = import("../ui/rhythm-audio.js");
+const { buildRhythmPreview } = require("../scripts/build_rhythm_preview.js");
+
+test("the original tracks have unique input keys, a one-beat call and a non-overlapping hit window", async () => {
+  const { TRACKS, composeRound } = await score;
+  for (const track of TRACKS) for (const speed of [1, 0.8]) {
+    const round = composeRound(track.id, speed);
+    assert.equal(new Set(round.pitches.map((p) => p.code)).size, track.keys);
+    assert.equal(round.bpm, Math.round(track.bpm * speed));
+    assert.equal(round.chart.length, track.id === "dawn" ? 16 : 24);
+    for (const [i, cue] of round.chart.entries()) {
+      assert.equal(cue.index, i);
+      assert.ok(round.pitches.some((p) => p.note === cue.note));
+      assert.ok(Math.abs(cue.hit - cue.call - round.secondsPerBeat) < 1e-9);
+      assert.ok(cue.call > 1 && cue.hit + 0.195 < round.duration);
+      if (i > 0) assert.ok(cue.call > round.chart[i - 1].hit + 0.195);
+    }
+  }
+  assert.throws(() => composeRound("unknown"), RangeError);
+  assert.throws(() => composeRound("dawn", 2), RangeError);
+});
+
+test("timing is graded against the sound clock, with explicit early and late edges", async () => {
+  const { composeRound, createJudge } = await score;
+  const round = composeRound("dawn");
+  for (const [dt, kind] of [[-0.196, null], [-0.195, "catch"], [-0.125, "great"], [-0.065, "perfect"], [0, "perfect"], [0.065, "perfect"], [0.125, "great"], [0.195, "catch"], [0.196, null]]) {
+    const judge = createJudge(round);
+    const cue = round.chart[0];
+    const outcome = judge.strike(cue.note, cue.hit + dt);
+    assert.equal(outcome.row?.kind || null, kind);
+    assert.equal(judge.index, dt < -0.195 ? 0 : 1);
+    assert.equal(outcome.elapsed.length, dt > 0.195 ? 1 : 0);
+  }
+});
+
+test("the first strike consumes the cue, a wrong pitch differs from a skip, and a tab still has no grade until a round", async () => {
+  const { composeRound, createJudge } = await score;
+  const round = composeRound("dawn");
+  const judge = createJudge(round);
+  const [a, b, c, d] = round.chart;
+  assert.equal(judge.summary().median, null);
+  assert.equal(judge.strike("C#4", a.hit).row, null, "unknown input key");
+  assert.equal(judge.strike(a.note, NaN).row, null, "invalid time");
+  assert.equal(judge.strike(a.note, a.hit + 0.03).row.kind, "perfect");
+  assert.equal(judge.strike(a.note, a.hit + 0.06).row, null, "pressing twice must not add a hit");
+  assert.equal(judge.strike("C4", b.hit).row.kind, "wrong");
+  assert.equal(judge.strike(b.note, b.hit + 0.17).row, null, "cannot correct a wrong guess in the same window");
+  assert.equal(judge.advance(c.hit + .2)[0].kind, "skip");
+  assert.equal(judge.strike(d.note, d.hit - .11).row.kind, "great");
+  const summary = judge.summary();
+  assert.deepEqual(summary.counts, { perfect: 1, great: 1, catch: 0, wrong: 1, skip: 1 });
+  assert.equal(summary.bestCombo, 1);
+  assert.equal(summary.matched, 2);
+  assert.equal(summary.median, 70);
+  assert.equal(summary.score, 11125);
+});
+
+test("full combo awards exactly 100000, while not touching anything leaves zero", async () => {
+  const { composeRound, createJudge } = await score;
+  for (const id of ["dawn", "orbit"]) {
+    const round = composeRound(id);
+    const judge = createJudge(round);
+    round.chart.forEach((cue) => judge.strike(cue.note, cue.hit));
+    assert.equal(judge.summary().score, 100000);
+    assert.equal(judge.summary().combo, round.chart.length);
+    assert.equal(judge.summary().grade, "S");
+    const noHits = createJudge(round);
+    noHits.advance(round.duration);
+    assert.equal(noHits.summary().counts.skip, round.chart.length);
+    assert.equal(noHits.summary().score, 0);
+  }
+});
+
+test("the latency-aware clock maps the event timestamp without using animation frames", async () => {
+  const { acousticClock } = await audio;
+  const currentTime = 20;
+  const ctx = { currentTime, getOutputTimestamp: () => ({ performanceTime: 750, contextTime: 10 }) };
+  assert.equal(acousticClock(ctx, 795, 800), 10.045);
+  assert.equal(acousticClock(ctx, 1716211000001, 800), 10.05);
+  ctx.getOutputTimestamp = () => ({ performanceTime: 0, contextTime: 0 });
+  assert.equal(acousticClock(ctx, 795, 800), 19.995);
+  ctx.getOutputTimestamp = undefined;
+  assert.equal(acousticClock(ctx, 800, 800), 20);
+});
+
+function fakeAudio() {
+  const sources = [], gains = [];
+  const param = () => ({ value: 0, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} });
+  const base = () => ({ connect(next) { return next; }, disconnect() { this.disconnected = true; } });
+  const source = () => {
+    const item = { ...base(), frequency: param(), stopped: [],
+      start(t) { item.when = t; }, stop(t) { item.stopped.push(t); } };
+    sources.push(item);
+    return item;
+  };
+  return {
+    sources, gains, state: "suspended", currentTime: 3, sampleRate: 48000, destination: {},
+    resume() { this.state = "running"; return Promise.resolve(); },
+    createGain() { const g = { ...base(), gain: param() }; gains.push(g); return g; },
+    createOscillator: source, createBufferSource: source,
+    createBiquadFilter() { return { ...base(), frequency: param() }; },
+    createBuffer(c, n) { return { getChannelData: () => new Float32Array(n) }; }
+  };
+}
+
+test("Web Audio schedules count-in and calls one beat early, and abandoning a round cancels scheduled audio", async () => {
+  const { composeRound, pitchFrequency, midiForPitch } = await score;
+  const { createSoundboard, START_LEAD } = await audio;
+  const ctx = fakeAudio();
+  const sb = createSoundboard(() => ctx);
+  assert.equal(ctx.sources.length, 0);
+  await sb.wake();
+  const round = composeRound("dawn");
+  assert.throws(() => createSoundboard(() => null).start(round));
+  const t0 = sb.start(round, 0);
+  assert.equal(t0, 3 + START_LEAD);
+  assert.equal(ctx.sources.length, 3 + round.chart.length * 3);
+  assert.equal(ctx.sources[0].when, t0);
+  for (const [i, cue] of round.chart.entries()) {
+    const source = ctx.sources[3 + 3 * i];
+    assert.equal(source.frequency.value, pitchFrequency(midiForPitch(cue.note)));
+    assert.ok(Math.abs(source.when - t0 - cue.call) < 1e-10);
+  }
+  sb.answer("C4", "perfect");
+  assert.equal(ctx.sources.filter((s) => s.when === 3.003).length, 4);
+  sb.stop();
+  assert.ok(ctx.gains[0].disconnected);
+  assert.ok(ctx.sources.every((source) => source.stopped.length === 2));
+  sb.stop();
+  assert.ok(ctx.sources.every((source) => source.stopped.length === 2), "idempotent cleanup");
+  ctx.currentTime = 8;
+  assert.equal(sb.start(round, 1), 8 + START_LEAD, "new audio group");
+  sb.listen("G4");
+  assert.ok(ctx.sources.some((source) => source.when === 8.005));
+  sb.stop();
+});
+
+test("offline preview is built from the actual arcade and has no dependency on the classroom service", () => {
+  const html = buildRhythmPreview();
+  assert.match(html, /lang="ja" data-portable/);
+  assert.doesNotMatch(html, /\ssrc=|href=|\/api\/v1|https?:\/\//);
+  assert.match(html, /default-src 'none'/);
+  for (const first of ["朝焼けのパルス", "星をまわる夜", "function acousticClock", "function createJudge"]) assert.ok(html.includes(first));
+  const script = /<script[^>]*>([\s\S]*?)<\/script>/.exec(html)[1];
+  assert.doesNotThrow(() => new vm.Script(script));
+});

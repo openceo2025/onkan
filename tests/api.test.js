@@ -207,10 +207,26 @@ test("GET /api/v1/health returns ok", async () => {
   assert.equal(data.status, "ok");
 });
 
+test("rhythm page has no microphone permission or connection to the classroom API", async () => {
+  const response = await fetch(BASE_URL + "/rhythm.html");
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("Permissions-Policy"), /microphone=\(\)/);
+  assert.match(response.headers.get("Content-Security-Policy"), /connect-src 'none'/);
+  assert.equal(response.headers.get("Set-Cookie"), null);
+  const notebook = await fetch(BASE_URL + "/");
+  assert.match(notebook.headers.get("Permissions-Policy"), /microphone=\(self\)/);
+  assert.match(notebook.headers.get("Content-Security-Policy"), /connect-src 'self'/);
+});
+
 test("only intended frontend static assets are served", async () => {
   const allowedPaths = [
     "/",
     "/index.html",
+    "/rhythm.html",
+    "/rhythm.css",
+    "/ui/rhythm.js",
+    "/ui/rhythm-audio.js",
+    "/ui/rhythm-score.js",
     "/styles.css",
     "/app.js",
     "/pitch-engine.js",
