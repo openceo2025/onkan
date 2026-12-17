@@ -10,7 +10,7 @@ const KEY_ROWS = [
   ["G#4", "ソ♯", "Y", 68], ["A4", "ラ", "H", 69],
   ["A#4", "ラ♯", "U", 70], ["B4", "シ", "J", 71],
   ["C5", "ド", "K", 72], ["C#5", "ド♯", "O", 73],
-  ["D5", "レ", "L", 74], ["D#5", "レ♯", "P", 75], ["E5", "ミ", ";", 76]
+  ["D5", "レ", "L", 74], ["D#5", "レ♯", "P", 75], ["E5", "ミ", ";", 76], ["F5", "ファ", "I", 77]
 ];
 
 export const PITCHES = Object.freeze(KEY_ROWS.map(([note, ja, key, midi]) => Object.freeze({
@@ -21,7 +21,7 @@ export const PITCHES = Object.freeze(KEY_ROWS.map(([note, ja, key, midi]) => Obj
 const ORIGINALS = [
   Object.freeze({
     id: "dawn", number: "01", name: "朝焼けのパルス", subtitle: "DAWN PULSE", bpm: 100, keys: 3,
-    level: "はじめて", description: "ド・レ・ミ。ゆったりしたビート。", bars: 8,
+    description: "ド・レ・ミ。ゆったりしたビート。", bars: 8,
     pattern: Object.freeze([
       [4, "C4"], [6, "E4"], [8, "D4"], [10, "C4"],
       [12, "D4"], [14, "E4"], [16, "D4"], [18, "E4"],
@@ -31,7 +31,7 @@ const ORIGINALS = [
   }),
   Object.freeze({
     id: "orbit", number: "02", name: "星をまわる夜", subtitle: "NIGHT ORBIT", bpm: 124, keys: 5,
-    level: "チャレンジ", description: "ドからソ。ときどき半拍ずれる。", bars: 12,
+    description: "ドからソ。ときどき半拍ずれる。", bars: 12,
     pattern: Object.freeze([
       [4, "G4"], [6, "E4"], [8, "D4"], [9.5, "F4"],
       [12, "E4"], [14, "C4"], [16, "G4"], [18, "F4"],
@@ -47,13 +47,12 @@ function fromMelody(melody, i) {
   const phrase = melodyParts(melody.phrase);
   // 短い音符が来ても次の呼びかけが前の許容窓と重ならないよう、曲全体を同じ倍率で伸ばす。
   // 付点や八分の比は保ち、休符の音は出さない。通常の速さの試聴は元の拍で鳴らす。
-  const stretch = Math.ceil(3 / phrase.shortestGap) / 2;
+  const stretch = Math.ceil(3 / phrase.shortestGap - 1e-8) / 2;
   const pattern = phrase.notes.map(({ at, note, length }) => Object.freeze([4 + at * stretch, note, length * stretch]));
   const noteCount = new Set(pattern.map((item) => item[1])).size;
   return Object.freeze({
     ...melody, number: String(i + 3).padStart(2, "0"), keys: noteCount, original: false,
-    subtitle: melody.category === "classical" ? "CLASSICS" : melody.category === "japan" ? "日本の唱歌" : "WORLD SONGS",
-    level: noteCount <= 4 ? "かんたん" : noteCount <= 6 ? "ふつう" : "チャレンジ",
+    subtitle: melody.category === "classical" ? "CLASSICS" : melody.category === "japan" ? "日本の唱歌・古謡" : "WORLD SONGS",
     description: melody.composer + " · " + melody.section,
     endBeat: Math.ceil(4 + phrase.total * stretch) + 1,
     pattern: Object.freeze(pattern), preview: Object.freeze(phrase.notes.map(Object.freeze))
@@ -65,13 +64,16 @@ export const TRACKS = Object.freeze([
   ...MELODIES.map(fromMelody)
 ]);
 
+const TRACK_BY_ID = new Map(TRACKS.map((track) => [track.id, track]));
+const MIDI_BY_NOTE = new Map(PITCHES.map((pitch) => [pitch.note, pitch.midi]));
+
 const ROUND_SPEEDS = Object.freeze([1, 0.8]);
 const RHYTHM_WINDOWS = Object.freeze({ perfect: 0.065, great: 0.125, catch: 0.195 });
 const POINTS_PER_HIT = Object.freeze({ perfect: 1000, great: 780, catch: 500 });
 const EPSILON = 1e-8;
 
 export function composeRound(trackId, speed = 1) {
-  const track = TRACKS.find((entry) => entry.id === trackId);
+  const track = TRACK_BY_ID.get(trackId);
   if (!track || !ROUND_SPEEDS.includes(speed)) throw new RangeError("unknown track or tempo");
   const bpm = Math.round(track.bpm * speed);
   const secondsPerBeat = 60 / bpm;
@@ -93,7 +95,46 @@ export function pitchFrequency(midi) {
 }
 
 export function midiForPitch(note) {
-  return PITCHES.find((pitch) => pitch.note === note)?.midi;
+  return MIDI_BY_NOTE.get(note);
+}
+
+export const DIFFICULTY_LEVELS = Object.freeze([
+  [1, "入門", "打つ間隔が広め。打つ音を少しずつ覚えられます。", 28],
+  [2, "初級", "近い音を聴き分けながら、少しずつ拍に慣れます。", 40],
+  [3, "中級", "使う音や打つ間隔が増え、曲によって半音や裏拍が出てきます。", 50],
+  [4, "上級", "細かいリズムや、離れた音・半音の聴き分けが増えます。", 62],
+  [5, "達人", "音の選択とタイミングの両方に手ごたえのある譜面です。", Infinity]
+].map(([rank, label, detail, limit]) => Object.freeze({ rank, label, detail, limit })));
+
+function sortedQuantile(values, q) {
+  const ordered = [...values].sort((a, b) => a - b);
+  const i = (ordered.length - 1) * q;
+  return ordered[Math.floor(i)] + (ordered[Math.ceil(i)] - ordered[Math.floor(i)]) * (i - Math.floor(i));
+}
+
+/** プレイヤーの評価とは別の、実際の出題譜面と再生速度から求める目安。 */
+export function difficultyFor(round) {
+  if (round.chart.length < 2) throw new RangeError("difficulty needs at least two cues");
+  const notes = round.chart.map((cue) => midiForPitch(cue.note));
+  const gaps = round.chart.slice(1).map((cue, i) => cue.hit - round.chart[i].hit);
+  const jumps = notes.slice(1).map((midi, i) => Math.abs(midi - notes[i]));
+  const quickGap = sortedQuantile(gaps, 0.25);
+  const medianGap = sortedQuantile(gaps, 0.5);
+  const span = Math.max(...notes) - Math.min(...notes);
+  const accidentals = round.pitches.filter((pitch) => pitch.sharp).length;
+  const jumpRate = jumps.filter((jump) => jump >= 6).length / jumps.length;
+  const offbeats = round.chart.filter((cue) => Math.abs(cue.beat - Math.round(cue.beat)) > 0.04).length / round.chart.length;
+  const changes = gaps.slice(1).filter((gap, i) => Math.max(gap, gaps[i]) / Math.min(gap, gaps[i]) > 1.18).length
+    / Math.max(1, gaps.length - 1);
+  const pitchDemand = Math.max(0, round.pitches.length - 3) * 4.5 + span * 0.72 + accidentals * 2
+    + jumpRate * 15 + Math.max(0, Math.max(...jumps) - 4) * 0.65;
+  const timeDemand = Math.max(0, 1.40 - quickGap) * 14 + Math.max(0, 1.80 - medianGap) * 4
+    + Math.max(0, 0.58 - round.secondsPerBeat) * 15 + changes * 12 + offbeats * 8;
+  const score = Math.round((pitchDemand + timeDemand) * 10) / 10;
+  return Object.freeze({
+    level: DIFFICULTY_LEVELS.find((entry) => score < entry.limit), score,
+    quickGap, medianGap, span, accidentals, jumpRate, offbeats, changes, pitchDemand, timeDemand
+  });
 }
 
 /** ミスは「違う音」と「打たなかった」を分ける。判定窓に入った最初の 1 回だけを使う。 */

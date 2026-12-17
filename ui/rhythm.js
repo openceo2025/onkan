@@ -1,4 +1,4 @@
-import { TRACKS, PITCHES, composeRound, createJudge } from "./rhythm-score.js";
+import { TRACKS, PITCHES, DIFFICULTY_LEVELS, composeRound, createJudge, difficultyFor } from "./rhythm-score.js";
 import { acousticClock, createSoundboard } from "./rhythm-audio.js";
 
 const $r = (id) => document.getElementById(id);
@@ -6,7 +6,7 @@ const sound = createSoundboard();
 const bests = new Map(); // このタブを離れたら消える。教室や端末のストレージへは書き込まない。
 const state = {
   view: "lobby", selected: TRACKS[0].id, token: 0, asking: false, running: null, observed: null, animation: 0,
-  excerpt: false, excerptTimer: 0
+  excerpt: false, excerptTimer: 0, difficulty: 0, haveMatch: true
 };
 const info = {
   perfect: ["PERFECT", "ぴったり"], great: ["GREAT", "いいタイミング"], catch: ["GOOD", "音は合ってる"],
@@ -35,7 +35,7 @@ function options() {
   return {
     guide: $r("guide").checked,
     beatGain: $r("only-cues").checked ? 0 : 1,
-    round: composeRound(state.selected, $r("slow").checked ? 0.8 : 1)
+    round: roundFor(catalogById.get(state.selected))
   };
 }
 
@@ -55,7 +55,8 @@ function stop() {
   state.running = null;
   clearExcerpt();
   sound.stop();
-  $r("start").disabled = $r("retry").disabled = false;
+  $r("retry").disabled = false;
+  $r("start").disabled = !state.haveMatch;
 }
 
 function quit(message = "") {
@@ -68,69 +69,143 @@ function quit(message = "") {
 }
 
 function choose(id) {
+  if (id === state.selected) return;
   stop();
   state.selected = id;
   drawLobby();
 }
 
+function normalized(text) {
+  return text.normalize("NFKD").toLowerCase().replace(/[\u0300-\u036f]/g, "")
+    .normalize("NFKC").replace(/[ぁ-ゖ]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0x60))
+    .replace(/[^\p{L}\p{N}゙゚]/gu, "");
+}
+
+// モバイルで検索・キー入力するたびに、数十曲分の譜面を作り直さない。
+const catalog = TRACKS.map((track) => {
+  const normal = composeRound(track.id);
+  const slow = composeRound(track.id, 0.8);
+  return {
+    track, normal, slow, rating: difficultyFor(normal), slowRating: difficultyFor(slow),
+    haystacks: [track.name, track.composer, track.aliases || "", track.subtitle].map(normalized)
+  };
+}).sort((a, b) => a.rating.score - b.rating.score || a.track.name.localeCompare(b.track.name, "ja"));
+const catalogById = new Map(catalog.map((entry) => [entry.track.id, entry]));
+const roundFor = (entry) => $r("slow").checked ? entry.slow : entry.normal;
+
+function badge(el, { rank, label }) {
+  el.dataset.rank = String(rank);
+  el.textContent = rank + " " + label;
+}
+
+function drawDifficultyFilters() {
+  const filters = [ { rank: 0, label: "すべて" }, ...DIFFICULTY_LEVELS ];
+  $r("difficulty-filters").replaceChildren(...filters.map(({ rank, label }) => {
+    const chip = btn("difficulty-chip", "");
+    chip.dataset.rank = String(rank);
+    chip.append(node("span", "", rank ? rank + " " + label : label), node("small", "rank-count"));
+    chip.addEventListener("click", () => { state.difficulty = rank; filterTracks(); });
+    return chip;
+  }));
+}
+
 function drawTrackList() {
-  $r("tracks").replaceChildren(...TRACKS.map((track) => {
+  $r("tracks").replaceChildren(...catalog.map((item) => {
+    const { track, rating } = item;
     const entry = btn("track", "");
+    item.button = entry;
     entry.dataset.track = track.id;
     entry.dataset.genre = track.category;
+    entry.dataset.rank = String(rating.level.rank);
     entry.addEventListener("click", () => choose(track.id));
     const disc = node("span", "disc", track.number);
     disc.setAttribute("aria-hidden", "true");
     const desc = node("span", "track-desc");
-    const name = node("b", "", track.name);
-    const meta = node("span", "track-meta", track.description);
-    desc.append(name, meta);
+    desc.append(node("b", "", track.name), node("span", "track-meta", track.description));
     const pace = node("span", "track-pace");
-    pace.append(node("b", "", track.level), node("small", "bpm", ""));
+    const level = node("b", "rank-badge");
+    badge(level, rating.level);
+    item.bpmNode = node("small", "bpm");
+    pace.append(level, item.bpmNode);
     entry.append(disc, desc, pace);
     return entry;
   }));
 }
 
-function normalized(text) {
-  return text.normalize("NFKC").toLowerCase().replace(/[ぁ-ゖ]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0x60))
-    .replace(/[^\p{L}\p{N}]/gu, "");
-}
-
 function filterTracks() {
   const genre = $r("genre").value;
-  const query = normalized($r("track-search").value);
-  let matches = [];
-  for (const [i, track] of TRACKS.entries()) {
-    const haystack = normalized([track.name, track.composer, track.aliases || "", track.subtitle].join(" "));
-    const hit = (genre === "all" || track.category === genre) && haystack.includes(query);
-    $r("tracks").children[i].hidden = !hit;
-    if (hit) matches.push(track.id);
+  const query = $r("track-search").value.trim().split(/\s+/u).map(normalized).filter(Boolean);
+  const counts = Array(DIFFICULTY_LEVELS.length + 1).fill(0);
+  const matches = [];
+  for (const item of catalog) {
+    const { track, rating, haystacks, button } = item;
+    const genreMatches = genre === "all" || track.category === genre;
+    const searchMatches = query.every((word) => haystacks.some((value) => value.includes(word)));
+    const found = genreMatches && searchMatches;
+    const rank = rating.level.rank;
+    if (found) { counts[0] += 1; counts[rank] += 1; }
+    const hit = found && (state.difficulty === 0 || state.difficulty === rank);
+    button.hidden = !hit;
+    if (hit) matches.push(item);
   }
+  for (const [rank, chip] of [...$r("difficulty-filters").children].entries()) {
+    chip.setAttribute("aria-pressed", String(rank === state.difficulty));
+    chip.querySelector(".rank-count").textContent = counts[rank] + "曲";
+  }
+  $r("difficulty-hint").textContent = DIFFICULTY_LEVELS[state.difficulty - 1]?.detail
+    ?? "音の選択・跳躍・半音と、打つ間隔・リズムから分類。";
   $r("track-count").textContent = matches.length + " / " + TRACKS.length + " 曲";
-  $r("no-tracks").hidden = matches.length > 0;
-  $r("tracks").hidden = matches.length === 0;
-  if (matches.length && !matches.includes(state.selected)) choose(matches[0]);
+  state.haveMatch = matches.length > 0;
+  $r("no-tracks").hidden = state.haveMatch;
+  $r("tracks").hidden = !state.haveMatch;
+  $r("tracks").scrollTop = 0;
+  if (!state.haveMatch) stop();
+  else if (!matches.some(({ track }) => track.id === state.selected)) {
+    stop();
+    state.selected = matches[0].track.id;
+  } else {
+    revealSelection();
+  }
+  drawLobby();
+}
+
+function revealSelection() {
+  const container = $r("tracks");
+  const row = catalogById.get(state.selected).button;
+  const outer = container.getBoundingClientRect(), inner = row.getBoundingClientRect();
+  if (inner.bottom > outer.bottom || inner.top < outer.top) {
+    container.scrollTop += inner.top - outer.top - 3;
+  }
 }
 
 function drawLobby() {
-  const { round } = options();
+  const item = catalogById.get(state.selected), { rating, slowRating } = item;
+  const round = roundFor(item);
   setTheme(round.track);
-  for (const el of $r("tracks").children) {
-    const choice = el.dataset.track === round.track.id;
-    const current = composeRound(el.dataset.track, round.speed);
-    el.setAttribute("aria-pressed", String(choice));
-    el.querySelector(".bpm").textContent = current.bpm + " BPM";
+  for (const option of catalog) {
+    option.button.setAttribute("aria-pressed", String(state.haveMatch && option === item));
+    option.bpmNode.textContent = roundFor(option).bpm + " BPM";
   }
-  if ($r("preview-keys").dataset.track !== round.track.id) {
+  $r("selected-difficulty").hidden = !state.haveMatch;
+  $r("listen-excerpt").disabled = $r("start").disabled = !state.haveMatch || state.asking;
+  $r("preview-keys").hidden = !state.haveMatch;
+  if (!$r("preview-keys").hidden && $r("preview-keys").dataset.track !== round.track.id) {
     $r("preview-keys").dataset.track = round.track.id;
     mountPads($r("preview-keys"), round.pitches);
   }
-  $r("selected-song").textContent = round.track.name;
-  $r("track-credit").textContent = round.track.original ? "ONKAN オリジナル"
+  $r("selected-song").textContent = state.haveMatch ? round.track.name : "該当する曲なし";
+  $r("track-credit").textContent = !state.haveMatch ? "条件を変えると曲を試聴・プレイできます。"
+    : round.track.original ? "ONKAN オリジナル"
     : round.track.composer + "　/　" + round.track.published + "年の刊行資料あり　/　" + round.track.section;
-  $r("key-label").textContent = round.pitches.length + " 鍵";
-  $r("start-details").textContent = "約" + Math.round(round.duration) + "秒";
+  badge($r("selected-rank"), rating.level);
+  const active = round.speed === 1 ? rating : slowRating;
+  $r("difficulty-stats").textContent = "速い箇所の打鍵間隔 約" + active.quickGap.toFixed(2) + "秒"
+    + (rating.accidentals ? "　/　半音あり" : "");
+  const slowText = $r("slow-difficulty");
+  slowText.hidden = round.speed === 1;
+  slowText.textContent = "ゆっくりの目安： " + slowRating.level.rank + " " + slowRating.level.label;
+  $r("key-label").textContent = state.haveMatch ? round.pitches.length + " 鍵" : "";
+  $r("start-details").textContent = state.haveMatch ? "約" + Math.round(round.duration) + "秒" : "";
 }
 
 function setTheme(track) {
@@ -140,6 +215,7 @@ function setTheme(track) {
 
 function mountPads(container, pitches) {
   container.classList.toggle("many-pads", pitches.length > 6);
+  container.classList.toggle("extra-pads", pitches.length > 10);
   container.style.setProperty("--columns", String(pitches.length));
   container.style.setProperty("--compact-columns", String(Math.ceil(pitches.length / 2)));
   container.replaceChildren(...drawPads(pitches));
@@ -195,7 +271,7 @@ function clearExcerpt() {
 }
 
 async function listenExcerpt() {
-  if (state.asking || state.view !== "lobby") return;
+  if (!state.haveMatch || state.asking || state.view !== "lobby") return;
   const wasPlaying = state.excerpt;
   clearExcerpt();
   if (wasPlaying) return;
@@ -226,7 +302,7 @@ function watch(ctx) {
 }
 
 async function start() {
-  if (state.asking || state.running) return;
+  if (!state.haveMatch || state.asking || state.running) return;
   stop();
   const token = state.token;
   const settings = options();
@@ -263,7 +339,7 @@ async function start() {
 function preparePlay(game) {
   const { round } = game;
   setTheme(round.track);
-  $r("playing-meta").textContent = round.track.subtitle + " / " + round.bpm + " BPM" + (game.guide ? " / GUIDE" : "");
+  $r("playing-meta").textContent = round.track.subtitle + " / " + catalogById.get(round.track.id).rating.level.label + " / " + round.bpm + " BPM" + (game.guide ? " / GUIDE" : "");
   $r("playing-title").textContent = round.track.name;
   mountPads($r("pads"), round.pitches);
   $r("notes").replaceChildren();
@@ -421,7 +497,7 @@ function finish(game) {
   $r("result-message").textContent = result.matched >= result.total * 0.8 ? "音とビート、いい呼吸。" : "まずは鳴った音を聴いて、次の拍で返してみよう。";
   $r("final-score").textContent = String(result.score).padStart(6, "0");
   $r("grade").textContent = result.grade;
-  $r("grade").setAttribute("aria-label", "ランク " + result.grade);
+  $r("grade").setAttribute("aria-label", "今回のプレイ評価 " + result.grade);
   $r("matched").textContent = result.matched + " / " + result.total;
   $r("max-combo").textContent = String(result.bestCombo);
   $r("median").textContent = result.median === null ? "—" : result.median + " ms";
@@ -453,8 +529,8 @@ function finish(game) {
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && (state.running || state.asking)) { e.preventDefault(); quit(); return; }
   if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || state.view === "result"
-      || e.target.matches?.("input, select, textarea, [contenteditable]")) return;
-  const pitch = options().round.pitches.find((p) => p.code === e.code);
+      || !state.haveMatch || e.target.matches?.("input, select, textarea, [contenteditable]")) return;
+  const pitch = (state.running?.round ?? options().round).pitches.find((p) => p.code === e.code);
   if (!pitch) return;
   e.preventDefault();
   input(pitch.note, e.timeStamp);
@@ -473,7 +549,15 @@ window.addEventListener("pagehide", () => {
 $r("start").addEventListener("click", start);
 $r("listen-excerpt").addEventListener("click", listenExcerpt);
 $r("genre").addEventListener("change", filterTracks);
-$r("track-search").addEventListener("input", filterTracks);
+$r("track-search").addEventListener("input", (event) => { if (!event.isComposing) filterTracks(); });
+$r("track-search").addEventListener("compositionend", filterTracks);
+$r("reset-filters").addEventListener("click", () => {
+  $r("genre").value = "all";
+  $r("track-search").value = "";
+  state.difficulty = 0;
+  filterTracks();
+  $r("track-search").focus();
+});
 $r("retry").addEventListener("click", start);
 $r("quit").addEventListener("click", () => quit());
 $r("return").addEventListener("click", () => quit());
@@ -482,6 +566,6 @@ if (location.protocol === "file:" || document.documentElement.hasAttribute("data
   $r("notebook-link").hidden = true;
   $r("offline-label").hidden = false;
 }
+drawDifficultyFilters();
 drawTrackList();
 filterTracks();
-drawLobby();

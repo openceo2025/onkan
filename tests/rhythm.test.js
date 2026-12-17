@@ -146,30 +146,38 @@ test("offline preview is built from the actual arcade and has no dependency on t
   assert.match(html, /lang="ja" data-portable/);
   assert.doesNotMatch(html, /\ssrc=|href=|\/api\/v1|https?:\/\//);
   assert.match(html, /default-src 'none'/);
-  for (const first of ["朝焼けのパルス", "星をまわる夜", "function acousticClock", "function createJudge"]) assert.ok(html.includes(first));
+  for (const first of ["朝焼けのパルス", "星をまわる夜", "トルコ行進曲", "さくらさくら", "function difficultyFor", "function acousticClock", "function createJudge"]) assert.ok(html.includes(first));
   const script = /<script[^>]*>([\s\S]*?)<\/script>/.exec(html)[1];
   assert.doesNotThrow(() => new vm.Script(script));
 });
 
-test("all twenty historic phrases use real keys, keep their relative rhythm and can be played through", async () => {
+test("all 94 historic phrases use real keys, keep their relative rhythm and can be played through", async () => {
   const { TRACKS, PITCHES, composeRound, createJudge } = await score;
   const { MELODIES, melodyParts } = await import("../ui/rhythm-library.js");
-  assert.equal(TRACKS.length, 22);
-  assert.equal(MELODIES.length, 20);
+  assert.equal(TRACKS.length, 96);
+  assert.equal(MELODIES.length, 94);
   assert.equal(new Set(TRACKS.map(t => t.id)).size, TRACKS.length);
   assert.equal(new Set(MELODIES.map(t => t.phrase)).size, MELODIES.length);
   const tally = {};
+  const signatures = new Set();
   for (const song of MELODIES) {
     tally[song.category] = (tally[song.category] || 0) + 1;
-    assert.ok(song.published <= 1914 && song.published >= 1785);
+    assert.ok(song.published <= 1921 && song.published >= 1705);
     if (song.died !== null) assert.ok(song.died < 1942);
     const parsed = melodyParts(song.phrase);
+    const pitch = (note) => PITCHES.find((p) => p.note === note)?.midi;
+    const signature = parsed.notes.map(({ note, at }) =>
+      [pitch(note) - pitch(parsed.notes[0].note), Math.round((at - parsed.notes[0].at) / parsed.shortestGap * 960)]
+    ).join(";");
+    assert.ok(!signatures.has(signature), song.id + " duplicates a transposed/rhythm-scaled excerpt");
+    signatures.add(signature);
     for (const speed of [1, 0.8]) {
       const r = composeRound(song.id, speed);
       const never = createJudge(r);
       const judge = createJudge(r);
-      assert.ok(r.duration >= 12 && r.duration <= 75, song.id + " " + speed);
-      assert.ok(r.pitches.length >= 3 && r.pitches.length <= 10);
+      assert.ok(r.duration >= 10 && r.duration <= 75, song.id + " " + speed);
+      assert.ok(r.chart[0].call >= 1.2 && r.duration > r.chart.at(-1).hit + 0.195, song.id);
+      assert.ok(r.pitches.length >= 3 && r.pitches.length <= 12, song.id);
       assert.equal(new Set(r.pitches.map(p => p.code)).size, r.pitches.length);
       assert.equal(r.chart.length, parsed.notes.length);
       const used = [...new Set(r.chart.map(c => c.note))].sort();
@@ -194,8 +202,11 @@ test("all twenty historic phrases use real keys, keep their relative rhythm and 
       assert.equal(never.summary().score, 0);
     }
   }
-  assert.deepEqual(tally,{ classical:7, world:8, japan:5 });
+  assert.deepEqual(tally, { classical: 28, world: 49, japan: 17 });
   assert.throws(() => melodyParts("Z8b"), RangeError);
+  assert.throws(() => melodyParts("C4:1/0 D4q"), RangeError);
+  assert.throws(() => melodyParts("C4:99/1 D4q"), RangeError);
+  assert.deepEqual(melodyParts("C4:1/3 D4:2/3 rq E4q").notes.map((cue) => cue.at), [0, 1 / 3, 2]);
 });
 
 test("audition plays a real phrase, disappears on cancel and cannot overlap the round", async () => {
@@ -237,4 +248,54 @@ test("every new melody has its own public-domain evidence record and follows the
     assert.equal(record.additional_restrictions_added, false);
     assert.equal(record.audio_source, "runtime synthesized; no imported recording");
   }
+});
+
+test("standard tempo assigns all 96 charts to five populated levels, and slow never raises the demand", async () => {
+  const { DIFFICULTY_LEVELS, TRACKS, composeRound, difficultyFor } = await score;
+  const totals = Array(5).fill(0);
+  for (const track of TRACKS) {
+    const normal = difficultyFor(composeRound(track.id));
+    const slow = difficultyFor(composeRound(track.id, 0.8));
+    assert.ok(normal.score > 0 && Number.isFinite(normal.score));
+    assert.ok(normal.level.rank >= 1 && normal.level.rank <= 5, track.id);
+    assert.ok(slow.score <= normal.score && slow.level.rank <= normal.level.rank, track.id);
+    assert.ok(slow.quickGap > normal.quickGap);
+    totals[normal.level.rank - 1] += 1;
+  }
+  assert.ok(totals.every((count) => count >= 5), totals.join(","));
+  assert.equal(totals.reduce((a, b) => a + b), 96);
+  assert.ok(DIFFICULTY_LEVELS.every(({ label, detail }) => label && detail));
+  assert.equal(difficultyFor(composeRound("dawn")).level.rank, 1);
+  assert.equal(difficultyFor(composeRound("turkish")).level.rank, 5);
+});
+
+test("pitch leaps, sharps, uneven subdivisions and response speed matter even with the same number of keys", async () => {
+  const { composeRound, difficultyFor, PITCHES } = await score;
+  const basic = composeRound("dawn");
+  const original = difficultyFor(basic);
+  const demandingNotes = ["C4", "F#4", "E5"];
+  const largerPitch = difficultyFor({
+    ...basic,
+    pitches: PITCHES.filter((p) => demandingNotes.includes(p.note)),
+    chart: basic.chart.map((cue, index) => ({ ...cue, note: demandingNotes[index % demandingNotes.length] }))
+  });
+  assert.ok(largerPitch.score > original.score);
+  assert.ok(largerPitch.span > original.span);
+  assert.ok(largerPitch.jumpRate > original.jumpRate && largerPitch.accidentals > 0);
+  const offsets = [0, 0.5, 0, -0.5];
+  const irregular = difficultyFor({ ...basic, chart: basic.chart.map((cue, i) => {
+    const off = offsets[i % offsets.length];
+    return { ...cue, hit: cue.hit + off * basic.secondsPerBeat, beat: cue.beat + off };
+  }) });
+  assert.equal(irregular.pitchDemand, original.pitchDemand);
+  assert.ok(irregular.offbeats > original.offbeats && irregular.changes > original.changes);
+  assert.ok(irregular.score > original.score);
+});
+
+test("expanded public-domain records name the matched edition and never ship recorded assets", () => {
+  const records = require("../docs/RHYTHM_LICENSE_LEDGER.json").slice(20);
+  assert.equal(records.length, 74);
+  assert.ok(records.every((r) => Number.isInteger(r.publication_evidence_year) && r.publication_evidence_year <= 1921));
+  assert.ok(records.every((r) => r.modification_notice.includes("Web Audio") && r.redistributed_editions_or_media.length === 0));
+  assert.equal(new Set(records.map((record) => record.source_url)).size, records.length - 1, "姫松とさくらは同じ原譜コマの別曲");
 });

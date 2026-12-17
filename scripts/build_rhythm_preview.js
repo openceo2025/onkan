@@ -6,7 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const ROOT = path.join(__dirname, "..");
-const MODULES = ["ui/rhythm-library.js", "ui/rhythm-score.js", "ui/rhythm-audio.js", "ui/rhythm.js"];
+const MODULES = ["ui/rhythm-catalog.js", "ui/rhythm-library.js", "ui/rhythm-score.js", "ui/rhythm-audio.js", "ui/rhythm.js"];
 const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
 
 function buildRhythmPreview() {

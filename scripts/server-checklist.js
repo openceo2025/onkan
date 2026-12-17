@@ -21,6 +21,7 @@ const MUST_SERVE = [
   "/ui/rhythm-audio.js",
   "/ui/rhythm-score.js",
   "/ui/rhythm-library.js",
+  "/ui/rhythm-catalog.js",
   "/styles.css",
   "/app.js",
   "/pitch-engine.js",

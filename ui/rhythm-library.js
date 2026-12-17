@@ -1,7 +1,10 @@
+import { HISTORIC_ADDENDUM } from "./rhythm-catalog.js";
+
 // 昔の刊本を照合し、旋律だけをこのゲーム用に採譜。歌詞・録音・現代の編曲は取り込まない。
 // 書誌・採用箇所・移調・日米の保護期間の判断: docs/RHYTHM_PUBLIC_DOMAIN.md。
 //
-// q=四分、e=八分、s=十六分、h=二分、w=全。付点は末尾 ".", r は休符。
+// q=四分、e=八分、s=十六分、h=二分、w=全。付点は末尾 "."、r は休符。
+// 連符・タイなど定型でない長さは :分子/分母（四分音符が1）。
 // 音名は等分平均律の鍵盤の表記。「|」はメモ用で、ゲームの進行には影響しない。
 const LENGTHS = Object.freeze({ w: 4, h: 2, q: 1, e: 0.5, s: 0.25 });
 
@@ -9,10 +12,11 @@ export function melodyParts(text) {
   let at = 0;
   const notes = [];
   for (const token of text.split(/[\s|]+/).filter(Boolean)) {
-    const m = /^(r|[A-G]#?[45])([whqes])(\.?)$/.exec(token);
+    const m = /^(r|[A-G]#?[45])(?:([whqes])(\.?)|:([1-9]\d{0,2})\/([1-9]\d?))$/.exec(token);
     if (!m) throw new RangeError("unreadable rhythm event: " + token);
-    const [, note, duration, dotted] = m;
-    const length = LENGTHS[duration] * (dotted ? 1.5 : 1);
+    const [, note, duration, dotted, numerator, denominator] = m;
+    const length = duration ? LENGTHS[duration] * (dotted ? 1.5 : 1) : Number(numerator) / Number(denominator);
+    if (length < 1 / 96 || length > 16) throw new RangeError("rhythm duration out of range: " + token);
     if (note !== "r") notes.push({ at, note, length });
     at += length;
   }
@@ -69,4 +73,5 @@ export const MELODIES = Object.freeze([
     "C4q C4q C4q | D4q. E4e D4q | E4q E4q F4q | G4h rq | E4q F4q G4q | E4q. F4e E4q | D4q D4q C4q | D4h"),
   song("momiji", "紅葉", "japan", "岡野貞一", 1941, 1911, 112, 92, "第2学年用 冒頭", "もみじ モミジ Momiji こうよう",
     "A4q G4e F4e G4q A4q | F4h C4q rq | F4q E4e F4e G4q C5q | A4q G4e F4e G4q rq | A4q G4e F4e G4q A4q | F4h C4q rq | F4q E4e F4e G4q C5q | A4q G4q F4q"),
+  ...HISTORIC_ADDENDUM.map((args) => song(...args))
 ]);

@@ -41,16 +41,22 @@
             <div class="section-title"><h2 id="tracks-title">曲を選ぶ</h2><span id="track-count" role="status"></span></div>
             <div class="track-filters">
               <label><span class="sr">ジャンル</span><select id="genre">
-                <option value="all">すべて</option>
+                <option value="all">全ジャンル</option>
                 <option value="classical">クラシック</option>
-                <option value="japan">日本の唱歌</option>
+                <option value="japan">日本の唱歌・古謡</option>
                 <option value="world">世界の歌</option>
                 <option value="original">オリジナル</option>
               </select></label>
               <label><span class="sr">曲名・作曲者を検索</span><input id="track-search" type="search" maxlength="80" placeholder="曲名・作曲者を検索"></label>
             </div>
-            <div id="tracks" class="tracks" role="group" aria-label="曲を選ぶ"></div>
-            <p id="no-tracks" class="sub" hidden>見つかりません。別の曲名やジャンルで探せます。</p>
+            <div class="difficulty-head"><span id="difficulties-title">譜面の難易度</span><span>標準の速さ</span></div>
+            <div id="difficulty-filters" class="difficulty-filters" role="group" aria-labelledby="difficulties-title"></div>
+            <p id="difficulty-hint" class="difficulty-hint"></p>
+            <div id="tracks" class="tracks" role="group" aria-label="曲を選ぶ（やさしい順）"></div>
+            <div id="no-tracks" class="empty-tracks" hidden>
+              <p>この条件に合う曲がありません。</p>
+              <button class="secondary" type="button" id="reset-filters">絞り込みを解除</button>
+            </div>
           </section>
           <div class="start-box">
             <div class="selection">
@@ -58,6 +64,11 @@
               <button type="button" class="secondary listen-excerpt" id="listen-excerpt" aria-pressed="false">♪ 試聴</button>
             </div>
             <p class="sub track-credit" id="track-credit"></p>
+            <div class="selected-difficulty" id="selected-difficulty">
+              <span id="selected-rank" class="rank-badge"></span>
+              <span id="difficulty-stats"></span>
+              <span id="slow-difficulty" hidden></span>
+            </div>
             <div class="section-title"><h2>鍵盤を試す</h2><span id="key-label">A S D</span></div>
             <div id="preview-keys" class="pads preview-pads" role="group" aria-label="音を試せる鍵盤"></div>
             <div class="controls">
@@ -110,7 +121,7 @@
             <p id="result-message"></p>
             <div class="result-score"><strong id="final-score">000000</strong><span> / 100000</span></div>
           </div>
-          <div class="result-grade" id="grade" aria-label="ランク"></div>
+          <div class="result-grade" id="grade" aria-label="今回のプレイ評価"></div>
         </header>
         <div class="stats">
           <div><p>時間内に合った音</p><strong id="matched"></strong></div>
