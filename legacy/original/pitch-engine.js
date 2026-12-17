@@ -250,6 +250,10 @@
   var HARMONIC_MAX_HZ = 3000;
   var BYTE_MIN_DB = -100;
   var BYTE_MAX_DB = -30;
+  // Digital rails, including the highest positive signed 16-bit PCM sample.
+  // A merely loud but undistorted input need not touch either rail.
+  var INPUT_RAIL = 1 - 1 / 32768;
+  function atInputRail(x) { return isFinite(x) && Math.abs(x) >= INPUT_RAIL; }
   // partialMagnitude は雑音床を引いた power の平方根なので、値 m は最強倍音より
   // 20*log10(m) dB を意味する。0.10 は -20 dB であり、ここまで残っていれば
   // 雑音ではなく実在の部分音として扱う。
@@ -270,12 +274,32 @@
     return clamp(value, 0, 1);
   }
 
-  function copyOptions(options) {
+  // The reference configuration was measured at 44.1/48 kHz. At 16 kHz a
+  // 4096-sample window alone lasts 256 ms: an attack times out before even
+  // one pitch window exists. Scale *sample counts*, not confidence or time
+  // limits. The nearest power-of-two keeps the FFT legal and preserves the
+  // relative window/hop alignment and the original stream sample indices.
+  var REFERENCE_CAPTURE_HZ = 48000;
+  var LOWEST_WEB_AUDIO_HZ = 8000;
+  var RATE_SIZED_OPTIONS = [
+    "pitchFftSize", "specFftSize", "processorHopSamples",
+    "attackHopSamples", "attackWindowSamples", "pitchWindowHopSamples"
+  ];
+
+  function copyOptions(options, sampleRate) {
     var result = {};
     var key;
     for (key in DEFAULTS) {
       if (Object.prototype.hasOwnProperty.call(DEFAULTS, key)) result[key] = DEFAULTS[key];
     }
+    if (sampleRate >= LOWEST_WEB_AUDIO_HZ && sampleRate < REFERENCE_CAPTURE_HZ) {
+      var scale = Math.pow(2, Math.round(Math.log2(sampleRate / REFERENCE_CAPTURE_HZ)));
+      for (var i = 0; i < RATE_SIZED_OPTIONS.length; i += 1) {
+        key = RATE_SIZED_OPTIONS[i];
+        result[key] = DEFAULTS[key] * scale;
+      }
+    }
+    // Explicit geometry is in native samples (for replay and diagnostic tools).
     options = options || {};
     for (key in options) {
       if (Object.prototype.hasOwnProperty.call(options, key) &&
@@ -1261,6 +1285,7 @@
       var nowMs = typeof input.nowMs === "number" ? input.nowMs : Date.now();
       if (!sm.calibrationStartMs) sm.calibrationStartMs = nowMs;
       var stats = computeFrameStats(timeBuf);
+      stats.clippingRatio = typeof input.inputRailRatio === "number" ? input.inputRailRatio : stats.clippingRatio;
       var rms = stats.rms;
       sm.clipping = stats.clippingRatio >= opts.clippingRatioWarn;
 
@@ -1546,6 +1571,7 @@
     // 低域の量を測るための窓。低域は上流の highpass より前の生信号から取る。
     // highpass の後では落としたい成分自体が薄まり、比として使えない。
     var lowRing = new Float32Array(windowSamples);
+    var railRing = new Uint8Array(windowSamples);
     var lowFilter = createFilterChain({ highpassHz: 20, lowpassHz: opts.attackLowFreqHz }, sampleRate);
     var writeIndex = 0;
     var filled = 0;
@@ -1583,7 +1609,7 @@
         lowSum += l * l;
         var a = v < 0 ? -v : v;
         if (a > peak) peak = a;
-        if (a >= 0.985) clipped += 1;
+        if (railRing[i]) clipped += 1;
       }
       var rms = count ? Math.sqrt(sum / count) : 0;
       var lowRms = count ? Math.sqrt(lowSum / count) : 0;
@@ -1628,6 +1654,7 @@
       var sample = isFinite(value) ? value : 0;
       var raw = rawValue === undefined ? sample : (isFinite(rawValue) ? rawValue : 0);
       ring[writeIndex] = sample;
+      railRing[writeIndex] = (rawValue === undefined ? Math.abs(sample) >= 0.985 : atInputRail(raw)) ? 1 : 0;
       lowRing[writeIndex] = lowFilter.processSample(raw);
       writeIndex = (writeIndex + 1) % windowSamples;
       if (filled < windowSamples) filled += 1;
@@ -1732,8 +1759,8 @@
    */
   function createProcessor(options) {
     options = options || {};
-    var opts = copyOptions(options);
     var sampleRate = options.sampleRate;
+    var opts = copyOptions(options, sampleRate);
     if (!(sampleRate > 0) || !isFinite(sampleRate)) {
       throw new Error("sampleRate must be a positive number");
     }
@@ -1761,6 +1788,10 @@
       Math.ceil(sampleRate * ((opts.pitchDeadlineExtensionMs > 0 ? opts.pitchDeadlineExtensionMs : 0) +
         (opts.pitchChangeAttackLookbackMs > 0 ? opts.pitchChangeAttackLookbackMs : 0)) / 1000) + 3 * frameSize;
     var history = new Float32Array(historySize);
+    // Only cumulative counts, not a second raw PCM stream. A prefix ring also
+    // covers overlapping/replayed pitch windows without another O(frame) pass.
+    var railCounts = new Uint32Array(historySize);
+    var railTotal = 0;
     var written = 0;
     var observationBuf = new Float32Array(frameSize);
     var pitchBuf = new Float32Array(frameSize);
@@ -1792,6 +1823,13 @@
 
     function msAt(sampleIndex) {
       return (sampleIndex / sampleRate) * 1000;
+    }
+
+    function inputRailRatio(endIndex) {
+      var start = endIndex - frameSize;
+      var before = start > 0 ? railCounts[(start - 1) % historySize] : 0;
+      // Unsigned subtraction remains correct across counter rollover.
+      return ((railCounts[(endIndex - 1) % historySize] - before) >>> 0) / frameSize;
     }
 
     /** 絶対 index endIndex で終わる 1 窓を history から取り出す。 */
@@ -2004,6 +2042,7 @@
       copyWindow(endIndex, observationBuf);
       var frame = tracker.processFrame({
         timeBuf: observationBuf,
+        inputRailRatio: inputRailRatio(endIndex),
         sampleRate: sampleRate,
         nowMs: msAt(endIndex),
         spectrum: spectrumFor(observationBuf)
@@ -2313,6 +2352,7 @@
       record.windows += 1;
       copyWindow(endIndex, pitchBuf);
       var stats = computeFrameStats(pitchBuf);
+      stats.clippingRatio = inputRailRatio(endIndex);
       // クリッピングした発音は音名の証拠にならない。ここで確定させて回答へ渡さない。
       if (record.clipping || stats.clippingRatio >= opts.clippingRatioWarn) {
         finishPending(record, "rejected", "clipped", endIndex, null, null, stats);
@@ -2550,7 +2590,10 @@
       }
       for (var i = 0; i < samples.length; i += 1) {
         var y = filter.processSample(samples[i]);
-        history[written % historySize] = y;
+        var slot = written % historySize;
+        history[slot] = y;
+        if (atInputRail(samples[i])) railTotal = (railTotal + 1) >>> 0;
+        railCounts[slot] = railTotal;
         written += 1;
 
         if (attackDetector) {
@@ -2609,9 +2652,9 @@
   }
 
   function create(options) {
-    var opts = copyOptions(options);
     options = options || {};
     var audioContext = options.audioContext;
+    var opts = copyOptions(options, audioContext && audioContext.sampleRate);
     var source = options.source;
     var onEvent = typeof options.onEvent === "function" ? options.onEvent : function () {};
     if (!audioContext || !source) throw new Error("audioContext and source are required");
@@ -2729,13 +2772,14 @@
     createProcessor: createProcessor,
     // 表示用 filter や worklet の設定を呼び出し側で組むための既定値。
     // 共有の DEFAULTS を書き換えられないよう、毎回コピーを返す。
-    getDefaults: function () { return copyOptions({}); },
+    getDefaults: function (sampleRate) { return copyOptions({}, sampleRate); },
     midiToName: midiToName,
     frequencyToMidi: frequencyToMidi,
     __test: {
       defaults: DEFAULTS,
       createTracker: createTracker,
       createAttackDetector: createAttackDetector,
+      atInputRail: atInputRail,
       createFilterChain: createFilterChain,
       createSpectrumAnalyzer: createSpectrumAnalyzer,
       computeFrameStats: computeFrameStats,

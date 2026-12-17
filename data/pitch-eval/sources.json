@@ -1,6 +1,29 @@
 {
   "schema_version": 1,
   "note": "T-604 の外部コーパス台帳。docs/LICENSE_POLICY.md「Pitch Evaluation Corpora」の必須項目をすべて満たすエントリだけを置く。ここに無い音源は scripts/run_pitch_corpus.js が1バイトも読まない。生の書庫と規約キャプチャは .gitignore で Git の外に置く（再配布を避けるため）ので、再現には source_url からの再取得と sha256 の一致が要る。",
+  "capture_rate_holdout": {
+    "source_id": "freepats-upright-kw-small",
+    "title": "FreePats Upright Piano KW (small)",
+    "source_url": "https://freepats.zenvoid.org/Piano/acoustic-grand-piano.html#UprightKW",
+    "archive_url": "https://freepats.zenvoid.org/Piano/UprightPianoKW/UprightPianoKW-small-SFZ-20190703.7z",
+    "version": "2019-07-03",
+    "downloaded_at": "2026-12-17",
+    "sha256": "ffb547fceb91eeb93d78cf8d220d1d5f726dcac891afc15e517805ac48abb39d",
+    "license_id": "CC0-1.0",
+    "license_version": "1.0",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "license_proof_path": "UprightPianoKW-small-SFZ-20190703/readme.txt and cc0.txt in checksum-verified archive",
+    "license_proof_captured_at": "2026-12-17",
+    "attribution_text": "Upright Piano KW, recorded by Gonzalo and Roberto; processed by Roberto (FreePats).",
+    "attribution_display_location": "docs/CAPTURE_RATE_VALIDATION.md",
+    "modification_notice": "Offline evaluation only: first 0.65 s, mono, FFmpeg resampling and quiet lead-in. No transposition; no redistribution of samples.",
+    "commercial_use_allowed": true,
+    "redistribution_allowed": true,
+    "derivatives_allowed": true,
+    "additional_restrictions_added": false,
+    "usage_scope": "local_evaluation",
+    "conversion_notes": "Test the six recorded keys whose SFZ pitch_keycenter falls in MIDI 60–76, at native and lower evaluation rates. Replays of one performance at several rates are paired, not independent takes."
+  },
   "excluded_sources": [
     {
       "title": "Philharmonia Orchestra sound samples",
