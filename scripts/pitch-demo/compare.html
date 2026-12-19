@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>音感手帳 | 聴き比べ</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:44rem;padding:clamp(1rem,5vw,3rem);background:#faf7ee;color:#182b28;font:1rem/1.65 system-ui,sans-serif}
+small,.tag{color:#46645b}h1{font-size:clamp(1.7rem,6.3vw,2.7rem);line-height:1.18;margin:.3em 0}.lede{margin:1rem 0 1.8rem}
+.panel,.card{background:#fffdf7;border:1px solid #c7d0bd;border-radius:12px;padding:1.05rem}fieldset{border:0;padding:0;margin:0}
+.controls,.out{display:grid;grid-template-columns:1fr 1fr;gap:.75rem}label{font-size:.9rem;font-weight:650}.full{grid-column:1/-1}
+select,button{font:inherit;width:100%;min-height:46px;padding:.45rem;border:1px solid #8b9d90;border-radius:6px;background:white;color:inherit}
+button{background:#24594e;color:white;cursor:pointer;font-weight:700}button:disabled{opacity:.7}.out{margin:1rem 0}.card:last-child{border-top:4px solid #24594e}
+.output{font-size:1.4rem;font-weight:750;display:block}footer{color:#52605b;margin-top:1rem;font-size:.9rem}h2{font-size:1.05rem;margin:0 0 .3rem}
+</style>
+<header><small>ONKAN ／ 読譜手帳　·　検出器の試遊</small><h1>同じ音を、どう聴き取る？</h1>
+<p class="lede">旧版と新版に、まったく同じ合成音を聴かせます。実際のマイク、録音、通信は使いません。</p></header>
+<main><section class="panel"><fieldset><legend>試す条件</legend><div class="controls">
+<label>鍵盤<select id="note"></select></label><label>入力レート<select id="rate"><option>8000</option><option selected>16000</option><option>22050</option><option>24000</option><option>32000</option><option>44100</option><option>48000</option></select></label>
+<label class="full">弾き方<select id="tone"><option value="piano">ふつうの単音</option><option value="weak">基音の弱いエレピ</option><option value="loud">強く弾いた音（録音には余裕あり）</option><option value="rail">入力が片側で飽和した音</option></select></label>
+<button id="run" type="button">この音で判定</button><button id="listen" style="background:white;color:#24594e" type="button">音を聴く ♪</button></div></fieldset></section>
+<div class="out" aria-live="polite"><section class="card"><h2>変更前</h2><span class="output" id="oldNote">―</span><small id="oldTime"></small></section><section class="card"><h2>変更後</h2><span class="output" id="newNote">―</span><small id="newTime"></small></section></div>
+<p id="tip">16,000 Hz の「ふつうの単音」からお試しください。</p></main>
+<footer>ここでの ms は合成音の鳴り始めから判定までの音声上の時間です。スマホ本体、空気の反響、マイク、画面表示の遅れは含みません。</footer>
+<!-- ENGINES -->
+<script>
+"use strict";
+const sol = ["ド","ド♯","レ","レ♯","ミ","ファ","ファ♯","ソ","ソ♯","ラ","ラ♯","シ"];
+const $ = id => document.getElementById(id);
+for(let midi=60;midi<=76;midi++){const option=new Option(sol[midi%12]+"（"+currentEngine.midiToName(midi)+"）",midi);$("note").add(option);}
+$("note").value="69";
+const start=.875;
+function synth(rate,midi,style){
+ const out=new Float32Array(Math.round(rate*1.4)), h=440*2**((midi-69)/12);
+ const a=style==="weak"?[.17,1,.39,.22,.12]:[1,.52,.27,.16,.09]; let peak=0;
+ for(let i=Math.round(start*rate);i<Math.min(out.length,(start+.38)*rate);i++){
+  const t=(i-Math.round(start*rate))/rate, env=Math.min(1,t/.006)*Math.exp(-t/.38);
+  out[i]=.18*env*a.reduce((sum,amp,j)=>sum+amp*Math.sin(2*Math.PI*h*(j+1)*t+.19*j),0); peak=Math.max(peak,Math.abs(out[i]));
+ }
+ if(style==="loud") for(let i=0;i<out.length;i++)out[i]=.97*out[i]/peak;
+ if(style==="rail") for(let i=0;i<out.length;i++)out[i]=Math.max(-1,Math.min(1,.82+2.3*out[i]));
+ return out;
+}
+function judge(engine,rate,pcm){
+ let p; const processor=engine.createProcessor({sampleRate:rate,twoStage:true,emitObservations:false,onEvent(e){if(e.type==="pitch"&&!p)p=e;}});
+ for(let i=0;i<pcm.length;i+=128)processor.pushSamples(pcm.subarray(i,i+128),i);processor.flush();return p;
+}
+function show(prefix,e){
+ const ok=e?.status==="resolved"&&e.effectiveInTargetRange;
+ $(prefix+"Note").textContent=ok?sol[e.rawMidi%12]+" ("+e.rawNote+")":e?.rejectReason==="clipped"?"音割れで保留":e?.status==="timeout"?"時間切れ":"判定保留";
+ $(prefix+"Time").textContent=e?Math.round(e.timestamp_ms-start*1000)+" ms":"打鍵を検出せず";
+}
+let playback;
+$("listen").onclick=async()=>{const button=$("listen");button.disabled=true;try{
+  const ctx=playback||(playback=new (window.AudioContext||window.webkitAudioContext)());await ctx.resume();
+  const rate=Number($("rate").value), pcm=synth(rate,Number($("note").value),$("tone").value).subarray(Math.round(start*rate));
+  const buf=ctx.createBuffer(1,pcm.length,rate);buf.copyToChannel(pcm,0);const source=ctx.createBufferSource(), gain=ctx.createGain();gain.gain.value=.16;
+  source.buffer=buf;source.connect(gain);gain.connect(ctx.destination);source.onended=()=>{source.disconnect();gain.disconnect();button.disabled=false;};source.start();
+}catch(e){button.disabled=false;$("tip").textContent="この環境では再生できません。「この音で判定」は音を出さずに使えます。";}};
+const tip={piano:"入力レートを切り替えると、音の高さは同じでも、以前は待ち時間が大きく変わっていたのが分かります。",weak:"2倍の高さの成分が強い音色です。高い方に誤って飛ばないか見てみてください。",loud:"波形そのものは上限の97%まで。内部フィルターの振れ幅と、実際の音割れは別です。",rail:"実際に入力を上限で切り取っています。音名を推測するより、採点せずに音割れを伝える条件です。"};
+$("run").onclick=()=>{const btn=$("run");btn.disabled=true;requestAnimationFrame(()=>{try{const rate=Number($("rate").value), style=$("tone").value, pcm=synth(rate,Number($("note").value),style);show("old",judge(oldEngine,rate,pcm));show("new",judge(currentEngine,rate,pcm));$("tip").textContent=tip[style];}finally{btn.disabled=false;}});};
+</script></html>

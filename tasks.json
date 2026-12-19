@@ -618,7 +618,7 @@
         "T-608"
       ],
       "done_criteria": "PITCH_EVAL_PLANのL0〜L4を同一release candidateで満たし、対応端末/楽器/音色/環境と不対応条件を公開可能な形で確定する",
-      "notes": "This is the evidence gate for closing T-306 and claiming pitch detection completion. 2026-12-06: クローズドβ（T-708）の先生の端末と楽器での結果を、この実機評価の記録として使う。検出の係数と閾値は、実利用者の失敗の記録が集まるまで動かさない。"
+      "notes": "This is the evidence gate for closing T-306 and claiming pitch detection completion. 2026-12-06: クローズドβ（T-708）の先生の端末と楽器での結果を、この実機評価の記録として使う。検出の係数と閾値は、実利用者の失敗の記録が集まるまで動かさない。 2026-12-17: 入力レート依存の時間窓・入力飽和の測定位置を修正。docs/CAPTURE_RATE_VALIDATION.md の合成・公開音源と仮想マイクの証拠のみで、ライブ実機評価はまだ。"
     },
     {
       "id": "T-701",

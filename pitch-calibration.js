@@ -572,7 +572,7 @@
   }
 
   /** hop ごとの短窓レベル列。attack 段と同じ窓・同じ hop を使う。 */
-  function levelTrack(filtered, sampleRate, opts) {
+  function levelTrack(filtered, sampleRate, opts, raw, atInputRail) {
     var windowSamples = Math.max(1, opts.attackWindowSamples | 0);
     var hop = Math.max(1, opts.attackHopSamples | 0);
     var ring = new Float32Array(windowSamples);
@@ -592,7 +592,8 @@
         sum += v * v;
         var a = v < 0 ? -v : v;
         if (a > peak) peak = a;
-        if (a >= 0.985) clipped += 1;
+        // The analysis filters can exceed full scale without ADC clipping.
+        if (atInputRail(raw[i - filled + 1 + k])) clipped += 1;
       }
       var rms = Math.sqrt(sum / filled);
       frames.push({
@@ -615,13 +616,13 @@
    */
   function analyseEnvironment(input) {
     var engine = requireEngine(input.engine);
-    var opts = engine.getDefaults();
     var sampleRate = input.sampleRate;
+    var opts = engine.getDefaults(sampleRate);
     var family = sampleRateFamily(sampleRate);
     if (!family) throw new Error("sampleRate must be a positive integer");
 
     var filtered = filterPcm(engine, input.pcm, sampleRate, opts);
-    var frames = levelTrack(filtered, sampleRate, opts);
+    var frames = levelTrack(filtered, sampleRate, opts, input.pcm, engine.__test.atInputRail);
     if (frames.length < 4) throw new Error("not enough audio to measure the environment");
 
     var levels = [];
@@ -775,14 +776,14 @@
    */
   function analyseTake(input) {
     var engine = requireEngine(input.engine);
-    var opts = engine.getDefaults();
     var sampleRate = input.sampleRate;
+    var opts = engine.getDefaults(sampleRate);
     var expectedMidi = input.expectedMidi;
     if (!isFiniteNumber(expectedMidi)) throw new Error("expectedMidi is required");
     var f0 = midiToFrequency(expectedMidi);
 
     var filtered = filterPcm(engine, input.pcm, sampleRate, opts);
-    var frames = levelTrack(filtered, sampleRate, opts);
+    var frames = levelTrack(filtered, sampleRate, opts, input.pcm, engine.__test.atInputRail);
     var reasons = [];
     if (frames.length < 8) {
       return { ok: false, reasons: ["take_too_short"], features: null };
