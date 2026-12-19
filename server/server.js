@@ -62,6 +62,14 @@ const MIME_TYPES = {
 
 const ROOT_PUBLIC_FILES = new Set([
   "/index.html",
+  // 教室データから分離した音ゲー。新しい API は配らない。
+  "/rhythm.html",
+  "/rhythm.css",
+  "/ui/rhythm.js",
+  "/ui/rhythm-audio.js",
+  "/ui/rhythm-score.js",
+  "/ui/rhythm-library.js",
+  "/ui/rhythm-catalog.js",
   "/styles.css",
   "/app.js",
   "/pitch-engine.js",
@@ -1247,6 +1255,10 @@ const CSP_DIRECTIVES = [
   "frame-ancestors 'none'"
 ];
 const CONTENT_SECURITY_POLICY = CSP_DIRECTIVES.join("; ");
+// 音ゲーの通信・マイクは不要。アプリの画面で許しているものも、このページだけは許さない。
+const RHYTHM_CONTENT_SECURITY_POLICY = CSP_DIRECTIVES
+  .map((directive) => directive.startsWith("connect-src ") ? "connect-src 'none'" : directive)
+  .join("; ");
 // 旧版の画面（development だけで配る。features.legacy_app）は、VexFlow を CDN から読み、VexFlow が SVG に
 // style 属性を書くので、この画面だけ CDN と 'unsafe-inline' の style を許す（2026-12-10 にブラウザで確かめた）。
 // 背景の動画と画像は第三者のデモサイトから HTTP で読む作りなので、許さずに遮ったままにする（img-src・media-src）。
@@ -1260,14 +1272,15 @@ const LEGACY_CONTENT_SECURITY_POLICY = CSP_DIRECTIVES
 
 function applySecurityHeaders(req, res, pathname) {
   const legacy = pathname === "/legacy/original" || pathname.startsWith("/legacy/original/");
+  const rhythm = pathname === "/rhythm.html";
   res.setHeader(
     CSP_REPORT_ONLY ? "Content-Security-Policy-Report-Only" : "Content-Security-Policy",
-    legacy ? LEGACY_CONTENT_SECURITY_POLICY : CONTENT_SECURITY_POLICY
+    rhythm ? RHYTHM_CONTENT_SECURITY_POLICY : legacy ? LEGACY_CONTENT_SECURITY_POLICY : CONTENT_SECURITY_POLICY
   );
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "same-origin");
   // マイクはこのサイトの画面だけが使える。カメラと位置情報は使わない。
-  res.setHeader("Permissions-Policy", "microphone=(self), camera=(), geolocation=()");
+  res.setHeader("Permissions-Policy", rhythm ? "microphone=(), camera=(), geolocation=()" : "microphone=(self), camera=(), geolocation=()");
   res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
   // βの間は検索に載せない（features.noindex）。
   if (appConfig.features.noindex) res.setHeader("X-Robots-Tag", "noindex, nofollow");

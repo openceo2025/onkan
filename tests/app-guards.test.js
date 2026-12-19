@@ -448,6 +448,7 @@ test("finishPractice sends the student's own unsent results first, oldest first,
   assert.equal(t.record.results[0].notebook, t.app.progress);
   // マイクを使わなかった練習は mic_stats を送らない。計測は入力手段・画面の大きさ・時間。
   assert.equal(sent[2].body.mic_stats, null);
+  assert.ok(!Object.hasOwn(sent[2].body, "comparisons"));
   assert.deepEqual(sent[2].body.input_counts, { mic: 0, screen: 12, computer: 1 });
   assert.deepEqual(sent[2].body.screen, { width: 1280, height: 800 });
   assert.equal(sent[2].body.duration_ms, 60000);
@@ -1673,7 +1674,7 @@ async function practiceHarness(pages, { measure = pages[0].length > 1 } = {}) {
   const newPractice = (pg, isMeasure = pg[0].length > 1) => ({
     config: { kind: "step", stepId: "doremi" }, pages: pg, measure: isMeasure, total: pg.flat().length, song: null,
     page: 0, index: 0, answered: 0, correct: 0, attempts: 0, combo: 0, bestCombo: 0,
-    misses: [], reactions: [], startedAt: 0, lockUntil: 0, score: null, done: false, paused: false, advancing: false,
+    misses: [], comparisons: [], reactions: [], startedAt: 0, lockUntil: 0, score: null, done: false, paused: false, advancing: false,
     noteStats: {}, inputs: sync.emptyInputCounts(), mic: sync.emptyMicStats(), micUsed: false, beganAt: 0
   });
   const app = { practice: null, keyboard: null };
@@ -1682,7 +1683,7 @@ async function practiceHarness(pages, { measure = pages[0].length > 1 } = {}) {
     document: dom.document, h: dom.h, $: dom.$, reduceMotion: false,
     countInput: sync.countInput, recordAnswer: store.recordAnswer,
     redCircle: () => {}, ghostHead: () => {}, redTick: () => {}, svgEl: () => ({}),
-    noteLabel: (n) => n, labelStyle: () => "abc", showCombo: () => {}, setFeedback: () => {},
+    noteLabel: (n) => n, labelStyle: () => "abc", readingCue: () => ({ hint: "↑" }), showCombo: () => {}, setFeedback: () => {},
     praise: () => "", updateCounter: () => {},
     engraveInto: (host, items) => ({ bottomLine: 0, notes: items.map(() => fakeNote()) }),
     fitPracticeScore: () => {},
@@ -2007,5 +2008,31 @@ test("the microphone messages are fixed sentences, whatever the browser or the d
 test("startMic shows those fixed sentences, not the detector's or the browser's text", () => {
   const source = stripComments(extractFunction(APP_SOURCE, "startMic"));
   assert.match(source, /state\.textContent = micErrorText\(e\)/);
-  assert.match(source, /micModeNotice\(cap\)/);
+  assert.match(source, /updateMicPanel\(\)/);
+  assert.match(stripComments(extractFunction(APP_SOURCE, "updateMicPanel")), /micModeNotice\(cap\)/);
+});
+
+test("only the first miss per question is kept for comparing, including a repeated note", async () => {
+  const t = await practiceHarness([["C4", "C4", "G4"]]);
+  for (const [note, source] of [["D4", "mic"], ["A4", "screen"], ["C4", "screen"], ["C#4", "computer"], ["C4", "screen"], ["G4", "screen"]]) {
+    t.press(note, source);
+    t.tick(400);
+  }
+  assert.deepEqual(t.record.errors, []);
+  assert.equal(t.pr.answered, 3);
+  assert.equal(t.pr.correct, 1);
+  assert.deepEqual(t.pr.misses, ["C4", "C4"]);
+  assert.deepEqual(structuredClone(t.pr.comparisons), [
+    { expected: "C4", played: "D4", number: 1, source: "mic" },
+    { expected: "C4", played: "C#4", number: 2, source: "computer" }
+  ]);
+});
+
+test("the comparison is for this result only, never a field in the saved body or notebook", async () => {
+  const comparisons = [{ expected: "D4", played: "D#5", number: 1, source: "mic" }];
+  const t = await syncHarness({ practice: practiceState({ comparisons }) });
+  await t.finish();
+  assert.deepEqual(t.record.results[0].comparisons, comparisons);
+  assert.doesNotMatch(JSON.stringify(t.record.results[0].notebook), /"played"|"comparisons"/);
+  assert.doesNotMatch(JSON.stringify(posted(t.calls)), /"played"|"comparisons"/);
 });

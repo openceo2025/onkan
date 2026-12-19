@@ -71,30 +71,35 @@
     </form>
   </dialog>
 
-  <dialog class="sheet" id="mic-sheet" aria-labelledby="mic-title">
+  <dialog class="sheet" id="mic-sheet" aria-labelledby="mic-title" aria-describedby="mic-lead">
     <div class="sheet-inner">
       <header class="sheet-head">
-        <h2 id="mic-title">ピアノで答える</h2>
-        <button class="icon-btn" type="button" data-close aria-label="閉じる">&times;</button>
+        <h2 id="mic-title">ピアノの音を確認</h2>
+        <button class="icon-btn" type="button" id="mic-cancel" aria-label="閉じる">&times;</button>
       </header>
-      <div class="mic-steps">
-        <div class="mic-illu" aria-hidden="true">
-          <span class="mic-dot"></span><span class="mic-ring"></span><span class="mic-ring r2"></span>
-        </div>
-        <p class="mic-lead" id="mic-lead">ピアノの近く（50cm〜1m）に端末を置いて、マイクの使用を許可してください。はじめの一秒は、お部屋の静かさを測ります。</p>
-        <p class="mic-state" id="mic-state"></p>
+      <div class="mic-body">
+        <p class="mic-check">試し弾きは採点しません</p>
+        <p class="mic-lead" id="mic-lead"></p>
+        <p class="mic-state" id="mic-state" role="status"></p>
+        <section class="mic-log" id="mic-log" hidden aria-label="聴き取りの記録">
+          <div class="meter" aria-hidden="true">
+            <div class="meter-bar"><span class="meter-floor" id="meter-floor"></span><span class="meter-fill" id="meter-fill"></span><span class="meter-clip"></span></div>
+            <div class="meter-scale"><span>静か</span><span>ちょうどよい</span><span>大きすぎ</span></div>
+          </div>
+          <p class="meter-text" id="meter-text"></p>
+          <div class="heard" role="status" aria-atomic="true">
+            <span>聴こえた音</span>
+            <strong id="heard-note"></strong>
+          </div>
+          <details id="mic-history">
+            <summary>直近の聴き取り</summary>
+            <ol class="strike-log" id="strike-log"></ol>
+          </details>
+        </section>
       </div>
-      <section class="mic-log" id="mic-log" hidden aria-label="聴き取りの記録">
-        <div class="meter" aria-hidden="true">
-          <div class="meter-bar"><span class="meter-floor" id="meter-floor"></span><span class="meter-fill" id="meter-fill"></span><span class="meter-clip"></span></div>
-          <div class="meter-scale"><span>静か</span><span>ちょうどよい</span><span>大きすぎ</span></div>
-        </div>
-        <p class="meter-text" id="meter-text"></p>
-        <ol class="strike-log" id="strike-log"></ol>
-      </section>
       <footer class="sheet-foot">
-        <button class="btn ghost" type="button" data-close>画面の鍵盤で答える</button>
         <button class="btn primary" type="button" id="mic-start">マイクを使う</button>
+        <button class="btn ghost" type="button" id="mic-screen">画面の鍵盤へ</button>
       </footer>
     </div>
   </dialog>

@@ -116,6 +116,7 @@ function createBrowser({ tuning = null } = {}) {
   vm.runInContext(fs.readFileSync(path.join(ROOT, "detector.js"), "utf8"), context, { filename: "detector.js" });
 
   harness.window = window;
+  harness.media = sandbox.navigator.mediaDevices;
   harness.detector = window.onkanPitchDetector;
   harness.setInput = function (timeFrame, spectrum) {
     harness.timeFrame = timeFrame;
@@ -328,4 +329,38 @@ test("moving a tuning slider does not silently drop the environment calibration"
   await detector.stop();
   assert.equal(detector.getCalibrationOptions(), null,
     "stopping the stream must expire the environment calibration");
+});
+
+test("a delayed microphone grant after stop releases its track, even after a newer start", async () => {
+  const h = createBrowser();
+  let resolveOld;
+  let stops = 0;
+  const original = h.media.getUserMedia;
+  h.media.getUserMedia = () => new Promise((resolve) => { resolveOld = resolve; });
+  const pending = h.detector.init();
+  await h.detector.stop();
+  h.media.getUserMedia = original;
+  await startDetector(h, h.detector.init());
+  const ctx = h.window.sharedAudioContext;
+  resolveOld({ getTracks: () => [{ stop() { stops++; } }] });
+  assert.equal(await pending, false);
+  assert.equal(stops, 1);
+  assert.equal(h.window.sharedAudioContext, ctx);
+  assert.equal(ctx.state, "running");
+  await h.detector.stop();
+});
+
+test("a failure after getting permission releases the track and audio context", async () => {
+  const h = createBrowser();
+  let stops = 0;
+  let context;
+  h.media.getUserMedia = async () => ({ getTracks: () => [{ stop() { stops++; } }] });
+  h.window.AudioContext.prototype.createMediaStreamSource = function () {
+    context = this;
+    throw new Error("synthetic");
+  };
+  await assert.rejects(h.detector.init());
+  assert.equal(stops, 1);
+  assert.equal(context.state, "closed");
+  assert.equal(h.pendingRaf, null);
 });
