@@ -1,0 +1,23 @@
+# Onkan の DB のバックアップ（WP-5）。onkan-backup.timer が毎日 1 回動かす。手順は docs/DEPLOY.md。
+# 動いているサーバーと同じ DB から、整合の取れた写しを /var/backups/onkan に取り、14 日より古い写しを消す。
+# 写しを取るのは server/db.js の関数（VACUUM INTO）で、ファイルを cp で写さない。
+
+[Unit]
+Description=Onkan database backup
+
+[Service]
+Type=oneshot
+User=onkan
+Group=onkan
+WorkingDirectory=/opt/onkan
+# 設定は node が読む。EnvironmentFile= は使わない。systemd と node では読み方が違い（行の後ろの `# 注釈` を、node は捨て、
+# systemd は値の一部にする）、サーバーと道具が別の DB を使ってしまう。
+ExecStart=/opt/onkan-node/bin/node --env-file=/etc/onkan/onkan.env /opt/onkan/scripts/backup.js create --dir /var/backups/onkan --keep-days 14
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+# DB を開くと -shm に書くので、DB の置き場も書けるようにする。
+ReadWritePaths=/var/lib/onkan /var/backups/onkan
+UMask=0077

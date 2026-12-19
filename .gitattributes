@@ -1,0 +1,4 @@
+# フォントは配る bytes をそのまま保つ（OFL.txt を含めて改行を変えない）。
+fonts/** binary
+# systemd と nginx の設定は Linux で読むので、どの端末で取り出しても LF にする。
+deploy/** text eol=lf

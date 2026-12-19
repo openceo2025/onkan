@@ -1,0 +1,65 @@
+/* 規約とプライバシーポリシーの見た目（WP-5）。CSP でインラインの <style> を止めるので、ファイルに置く。
+   外のフォントは読まない（端末の明朝・ゴシックで出す）。 */
+:root {
+  --paper: #f7f2e7;
+  --ink: #2b2418;
+  --ink-2: #4c4232;
+  --muted: #7a6d57;
+  --rule: #d8ccb3;
+  --vermilion: #c2452d;
+  --note-bg: #fbeee6;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: "Hiragino Sans", "Yu Gothic", "Noto Sans JP", system-ui, sans-serif;
+  line-height: 1.85;
+  -webkit-text-size-adjust: 100%;
+}
+
+main {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 32px 16px 64px;
+}
+
+h1, h2 {
+  font-family: "Hiragino Mincho ProN", "Yu Mincho", serif;
+  line-height: 1.4;
+}
+
+h1 { font-size: 26px; margin: 8px 0 4px; }
+h2 { font-size: 19px; margin: 36px 0 8px; padding-bottom: 4px; border-bottom: 1px solid var(--rule); }
+
+p, li { font-size: 16px; }
+ul, ol { padding-left: 1.4em; }
+
+.meta { color: var(--muted); font-size: 14px; margin: 0 0 20px; }
+
+.draft {
+  margin: 16px 0 24px;
+  padding: 12px 14px;
+  border-left: 3px solid var(--vermilion);
+  background: var(--note-bg);
+  border-radius: 4px 10px 10px 4px;
+  font-size: 15px;
+}
+
+.fill { color: var(--vermilion); font-weight: 700; }
+
+a { color: var(--ink); text-underline-offset: 3px; }
+
+nav.legal-nav { font-size: 14px; color: var(--ink-2); margin-top: 40px; display: flex; gap: 16px; flex-wrap: wrap; }
+
+table { border-collapse: collapse; width: 100%; font-size: 15px; margin: 8px 0; }
+th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid var(--rule); }
+th { width: 34%; font-weight: 700; }
+
+@media (max-width: 480px) {
+  th, td { display: block; width: 100%; padding: 4px 0; border: 0; }
+  tr { display: block; padding: 8px 0; border-bottom: 1px solid var(--rule); }
+}

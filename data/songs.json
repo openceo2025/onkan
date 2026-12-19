@@ -1,0 +1,52 @@
+{
+  "songs": [
+    {
+      "song_id": "song_001",
+      "title": "Menuet in G Major",
+      "composer": "J.S. Bach",
+      "difficulty": "easy",
+      "bpm": 96,
+      "duration_sec": 72,
+      "is_free": true,
+      "license_type": "PUBLIC_DOMAIN",
+      "chart_id": "chart_001_v1",
+      "audio_preview_url": null
+    },
+    {
+      "song_id": "song_002",
+      "title": "Ode to Joy (Theme)",
+      "composer": "L. van Beethoven",
+      "difficulty": "easy",
+      "bpm": 112,
+      "duration_sec": 68,
+      "is_free": true,
+      "license_type": "PUBLIC_DOMAIN",
+      "chart_id": "chart_002_v1",
+      "audio_preview_url": null
+    },
+    {
+      "song_id": "song_003",
+      "title": "Gymnopedie No.1 (Short)",
+      "composer": "E. Satie",
+      "difficulty": "normal",
+      "bpm": 76,
+      "duration_sec": 85,
+      "is_free": true,
+      "license_type": "PUBLIC_DOMAIN",
+      "chart_id": "chart_003_v1",
+      "audio_preview_url": null
+    },
+    {
+      "song_id": "song_101",
+      "title": "Fur Elise Challenge",
+      "composer": "L. van Beethoven",
+      "difficulty": "hard",
+      "bpm": 126,
+      "duration_sec": 90,
+      "is_free": false,
+      "license_type": "LICENSED",
+      "chart_id": "chart_101_v1",
+      "audio_preview_url": null
+    }
+  ]
+}

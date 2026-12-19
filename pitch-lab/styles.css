@@ -1,0 +1,803 @@
+/* 音程検出ラボ（開発専用）。
+   通常操作で body を縦スクロールさせないこと。スクロールは診断ログの内側だけに閉じる。 */
+
+:root {
+  --lab-bg: #0b1110;
+  --lab-panel: #121b19;
+  --lab-line: #23322e;
+  --lab-text: #e6f2ee;
+  --lab-muted: #8ba79f;
+  --lab-accent: #4fd1a5;
+  --lab-warn: #f0b429;
+  --lab-bad: #f2695f;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: var(--lab-bg);
+  color: var(--lab-text);
+  font-family: system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+
+.lab-shell {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  height: 100dvh;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+/* ---- 上部固定バー ---- */
+
+.lab-bar {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--lab-line);
+  background: var(--lab-panel);
+}
+
+.lab-bar-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.lab-bar-status {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.lab-progress {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.85rem;
+  color: var(--lab-muted);
+}
+
+.chip,
+.pill {
+  padding: 2px 8px;
+  border: 1px solid var(--lab-line);
+  border-radius: 999px;
+  font-size: 0.72rem;
+  color: var(--lab-muted);
+  white-space: nowrap;
+}
+
+.pill {
+  color: var(--lab-text);
+  background: #1b2724;
+}
+
+.chip-warn {
+  color: var(--lab-warn);
+  border-color: rgba(240, 180, 41, 0.4);
+}
+
+.chip-ok {
+  color: var(--lab-accent);
+  border-color: rgba(79, 209, 165, 0.4);
+}
+
+.chip-bad {
+  color: var(--lab-bad);
+  border-color: rgba(242, 105, 95, 0.45);
+}
+
+.lab-notice {
+  margin: 6px 0 0;
+  min-height: 1.1em;
+  font-size: 0.78rem;
+  color: var(--lab-warn);
+}
+
+.lab-notice.error {
+  color: var(--lab-bad);
+}
+
+/* ---- 中央 ---- */
+
+.lab-main {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto auto;
+  gap: 8px;
+  min-height: 0;
+  padding: 8px 12px;
+}
+
+.lab-target {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--lab-line);
+  border-radius: 12px;
+  background: #fbfaf6;
+}
+
+.lab-staff {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  max-height: 190px;
+}
+
+.lab-staff svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.lab-target-meta {
+  flex: 0 0 auto;
+  text-align: right;
+  color: #23302c;
+}
+
+.lab-target-note {
+  display: block;
+  font-size: clamp(1.8rem, 7vw, 3rem);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.lab-instruction {
+  margin: 4px 0 0;
+  font-size: 0.78rem;
+  color: #5d6a65;
+  max-width: 22ch;
+}
+
+/* ---- 二段階カード ---- */
+
+.lab-cards {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr;
+  gap: 8px;
+}
+
+.lab-card {
+  padding: 8px 10px;
+  border: 1px solid var(--lab-line);
+  border-radius: 12px;
+  background: var(--lab-panel);
+  transition: box-shadow 120ms ease, border-color 120ms ease;
+}
+
+.lab-card h2 {
+  margin: 0 0 4px;
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--lab-muted);
+}
+
+.lab-card-state {
+  margin: 0 0 6px;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.lab-card dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: 2px 10px;
+  margin: 0;
+  font-size: 0.72rem;
+}
+
+.lab-card dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  border-bottom: 1px dotted rgba(139, 167, 159, 0.18);
+}
+
+.lab-card dt {
+  color: var(--lab-muted);
+}
+
+.lab-card dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.lab-card-note {
+  margin: 6px 0 0;
+  font-size: 0.68rem;
+  color: var(--lab-warn);
+}
+
+.lab-card-disabled {
+  opacity: 0.62;
+}
+
+/* pitch 結果は attack カードを上書きせず、隣で色だけ変える。 */
+.lab-card.result-exact {
+  border-color: var(--lab-accent);
+  box-shadow: 0 0 0 1px rgba(79, 209, 165, 0.35);
+}
+
+.lab-card.result-octave_error,
+.lab-card.result-other_error {
+  border-color: var(--lab-bad);
+  box-shadow: 0 0 0 1px rgba(242, 105, 95, 0.3);
+}
+
+.lab-card.result-ambiguous,
+.lab-card.result-clipped,
+.lab-card.result-out_of_range,
+.lab-card.result-no_output {
+  border-color: var(--lab-warn);
+  box-shadow: 0 0 0 1px rgba(240, 180, 41, 0.3);
+}
+
+/* ---- 集計 ---- */
+
+.lab-score {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 0.74rem;
+  color: var(--lab-muted);
+}
+
+.lab-score strong {
+  color: var(--lab-text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- 診断 ---- */
+
+.lab-diagnostics {
+  border-top: 1px solid var(--lab-line);
+  background: var(--lab-panel);
+}
+
+.lab-diagnostics summary {
+  padding: 6px 12px;
+  font-size: 0.74rem;
+  color: var(--lab-muted);
+  cursor: pointer;
+}
+
+.lab-diagnostics-body {
+  max-height: 34dvh;
+  overflow-y: auto;
+  padding: 0 12px 8px;
+}
+
+#lab-eq {
+  width: 100%;
+  height: 90px;
+  border-radius: 8px;
+  background: #050806;
+}
+
+.lab-diagnostics-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 2px 10px;
+  margin-top: 6px;
+  font-size: 0.7rem;
+}
+
+.lab-diagnostics-grid div {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.lab-diagnostics-grid span {
+  color: var(--lab-muted);
+}
+
+.lab-diagnostics-grid strong {
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+
+.lab-event-log {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.68rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--lab-muted);
+}
+
+.lab-event-log li {
+  padding: 1px 0;
+  border-bottom: 1px dotted rgba(139, 167, 159, 0.14);
+}
+
+/* ---- 下部固定操作 ---- */
+
+.lab-controls {
+  display: grid;
+  gap: 6px;
+  padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--lab-line);
+  background: var(--lab-panel);
+}
+
+.lab-controls-primary,
+.lab-controls-secondary,
+.lab-controls-tertiary {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.btn {
+  flex: 1 1 auto;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid var(--lab-line);
+  border-radius: 10px;
+  background: #1b2724;
+  color: var(--lab-text);
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  border-color: var(--lab-accent);
+  background: rgba(79, 209, 165, 0.16);
+  color: var(--lab-accent);
+  font-weight: 700;
+}
+
+.btn-ghost {
+  background: transparent;
+}
+
+/* 例外操作用。押せる大きさは残しつつ、出題ループの主役より一段落とす。 */
+.btn-small {
+  min-height: 36px;
+  padding: 4px 8px;
+  font-size: 0.74rem;
+}
+
+/* 通常のトライでは使わない。場所だけ取らないようにする。 */
+.btn-mini {
+  flex: 0 1 auto;
+  min-height: 26px;
+  padding: 2px 8px;
+  font-size: 0.64rem;
+  color: var(--lab-muted);
+}
+
+/* 録音中は常時見える赤を出す（PITCH_LAB_SPEC 9）。残り30秒で色を強める。 */
+.btn-recording {
+  border-color: var(--lab-bad);
+  background: rgba(242, 105, 95, 0.16);
+  color: var(--lab-bad);
+  font-variant-numeric: tabular-nums;
+}
+
+.btn-recording-low {
+  background: var(--lab-bad);
+  color: #1b0f0e;
+  font-weight: 700;
+}
+
+/* 上部バーのボタンは幅を食わせない。マイク開始だけ伸ばす。 */
+.lab-bar-main .btn-small {
+  flex: 0 0 auto;
+}
+
+.btn kbd {
+  margin-left: 4px;
+  padding: 0 4px;
+  border: 1px solid var(--lab-line);
+  border-radius: 4px;
+  font-size: 0.66rem;
+  color: var(--lab-muted);
+}
+
+/* ---- 設定 ---- */
+
+.lab-settings {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  overflow-y: auto;
+  padding: 16px;
+  background: rgba(11, 17, 16, 0.97);
+}
+
+.lab-settings[hidden] {
+  display: none;
+}
+
+.lab-settings h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.lab-settings label {
+  display: grid;
+  gap: 3px;
+  font-size: 0.76rem;
+  color: var(--lab-muted);
+}
+
+.lab-settings input,
+.lab-settings select {
+  min-height: 40px;
+  padding: 6px 8px;
+  border: 1px solid var(--lab-line);
+  border-radius: 8px;
+  background: var(--lab-panel);
+  color: var(--lab-text);
+  font-size: 0.9rem;
+}
+
+.lab-settings-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--lab-text);
+}
+
+.lab-settings-check input {
+  min-height: 0;
+  width: 20px;
+  height: 20px;
+}
+
+.lab-settings-note {
+  margin: 0;
+  font-size: 0.72rem;
+  color: var(--lab-warn);
+}
+
+.lab-settings-actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* ---- 五線譜 ---- */
+
+.staff-line,
+.ledger-line {
+  stroke: #3a332b;
+  stroke-width: 1.6;
+}
+
+.note-head {
+  fill: #211d18;
+}
+
+.note-stem {
+  stroke: #211d18;
+  stroke-width: 2;
+}
+
+.note-accidental {
+  fill: #211d18;
+  font-size: 34px;
+  font-family: "Segoe UI Symbol", "Noto Music", serif;
+}
+
+.treble-clef {
+  fill: #2f2922;
+  font-size: 116px;
+  font-family: "Segoe UI Symbol", "Noto Music", serif;
+}
+
+/* モバイルは音符を最優先にする。
+   出題中に読む必要がないものは畳むか縮め、余った高さは全部五線譜へ渡す。
+   数値の明細は診断（下部の折りたたみ）で見る。 */
+@media (max-width: 640px) {
+  .lab-target {
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .lab-target-meta {
+    text-align: center;
+  }
+
+  .lab-instruction {
+    max-width: none;
+  }
+
+  /* 上限を外して、空いている高さをそのまま音符に使わせる。 */
+  .lab-staff {
+    max-height: none;
+  }
+
+  .lab-main {
+    gap: 6px;
+    padding: 6px 10px;
+  }
+
+  /* 状態チップは常時見えるが読むのは一瞬なので、最小の字にする。 */
+  .lab-bar {
+    padding: 6px 10px;
+  }
+
+  .lab-bar-status {
+    gap: 4px;
+    margin-top: 4px;
+  }
+
+  .chip,
+  .pill {
+    padding: 1px 6px;
+    font-size: 0.58rem;
+  }
+
+  /* 通知は出ているときだけ場所を取る。 */
+  .lab-notice {
+    min-height: 0;
+    font-size: 0.72rem;
+  }
+
+  .lab-notice:empty {
+    display: none;
+  }
+
+  /* 二段階カードは状態だけ残す。attack_id や margin は出題中に読まない。 */
+  .lab-cards {
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+
+  .lab-card {
+    padding: 5px 8px;
+  }
+
+  .lab-card h2 {
+    margin: 0 0 2px;
+    font-size: 0.58rem;
+  }
+
+  .lab-card-state {
+    margin: 0;
+    font-size: 0.9rem;
+  }
+
+  .lab-card dl,
+  .lab-card-note,
+  .lab-score {
+    display: none;
+  }
+
+  .lab-controls {
+    gap: 4px;
+    padding: 6px 10px calc(6px + env(safe-area-inset-bottom));
+  }
+
+  .lab-controls-primary .btn {
+    flex: 1 1 45%;
+    min-height: 40px;
+    font-size: 0.8rem;
+  }
+
+  .lab-controls-secondary .btn {
+    flex: 1 1 22%;
+    min-height: 30px;
+    padding: 2px 6px;
+    font-size: 0.68rem;
+  }
+
+  .lab-controls-tertiary .btn {
+    min-height: 22px;
+    padding: 1px 6px;
+    font-size: 0.58rem;
+  }
+
+  .btn kbd {
+    display: none;
+  }
+
+  /* 診断は開いても本文を浮かせるだけにして、出題側の高さを一切奪わない。
+     見出しは本文より上に描いて、開いたまま閉じられるようにする。 */
+  .lab-diagnostics summary {
+    position: relative;
+    z-index: 13;
+    padding: 4px 10px;
+    font-size: 0.66rem;
+  }
+
+  .lab-diagnostics[open] .lab-diagnostics-body {
+    position: fixed;
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    z-index: 12;
+    max-height: 52dvh;
+    padding: 10px 12px 12px;
+    border: 1px solid var(--lab-line);
+    border-radius: 12px;
+    background: var(--lab-panel);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6);
+    overscroll-behavior: contain;
+  }
+
+  #lab-eq {
+    height: 64px;
+  }
+}
+
+@media (max-height: 620px) {
+  .lab-score,
+  .lab-card-note {
+    display: none;
+  }
+
+  .lab-staff {
+    max-height: 130px;
+  }
+}
+
+/* T-608: 環境キャリブレーション */
+.lab-calibration {
+  position: fixed;
+  right: 16px;
+  bottom: 88px;
+  width: min(420px, calc(100vw - 32px));
+  max-height: calc(100vh - 140px);
+  overflow-y: auto;
+  padding: 18px 20px 20px;
+  border-radius: 14px;
+  background: #16181d;
+  border: 1px solid #2c313a;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+  z-index: 20;
+}
+
+.lab-calibration[hidden] {
+  display: none;
+}
+
+.lab-calibration h2 {
+  margin: 0 0 10px;
+  font-size: 1rem;
+  letter-spacing: 0.04em;
+}
+
+.lab-calib-intro {
+  margin: 0 0 8px;
+  font-size: 0.78rem;
+  line-height: 1.6;
+  color: #98a1af;
+}
+
+.lab-calib-phase {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  margin-top: 14px;
+  font-size: 0.86rem;
+}
+
+.lab-calib-phase span {
+  color: #98a1af;
+  font-variant-numeric: tabular-nums;
+}
+
+.lab-calib-progress {
+  margin: 8px 0 12px;
+  height: 6px;
+  border-radius: 3px;
+  background: #23262d;
+  overflow: hidden;
+}
+
+.lab-calib-bar {
+  width: 0;
+  height: 100%;
+  background: #4f8cff;
+  transition: width 120ms linear;
+}
+
+.lab-calib-status {
+  margin: 0 0 12px;
+  font-size: 0.8rem;
+  color: #98a1af;
+}
+
+.lab-calib-status.ok {
+  color: #6fd08c;
+}
+
+.lab-calib-status.warn {
+  color: var(--lab-warn);
+}
+
+.lab-calib-status.error {
+  color: #ff8b7a;
+}
+
+.lab-calib-results {
+  margin: 0 0 16px;
+  display: grid;
+  gap: 6px;
+}
+
+.lab-calib-results > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.8rem;
+}
+
+.lab-calib-results dt {
+  margin: 0;
+  color: #98a1af;
+}
+
+.lab-calib-results dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.lab-quick-heading {
+  margin: 22px 0 8px;
+  padding-top: 16px;
+  border-top: 1px solid #2c313a;
+  font-size: 1rem;
+  letter-spacing: 0.04em;
+}
+
+.lab-quick-field {
+  display: block;
+  margin: 0 0 8px;
+  font-size: 0.78rem;
+  color: #98a1af;
+}
+
+.lab-quick-field input,
+.lab-quick-field select {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid #333944;
+  background: #101216;
+  color: #e6e9ef;
+  font-size: 0.85rem;
+}
+
+.lab-profile-list {
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+
+.lab-profile-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: #101216;
+  font-size: 0.78rem;
+}

@@ -1,0 +1,14 @@
+# Onkan の DB を毎日バックアップする（WP-5）。onkan-backup.service を動かす。
+# 時刻はサーバーの時計の 4:30（日本の夜中に練習する生徒は少ない）。Persistent=yes なので、その時刻に
+# 止まっていたら、次に動いたときにすぐ取る。
+
+[Unit]
+Description=Daily Onkan database backup
+
+[Timer]
+OnCalendar=*-*-* 04:30:00
+RandomizedDelaySec=10min
+Persistent=yes
+
+[Install]
+WantedBy=timers.target

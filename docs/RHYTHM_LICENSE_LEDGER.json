@@ -1,0 +1,2363 @@
+[
+  {
+    "content_id": "arcade/twinkle",
+    "title": "きらきら星",
+    "composer": "フランス伝承曲／モーツァルト",
+    "source_url": "https://vmirror.imslp.org/files/imglnks/usimg/b/b3/IMSLP56885-PMLP55775-Mozart_Werke_Breitkopf_Serie_21_KV265.pdf",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "not applicable: expired composition copyright",
+    "license_url": {
+      "JP": "https://www.bunka.go.jp/seisaku/chosakuken/hokaisei/kantaiheiyo_chosakuken/1411890.html",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "https://vmirror.imslp.org/files/imglnks/usimg/b/b3/IMSLP56885-PMLP55775-Mozart_Werke_Breitkopf_Serie_21_KV265.pdf",
+      "https://imslp.org/wiki/12_Variations_on_%22Ah_vous_dirai-je%2C_Maman%22%2C_K.265_%28Mozart%2C_Wolfgang_Amadeus%29"
+    ],
+    "attribution_text": "フランス伝承曲／モーツァルト",
+    "attribution_display_location": "曲一覧、選択中の曲、docs/RHYTHM_PUBLIC_DOMAIN.md",
+    "modification_notice": "ONKAN の短い単旋律譜。採用箇所・移調・省略は docs/RHYTHM_PUBLIC_DOMAIN.md。",
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "chart_source": "ui/rhythm-library.js",
+    "audio_source": "runtime synthesized; no imported recording",
+    "reviewer": "self review for PR #2",
+    "review_scope": "historical composition in JP/US; production release not approved"
+  },
+  {
+    "content_id": "arcade/joy",
+    "title": "よろこびの歌",
+    "composer": "ベートーヴェン",
+    "source_url": "https://www.loc.gov/item/m%2059000619/",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "not applicable: expired composition copyright",
+    "license_url": {
+      "JP": "https://www.bunka.go.jp/seisaku/chosakuken/hokaisei/kantaiheiyo_chosakuken/1411890.html",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "https://www.loc.gov/item/m%2059000619/",
+      "https://www.loc.gov/item/m%2059000619/"
+    ],
+    "attribution_text": "ベートーヴェン",
+    "attribution_display_location": "曲一覧、選択中の曲、docs/RHYTHM_PUBLIC_DOMAIN.md",
+    "modification_notice": "ONKAN の短い単旋律譜。採用箇所・移調・省略は docs/RHYTHM_PUBLIC_DOMAIN.md。",
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "chart_source": "ui/rhythm-library.js",
+    "audio_source": "runtime synthesized; no imported recording",
+    "reviewer": "self review for PR #2",
+    "review_scope": "historical composition in JP/US; production release not approved"
+  },
+  {
+    "content_id": "arcade/minuet",
+    "title": "メヌエット ト長調",
+    "composer": "クリスティアン・ペツォールト",
+    "source_url": "https://imslp.org/wiki/Minuet_%28Pezold%2C_Christian%29",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "not applicable: expired composition copyright",
+    "license_url": {
+      "JP": "https://www.bunka.go.jp/seisaku/chosakuken/hokaisei/kantaiheiyo_chosakuken/1411890.html",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "https://imslp.org/wiki/Minuet_%28Pezold%2C_Christian%29",
+      "https://imslp.org/wiki/Minuet_%28Pezold%2C_Christian%29"
+    ],
+    "attribution_text": "クリスティアン・ペツォールト",
+    "attribution_display_location": "曲一覧、選択中の曲、docs/RHYTHM_PUBLIC_DOMAIN.md",
+    "modification_notice": "ONKAN の短い単旋律譜。採用箇所・移調・省略は docs/RHYTHM_PUBLIC_DOMAIN.md。",
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "chart_source": "ui/rhythm-library.js",
+    "audio_source": "runtime synthesized; no imported recording",
+    "reviewer": "self review for PR #2",
+    "review_scope": "historical composition in JP/US; production release not approved"
+  },
+  {
+    "content_id": "arcade/elise",
+    "title": "エリーゼのために",
+    "composer": "ベートーヴェン",
+    "source_url": "https://imslp.org/wiki/Fur_elise",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "not applicable: expired composition copyright",
+    "license_url": {
+      "JP": "https://www.bunka.go.jp/seisaku/chosakuken/hokaisei/kantaiheiyo_chosakuken/1411890.html",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "https://imslp.org/wiki/Fur_elise",
+      "https://imslp.org/wiki/Fur_elise"
+    ],
+    "attribution_text": "ベートーヴェン",
+    "attribution_display_location": "曲一覧、選択中の曲、docs/RHYTHM_PUBLIC_DOMAIN.md",
+    "modification_notice": "ONKAN の短い単旋律譜。採用箇所・移調・省略は docs/RHYTHM_PUBLIC_DOMAIN.md。",
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "chart_source": "ui/rhythm-library.js",
+    "audio_source": "runtime synthesized; no imported recording",
+    "reviewer": "self review for PR #2",
+    "review_scope": "historical composition in JP/US; production release not approved"
+  },
+  {
+    "content_id": "arcade/largo",
+    "title": "家路（新世界より）",
+    "composer": "ドヴォルザーク",
+    "source_url": "https://imslp.org/wiki/Symphony_No._9_%28Dvo%C5%99%C3%A1k%2C_Anton%C3%ADn_Leopold%29",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "not applicable: expired composition copyright",
+    "license_url": {
+      "JP": "https://www.bunka.go.jp/seisaku/chosakuken/hokaisei/kantaiheiyo_chosakuken/1411890.html",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "https://imslp.org/wiki/Symphony_No._9_%28Dvo%C5%99%C3%A1k%2C_Anton%C3%ADn_Leopold%29",
+      "https://imslp.org/wiki/Symphony_No._9_%28Dvo%C5%99%C3%A1k%2C_Anton%C3%ADn_Leopold%29"
+    ],
+    "attribution_text": "ドヴォルザーク",
+    "attribution_display_location": "曲一覧、選択中の曲、docs/RHYTHM_PUBLIC_DOMAIN.md",
+    "modification_notice": "ONKAN の短い単旋律譜。採用箇所・移調・省略は docs/RHYTHM_PUBLIC_DOMAIN.md。",
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "chart_source": "ui/rhythm-library.js",
+    "audio_source": "runtime synthesized; no imported recording",
+    "reviewer": "self review for PR #2",
+    "review_scope": "historical composition in JP/US; production release not approved"
+  },
+  {
+    "content_id": "arcade/morning",
+    "title": "朝（ペール・ギュント）",
+    "composer": "グリーグ",
+    "source_url": "https://s9.imslp.org/files/imglnks/usimg/4/43/IMSLP88819-PMLP02533-Grieg_Klavierwerke_Band_3_Peters_Op_46_filter.pdf",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "not applicable: expired composition copyright",
+    "license_url": {
+      "JP": "https://www.bunka.go.jp/seisaku/chosakuken/hokaisei/kantaiheiyo_chosakuken/1411890.html",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "https://s9.imslp.org/files/imglnks/usimg/4/43/IMSLP88819-PMLP02533-Grieg_Klavierwerke_Band_3_Peters_Op_46_filter.pdf",
+      "https://imslp.org/wiki/Peer_Gynt_Suite_No.1%2C_Op.46_%28Grieg%2C_Edvard%29"
+    ],
+    "attribution_text": "グリーグ",
+    "attribution_display_location": "曲一覧、選択中の曲、docs/RHYTHM_PUBLIC_DOMAIN.md",
+    "modification_notice": "ONKAN の短い単旋律譜。採用箇所・移調・省略は docs/RHYTHM_PUBLIC_DOMAIN.md。",
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "chart_source": "ui/rhythm-library.js",
+    "audio_source": "runtime synthesized; no imported recording",
+    "reviewer": "self review for PR #2",
+    "review_scope": "historical composition in JP/US; production release not approved"
+  },
+  {
+    "content_id": "arcade/lullaby",
+    "title": "ブラームスの子守歌",
+    "composer": "ブラームス",
+    "source_url": "https://ks15.imslp.org/files/imglnks/usimg/a/a0/IMSLP81910-PMLP22223-Brahms_Werke_Band_24_Breitkopf_JB_148_Op_49_filter.pdf#page=10",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "not applicable: expired composition copyright",
+    "license_url": {
+      "JP": "https://www.bunka.go.jp/seisaku/chosakuken/hokaisei/kantaiheiyo_chosakuken/1411890.html",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "https://ks15.imslp.org/files/imglnks/usimg/a/a0/IMSLP81910-PMLP22223-Brahms_Werke_Band_24_Breitkopf_JB_148_Op_49_filter.pdf#page=10",
+      "https://imslp.org/wiki/5_Lieder%2C_Op.49_%28Brahms%2C_Johannes%29"
+    ],
+    "attribution_text": "ブラームス",
+    "attribution_display_location": "曲一覧、選択中の曲、docs/RHYTHM_PUBLIC_DOMAIN.md",
+    "modification_notice": "ONKAN の短い単旋律譜。採用箇所・移調・省略は docs/RHYTHM_PUBLIC_DOMAIN.md。",
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "chart_source": "ui/rhythm-library.js",
+    "audio_source": "runtime synthesized; no imported recording",
+    "reviewer": "self review for PR #2",
+    "review_scope": "historical composition in JP/US; production release not approved"
+  },
+  {
+    "content_id": "arcade/butterfly",
+    "title": "ちょうちょう",
+    "composer": "ドイツ伝承曲",
+    "source_url": "https://dl.ndl.go.jp/pid/992051",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "not applicable: expired composition copyright",
+    "license_url": {
+      "JP": "https://www.bunka.go.jp/seisaku/chosakuken/hokaisei/kantaiheiyo_chosakuken/1411890.html",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "https://dl.ndl.go.jp/pid/992051",
+      "https://ndlsearch.ndl.go.jp/books/R100000039-I992051"
+    ],
+    "attribution_text": "ドイツ伝承曲",
+    "attribution_display_location": "曲一覧、選択中の曲、docs/RHYTHM_PUBLIC_DOMAIN.md",
+    "modification_notice": "ONKAN の短い単旋律譜。採用箇所・移調・省略は docs/RHYTHM_PUBLIC_DOMAIN.md。",
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "chart_source": "ui/rhythm-library.js",
+    "audio_source": "runtime synthesized; no imported recording",
+    "reviewer": "self review for PR #2",
+    "review_scope": "historical composition in JP/US; production release not approved"
+  },
+  {
+    "content_id": "arcade/hotaru",
+    "title": "蛍の光",
+    "composer": "スコットランド伝承曲",
+    "source_url": "https://dl.ndl.go.jp/pid/992051",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "not applicable: expired composition copyright",
+    "license_url": {
+      "JP": "https://www.bunka.go.jp/seisaku/chosakuken/hokaisei/kantaiheiyo_chosakuken/1411890.html",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "https://dl.ndl.go.jp/pid/992051",
+      "https://www.loc.gov/item/2014568166/"
+    ],
+    "attribution_text": "スコットランド伝承曲",
+    "attribution_display_location": "曲一覧、選択中の曲、docs/RHYTHM_PUBLIC_DOMAIN.md",
+    "modification_notice": "ONKAN の短い単旋律譜。採用箇所・移調・省略は docs/RHYTHM_PUBLIC_DOMAIN.md。",
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "chart_source": "ui/rhythm-library.js",
+    "audio_source": "runtime synthesized; no imported recording",
+    "reviewer": "self review for PR #2",
+    "review_scope": "historical composition in JP/US; production release not approved"
+  },
+  {
+    "content_id": "arcade/susanna",
+    "title": "おおスザンナ",
+    "composer": "スティーブン・フォスター",
+    "source_url": "https://tile.loc.gov/storage-services/public/music/mussm2-sm1848-450780/mussm2-sm1848-450780.pdf#page=2",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "not applicable: expired composition copyright",
+    "license_url": {
+      "JP": "https://www.bunka.go.jp/seisaku/chosakuken/hokaisei/kantaiheiyo_chosakuken/1411890.html",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "https://tile.loc.gov/storage-services/public/music/mussm2-sm1848-450780/mussm2-sm1848-450780.pdf#page=2",
+      "https://www.loc.gov/item/2023801424/"
+    ],
+    "attribution_text": "スティーブン・フォスター",
+    "attribution_display_location": "曲一覧、選択中の曲、docs/RHYTHM_PUBLIC_DOMAIN.md",
+    "modification_notice": "ONKAN の短い単旋律譜。採用箇所・移調・省略は docs/RHYTHM_PUBLIC_DOMAIN.md。",
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "chart_source": "ui/rhythm-library.js",
+    "audio_source": "runtime synthesized; no imported recording",
+    "reviewer": "self review for PR #2",
+    "review_scope": "historical composition in JP/US; production release not approved"
+  },
+  {
+    "content_id": "arcade/jingle",
+    "title": "ジングル・ベル",
+    "composer": "ジェームズ・ピアポント",
+    "source_url": "https://tile.loc.gov/storage-services/public/music/mussm2-sm1857-620520/mussm2-sm1857-620520.pdf#page=2",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "not applicable: expired composition copyright",
+    "license_url": {
+      "JP": "https://www.bunka.go.jp/seisaku/chosakuken/hokaisei/kantaiheiyo_chosakuken/1411890.html",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "https://tile.loc.gov/storage-services/public/music/mussm2-sm1857-620520/mussm2-sm1857-620520.pdf#page=2",
+      "https://www.loc.gov/item/2023812429/"
+    ],
+    "attribution_text": "ジェームズ・ピアポント",
+    "attribution_display_location": "曲一覧、選択中の曲、docs/RHYTHM_PUBLIC_DOMAIN.md",
+    "modification_notice": "ONKAN の短い単旋律譜。採用箇所・移調・省略は docs/RHYTHM_PUBLIC_DOMAIN.md。",
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "chart_source": "ui/rhythm-library.js",
+    "audio_source": "runtime synthesized; no imported recording",
+    "reviewer": "self review for PR #2",
+    "review_scope": "historical composition in JP/US; production release not approved"
+  },
+  {
+    "content_id": "arcade/dream",
+    "title": "夢路より",
+    "composer": "スティーブン・フォスター",
+    "source_url": "https://tile.loc.gov/storage-services/public/music/musihas-200031127/musihas-200031127.pdf#page=2",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "not applicable: expired composition copyright",
+    "license_url": {
+      "JP": "https://www.bunka.go.jp/seisaku/chosakuken/hokaisei/kantaiheiyo_chosakuken/1411890.html",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "https://tile.loc.gov/storage-services/public/music/musihas-200031127/musihas-200031127.pdf#page=2",
+      "https://www.loc.gov/item/2023871074/"
+    ],
+    "attribution_text": "スティーブン・フォスター",
+    "attribution_display_location": "曲一覧、選択中の曲、docs/RHYTHM_PUBLIC_DOMAIN.md",
+    "modification_notice": "ONKAN の短い単旋律譜。採用箇所・移調・省略は docs/RHYTHM_PUBLIC_DOMAIN.md。",
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "chart_source": "ui/rhythm-library.js",
+    "audio_source": "runtime synthesized; no imported recording",
+    "reviewer": "self review for PR #2",
+    "review_scope": "historical composition in JP/US; production release not approved"
+  },
+  {
+    "content_id": "arcade/grace",
+    "title": "アメイジング・グレイス",
+    "composer": "米国伝承曲 New Britain",
+    "source_url": "https://tile.loc.gov/storage-services/service/music/amazinggrace/200038830/200038830.pdf",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "not applicable: expired composition copyright",
+    "license_url": {
+      "JP": "https://www.bunka.go.jp/seisaku/chosakuken/hokaisei/kantaiheiyo_chosakuken/1411890.html",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "https://tile.loc.gov/storage-services/service/music/amazinggrace/200038830/200038830.pdf",
+      "https://www.loc.gov/collections/amazing-grace/articles-and-essays/timeline/"
+    ],
+    "attribution_text": "米国伝承曲 New Britain",
+    "attribution_display_location": "曲一覧、選択中の曲、docs/RHYTHM_PUBLIC_DOMAIN.md",
+    "modification_notice": "ONKAN の短い単旋律譜。採用箇所・移調・省略は docs/RHYTHM_PUBLIC_DOMAIN.md。",
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "chart_source": "ui/rhythm-library.js",
+    "audio_source": "runtime synthesized; no imported recording",
+    "reviewer": "self review for PR #2",
+    "review_scope": "historical composition in JP/US; production release not approved"
+  },
+  {
+    "content_id": "arcade/mice",
+    "title": "3びきのねずみ",
+    "composer": "イギリス伝承曲",
+    "source_url": "https://www.gutenberg.org/cache/epub/25418/images/threeblindmice.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "not applicable: expired composition copyright",
+    "license_url": {
+      "JP": "https://www.bunka.go.jp/seisaku/chosakuken/hokaisei/kantaiheiyo_chosakuken/1411890.html",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "https://www.gutenberg.org/cache/epub/25418/images/threeblindmice.jpg",
+      "https://library.missouri.edu/specialcollections/items/show/1081"
+    ],
+    "attribution_text": "イギリス伝承曲",
+    "attribution_display_location": "曲一覧、選択中の曲、docs/RHYTHM_PUBLIC_DOMAIN.md",
+    "modification_notice": "ONKAN の短い単旋律譜。採用箇所・移調・省略は docs/RHYTHM_PUBLIC_DOMAIN.md。",
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "chart_source": "ui/rhythm-library.js",
+    "audio_source": "runtime synthesized; no imported recording",
+    "reviewer": "self review for PR #2",
+    "review_scope": "historical composition in JP/US; production release not approved"
+  },
+  {
+    "content_id": "arcade/mulberry",
+    "title": "桑の木のまわりで",
+    "composer": "イギリス伝承曲",
+    "source_url": "https://www.gutenberg.org/cache/epub/25418/images/mulberrymusic.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "not applicable: expired composition copyright",
+    "license_url": {
+      "JP": "https://www.bunka.go.jp/seisaku/chosakuken/hokaisei/kantaiheiyo_chosakuken/1411890.html",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "https://www.gutenberg.org/cache/epub/25418/images/mulberrymusic.jpg",
+      "https://library.missouri.edu/specialcollections/items/show/1081"
+    ],
+    "attribution_text": "イギリス伝承曲",
+    "attribution_display_location": "曲一覧、選択中の曲、docs/RHYTHM_PUBLIC_DOMAIN.md",
+    "modification_notice": "ONKAN の短い単旋律譜。採用箇所・移調・省略は docs/RHYTHM_PUBLIC_DOMAIN.md。",
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "chart_source": "ui/rhythm-library.js",
+    "audio_source": "runtime synthesized; no imported recording",
+    "reviewer": "self review for PR #2",
+    "review_scope": "historical composition in JP/US; production release not approved"
+  },
+  {
+    "content_id": "arcade/harugakita",
+    "title": "春が来た",
+    "composer": "岡野貞一",
+    "source_url": "https://dc.lib.hiroshima-u.ac.jp/da/ja/4079",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "not applicable: expired composition copyright",
+    "license_url": {
+      "JP": "https://www.bunka.go.jp/seisaku/chosakuken/hokaisei/kantaiheiyo_chosakuken/1411890.html",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "https://dc.lib.hiroshima-u.ac.jp/da/ja/4079",
+      "https://warabe.or.jp/jinjo-school-song/"
+    ],
+    "attribution_text": "岡野貞一",
+    "attribution_display_location": "曲一覧、選択中の曲、docs/RHYTHM_PUBLIC_DOMAIN.md",
+    "modification_notice": "ONKAN の短い単旋律譜。採用箇所・移調・省略は docs/RHYTHM_PUBLIC_DOMAIN.md。",
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "chart_source": "ui/rhythm-library.js",
+    "audio_source": "runtime synthesized; no imported recording",
+    "reviewer": "self review for PR #2",
+    "review_scope": "historical composition in JP/US; production release not approved"
+  },
+  {
+    "content_id": "arcade/ogawa",
+    "title": "春の小川",
+    "composer": "岡野貞一",
+    "source_url": "https://dc.lib.hiroshima-u.ac.jp/da/ja/4080",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "not applicable: expired composition copyright",
+    "license_url": {
+      "JP": "https://www.bunka.go.jp/seisaku/chosakuken/hokaisei/kantaiheiyo_chosakuken/1411890.html",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "https://dc.lib.hiroshima-u.ac.jp/da/ja/4080",
+      "https://warabe.or.jp/jinjo-school-song/"
+    ],
+    "attribution_text": "岡野貞一",
+    "attribution_display_location": "曲一覧、選択中の曲、docs/RHYTHM_PUBLIC_DOMAIN.md",
+    "modification_notice": "ONKAN の短い単旋律譜。採用箇所・移調・省略は docs/RHYTHM_PUBLIC_DOMAIN.md。",
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "chart_source": "ui/rhythm-library.js",
+    "audio_source": "runtime synthesized; no imported recording",
+    "reviewer": "self review for PR #2",
+    "review_scope": "historical composition in JP/US; production release not approved"
+  },
+  {
+    "content_id": "arcade/oborozuki",
+    "title": "朧月夜",
+    "composer": "岡野貞一",
+    "source_url": "https://dc.lib.hiroshima-u.ac.jp/da/ja/4078",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "not applicable: expired composition copyright",
+    "license_url": {
+      "JP": "https://www.bunka.go.jp/seisaku/chosakuken/hokaisei/kantaiheiyo_chosakuken/1411890.html",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "https://dc.lib.hiroshima-u.ac.jp/da/ja/4078",
+      "https://warabe.or.jp/jinjo-school-song/"
+    ],
+    "attribution_text": "岡野貞一",
+    "attribution_display_location": "曲一覧、選択中の曲、docs/RHYTHM_PUBLIC_DOMAIN.md",
+    "modification_notice": "ONKAN の短い単旋律譜。採用箇所・移調・省略は docs/RHYTHM_PUBLIC_DOMAIN.md。",
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "chart_source": "ui/rhythm-library.js",
+    "audio_source": "runtime synthesized; no imported recording",
+    "reviewer": "self review for PR #2",
+    "review_scope": "historical composition in JP/US; production release not approved"
+  },
+  {
+    "content_id": "arcade/furusato",
+    "title": "故郷",
+    "composer": "岡野貞一",
+    "source_url": "https://dc.lib.hiroshima-u.ac.jp/da/ja/4078",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "not applicable: expired composition copyright",
+    "license_url": {
+      "JP": "https://www.bunka.go.jp/seisaku/chosakuken/hokaisei/kantaiheiyo_chosakuken/1411890.html",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "https://dc.lib.hiroshima-u.ac.jp/da/ja/4078",
+      "https://warabe.or.jp/jinjo-school-song/"
+    ],
+    "attribution_text": "岡野貞一",
+    "attribution_display_location": "曲一覧、選択中の曲、docs/RHYTHM_PUBLIC_DOMAIN.md",
+    "modification_notice": "ONKAN の短い単旋律譜。採用箇所・移調・省略は docs/RHYTHM_PUBLIC_DOMAIN.md。",
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "chart_source": "ui/rhythm-library.js",
+    "audio_source": "runtime synthesized; no imported recording",
+    "reviewer": "self review for PR #2",
+    "review_scope": "historical composition in JP/US; production release not approved"
+  },
+  {
+    "content_id": "arcade/momiji",
+    "title": "紅葉",
+    "composer": "岡野貞一",
+    "source_url": "https://dc.lib.hiroshima-u.ac.jp/da/ja/4102",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "not applicable: expired composition copyright",
+    "license_url": {
+      "JP": "https://www.bunka.go.jp/seisaku/chosakuken/hokaisei/kantaiheiyo_chosakuken/1411890.html",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "https://dc.lib.hiroshima-u.ac.jp/da/ja/4102",
+      "https://ndlsearch.ndl.go.jp/books/R100000002-I000008386849"
+    ],
+    "attribution_text": "岡野貞一",
+    "attribution_display_location": "曲一覧、選択中の曲、docs/RHYTHM_PUBLIC_DOMAIN.md",
+    "modification_notice": "ONKAN の短い単旋律譜。採用箇所・移調・省略は docs/RHYTHM_PUBLIC_DOMAIN.md。",
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "chart_source": "ui/rhythm-library.js",
+    "audio_source": "runtime synthesized; no imported recording",
+    "reviewer": "self review for PR #2",
+    "review_scope": "historical composition in JP/US; production release not approved"
+  },
+  {
+    "content_id": "arcade/girls",
+    "title": "みんな遊びにおいで",
+    "composer": "英語圏の伝承曲",
+    "publication_evidence_year": 1877,
+    "source_url": "https://www.gutenberg.org/files/25418/25418-h/images/girls.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "The Baby’s Opera（Frederick Warne、1877年刊）p.9。Lucy Crane（1882年没）の旋律選集。現物画像と歴史的書誌。",
+      "採譜は1877年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://www.themorgan.org/music-manuscripts-and-printed-music/192052"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "歌唱旋律の第1–4小節（弱起があれば第1小節に含む）。伴奏なし、移調-2半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/oranges",
+    "title": "オレンジとレモン",
+    "composer": "英語圏の伝承曲",
+    "publication_evidence_year": 1877,
+    "source_url": "https://www.gutenberg.org/files/25418/25418-h/images/oranges.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "The Baby’s Opera（Frederick Warne、1877年刊）p.12。Lucy Crane（1882年没）の旋律選集。現物画像と歴史的書誌。",
+      "採譜は1877年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://www.themorgan.org/music-manuscripts-and-printed-music/192052"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "歌唱旋律の第1–4小節（弱起があれば第1小節に含む）。伴奏なし、移調-2半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/stpaul",
+    "title": "セント・ポールの鐘楼",
+    "composer": "英語圏の伝承曲",
+    "publication_evidence_year": 1877,
+    "source_url": "https://www.gutenberg.org/files/25418/25418-h/images/stpaul.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "The Baby’s Opera（Frederick Warne、1877年刊）p.13。Lucy Crane（1882年没）の旋律選集。現物画像と歴史的書誌。",
+      "採譜は1877年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://www.themorgan.org/music-manuscripts-and-printed-music/192052"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "歌唱旋律の第1–5小節（弱起があれば第1小節に含む）。伴奏なし、移調-2半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/mylady",
+    "title": "お嬢さんの庭",
+    "composer": "英語圏の伝承曲",
+    "publication_evidence_year": 1877,
+    "source_url": "https://www.gutenberg.org/files/25418/25418-h/images/myladymusic.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "The Baby’s Opera（Frederick Warne、1877年刊）p.14。Lucy Crane（1882年没）の旋律選集。現物画像と歴史的書誌。",
+      "採譜は1877年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://www.themorgan.org/music-manuscripts-and-printed-music/192052"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "歌唱旋律の第1–8小節（弱起があれば第1小節に含む）。伴奏なし、移調-5半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/natural",
+    "title": "男の子と女の子",
+    "composer": "英語圏の伝承曲",
+    "publication_evidence_year": 1877,
+    "source_url": "https://www.gutenberg.org/files/25418/25418-h/images/natural.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "The Baby’s Opera（Frederick Warne、1877年刊）p.16。Lucy Crane（1882年没）の旋律選集。現物画像と歴史的書誌。",
+      "採譜は1877年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://www.themorgan.org/music-manuscripts-and-printed-music/192052"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "歌唱旋律の第1–8小節（弱起があれば第1小節に含む）。伴奏なし、移調+0半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/lavender",
+    "title": "ラベンダー・ブルー",
+    "composer": "英語圏の伝承曲",
+    "publication_evidence_year": 1877,
+    "source_url": "https://www.gutenberg.org/files/25418/25418-h/images/lavender.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "The Baby’s Opera（Frederick Warne、1877年刊）p.17。Lucy Crane（1882年没）の旋律選集。現物画像と歴史的書誌。",
+      "採譜は1877年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://www.themorgan.org/music-manuscripts-and-printed-music/192052"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "歌唱旋律の第1–8小節（弱起があれば第1小節に含む）。伴奏なし、移調+0半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/threeships",
+    "title": "3隻の船を見た",
+    "composer": "英語圏の伝承曲",
+    "publication_evidence_year": 1877,
+    "source_url": "https://www.gutenberg.org/files/25418/25418-h/images/threeshipsmusic.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "The Baby’s Opera（Frederick Warne、1877年刊）p.18。Lucy Crane（1882年没）の旋律選集。現物画像と歴史的書誌。",
+      "採譜は1877年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://www.themorgan.org/music-manuscripts-and-printed-music/192052"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "歌唱旋律の第1–9小節（弱起があれば第1小節に含む）。伴奏なし、移調+2半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/dingdong",
+    "title": "ディン・ドン・ベル",
+    "composer": "英語圏の伝承曲",
+    "publication_evidence_year": 1877,
+    "source_url": "https://www.gutenberg.org/files/25418/25418-h/images/dingdong.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "The Baby’s Opera（Frederick Warne、1877年刊）p.20。Lucy Crane（1882年没）の旋律選集。現物画像と歴史的書誌。",
+      "採譜は1877年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://www.themorgan.org/music-manuscripts-and-printed-music/192052"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "歌唱旋律の第1–4小節（弱起があれば第1小節に含む）。伴奏なし、移調+0半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/dickory",
+    "title": "時計とねずみ",
+    "composer": "英語圏の伝承曲",
+    "publication_evidence_year": 1877,
+    "source_url": "https://www.gutenberg.org/files/25418/25418-h/images/dickory.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "The Baby’s Opera（Frederick Warne、1877年刊）p.23。Lucy Crane（1882年没）の旋律選集。現物画像と歴史的書誌。",
+      "採譜は1877年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://www.themorgan.org/music-manuscripts-and-printed-music/192052"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "歌唱旋律の第1–8小節（弱起があれば第1小節に含む）。伴奏なし、移調-2半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/frogwooing",
+    "title": "かえるの求婚",
+    "composer": "英語圏の伝承曲",
+    "publication_evidence_year": 1877,
+    "source_url": "https://www.gutenberg.org/files/25418/25418-h/images/frogwooingmusic.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "The Baby’s Opera（Frederick Warne、1877年刊）p.24。Lucy Crane（1882年没）の旋律選集。現物画像と歴史的書誌。",
+      "採譜は1877年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://www.themorgan.org/music-manuscripts-and-printed-music/192052"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "歌唱旋律の第1–5小節（弱起があれば第1小節に含む）。伴奏なし、移調+0半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/frogcrow",
+    "title": "かえるとカラス",
+    "composer": "英語圏の伝承曲",
+    "publication_evidence_year": 1877,
+    "source_url": "https://www.gutenberg.org/files/25418/25418-h/images/frogcrowmusic.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "The Baby’s Opera（Frederick Warne、1877年刊）p.26。Lucy Crane（1882年没）の旋律選集。現物画像と歴史的書誌。",
+      "採譜は1877年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://www.themorgan.org/music-manuscripts-and-printed-music/192052"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "歌唱旋律の第1–5小節（弱起があれば第1小節に含む）。伴奏なし、移調+0半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/bopeep",
+    "title": "羊を探すボー・ピープ",
+    "composer": "英語圏の伝承曲",
+    "publication_evidence_year": 1877,
+    "source_url": "https://www.gutenberg.org/files/25418/25418-h/images/bopeepmusic.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "The Baby’s Opera（Frederick Warne、1877年刊）p.36。Lucy Crane（1882年没）の旋律選集。現物画像と歴史的書誌。",
+      "採譜は1877年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://www.themorgan.org/music-manuscripts-and-printed-music/192052"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "歌唱旋律の第1–8小節（弱起があれば第1小節に含む）。伴奏なし、移調+2半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/tom",
+    "title": "笛吹きの息子トム",
+    "composer": "英語圏の伝承曲",
+    "publication_evidence_year": 1877,
+    "source_url": "https://www.gutenberg.org/files/25418/25418-h/images/tom.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "The Baby’s Opera（Frederick Warne、1877年刊）p.39。Lucy Crane（1882年没）の旋律選集。現物画像と歴史的書誌。",
+      "採譜は1877年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://www.themorgan.org/music-manuscripts-and-printed-music/192052"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "歌唱旋律の第1–8小節（弱起があれば第1小節に含む）。伴奏なし、移調+0半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/overthehills",
+    "title": "丘を越えて遠くへ",
+    "composer": "英語圏の伝承曲",
+    "publication_evidence_year": 1877,
+    "source_url": "https://www.gutenberg.org/files/25418/25418-h/images/overthehills.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "The Baby’s Opera（Frederick Warne、1877年刊）p.42。Lucy Crane（1882年没）の旋律選集。現物画像と歴史的書誌。",
+      "採譜は1877年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://www.themorgan.org/music-manuscripts-and-printed-music/192052"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "歌唱旋律の第1–8小節（弱起があれば第1小節に含む）。伴奏なし、移調+0半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/cockrobin",
+    "title": "コマドリとミソサザイ",
+    "composer": "英語圏の伝承曲",
+    "publication_evidence_year": 1877,
+    "source_url": "https://www.gutenberg.org/files/25418/25418-h/images/cockrobin.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "The Baby’s Opera（Frederick Warne、1877年刊）p.43。Lucy Crane（1882年没）の旋律選集。現物画像と歴史的書誌。",
+      "採譜は1877年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://www.themorgan.org/music-manuscripts-and-printed-music/192052"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "歌唱旋律の第1–8小節（弱起があれば第1小節に含む）。伴奏なし、移調+5半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/nuttree",
+    "title": "小さなナッツの木",
+    "composer": "英語圏の伝承曲",
+    "publication_evidence_year": 1877,
+    "source_url": "https://www.gutenberg.org/files/25418/25418-h/images/nuttreemusic.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "The Baby’s Opera（Frederick Warne、1877年刊）p.44。Lucy Crane（1882年没）の旋律選集。現物画像と歴史的書誌。",
+      "採譜は1877年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://www.themorgan.org/music-manuscripts-and-printed-music/192052"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "歌唱旋律の第1–5小節（弱起があれば第1小節に含む）。伴奏なし、移調-2半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/threechildren",
+    "title": "3人の子ども",
+    "composer": "英語圏の伝承曲",
+    "publication_evidence_year": 1877,
+    "source_url": "https://www.gutenberg.org/files/25418/25418-h/images/threechildren.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "The Baby’s Opera（Frederick Warne、1877年刊）p.47。Lucy Crane（1882年没）の旋律選集。現物画像と歴史的書誌。",
+      "採譜は1877年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://www.themorgan.org/music-manuscripts-and-printed-music/192052"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "歌唱旋律の第1–5小節（弱起があれば第1小節に含む）。伴奏なし、移調+0半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/warmhands",
+    "title": "手をあたためよう",
+    "composer": "英語圏の伝承曲",
+    "publication_evidence_year": 1877,
+    "source_url": "https://www.gutenberg.org/files/25418/25418-h/images/warmhands.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "The Baby’s Opera（Frederick Warne、1877年刊）p.51。Lucy Crane（1882年没）の旋律選集。現物画像と歴史的書誌。",
+      "採譜は1877年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://www.themorgan.org/music-manuscripts-and-printed-music/192052"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "歌唱旋律の第1–4小節（弱起があれば第1小節に含む）。伴奏なし、移調+0半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/jackandjill",
+    "title": "ジャックとジル",
+    "composer": "英語圏の伝承曲",
+    "publication_evidence_year": 1877,
+    "source_url": "https://www.gutenberg.org/files/25418/25418-h/images/jackandjillmusic.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "The Baby’s Opera（Frederick Warne、1877年刊）p.52。Lucy Crane（1882年没）の旋律選集。現物画像と歴史的書誌。",
+      "採譜は1877年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://www.themorgan.org/music-manuscripts-and-printed-music/192052"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "歌唱旋律の第1–8小節（弱起があれば第1小節に含む）。伴奏なし、移調+0半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/danceababy",
+    "title": "赤ちゃんのダンス",
+    "composer": "英語圏の伝承曲",
+    "publication_evidence_year": 1877,
+    "source_url": "https://www.gutenberg.org/files/25418/25418-h/images/danceababy.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "The Baby’s Opera（Frederick Warne、1877年刊）p.54。Lucy Crane（1882年没）の旋律選集。現物画像と歴史的書誌。",
+      "採譜は1877年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://www.themorgan.org/music-manuscripts-and-printed-music/192052"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "歌唱旋律の第1–8小節（弱起があれば第1小節に含む）。伴奏なし、移調+2半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/hushaby",
+    "title": "こずえの子守歌",
+    "composer": "英語圏の伝承曲",
+    "publication_evidence_year": 1877,
+    "source_url": "https://www.gutenberg.org/files/25418/25418-h/images/hushaby.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "The Baby’s Opera（Frederick Warne、1877年刊）p.55。Lucy Crane（1882年没）の旋律選集。現物画像と歴史的書誌。",
+      "採譜は1877年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://www.themorgan.org/music-manuscripts-and-printed-music/192052"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "歌唱旋律の第1–4小節（弱起があれば第1小節に含む）。伴奏なし、移調+0半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/kingcole",
+    "title": "コール王さま",
+    "composer": "英語圏の伝承曲",
+    "publication_evidence_year": 1877,
+    "source_url": "https://www.gutenberg.org/files/25418/25418-h/images/kingcolemusic.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "The Baby’s Opera（Frederick Warne、1877年刊）p.56。Lucy Crane（1882年没）の旋律選集。現物画像と歴史的書誌。",
+      "採譜は1877年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://www.themorgan.org/music-manuscripts-and-printed-music/192052"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "歌唱旋律の第1–8小節（弱起があれば第1小節に含む）。伴奏なし、移調-2半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/polly",
+    "title": "ポリー、やかんをかけて",
+    "composer": "英語圏の伝承曲",
+    "publication_evidence_year": 1878,
+    "source_url": "https://www.gutenberg.org/files/25432/25432-h/images/polly.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "The Baby’s Bouquet（Frederick Warne、1878年刊）p.9。Lucy Crane（1882年没）の旋律選集。現物画像と歴史的書誌。",
+      "採譜は1878年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://urresearch.rochester.edu/institutionalPublicationPublicView.action?institutionalItemVersionId=24323"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "歌唱旋律の第1–8小節（弱起があれば第1小節に含む）。伴奏なし、移調+0半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/hotcrossbuns",
+    "title": "ホット・クロス・バンズ",
+    "composer": "英語圏の伝承曲",
+    "publication_evidence_year": 1878,
+    "source_url": "https://www.gutenberg.org/files/25432/25432-h/images/hotcrossbunsmusic.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "The Baby’s Bouquet（Frederick Warne、1878年刊）p.10。Lucy Crane（1882年没）の旋律選集。現物画像と歴史的書誌。",
+      "採譜は1878年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://urresearch.rochester.edu/institutionalPublicationPublicView.action?institutionalItemVersionId=24323"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "歌唱旋律の第1–4小節（弱起があれば第1小節に含む）。伴奏なし、移調+0半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/lucylocket",
+    "title": "ルーシー・ロケット",
+    "composer": "英語圏の伝承曲",
+    "publication_evidence_year": 1878,
+    "source_url": "https://www.gutenberg.org/files/25432/25432-h/images/lucylocket.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "The Baby’s Bouquet（Frederick Warne、1878年刊）p.25。Lucy Crane（1882年没）の旋律選集。現物画像と歴史的書誌。",
+      "採譜は1878年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://urresearch.rochester.edu/institutionalPublicationPublicView.action?institutionalItemVersionId=24323"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "歌唱旋律の第1–8小節（弱起があれば第1小節に含む）。伴奏なし、移調-5半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/paper",
+    "title": "世界が紙でできていたら",
+    "composer": "英語圏の伝承曲",
+    "publication_evidence_year": 1878,
+    "source_url": "https://www.gutenberg.org/files/25432/25432-h/images/paper.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "The Baby’s Bouquet（Frederick Warne、1878年刊）p.26。Lucy Crane（1882年没）の旋律選集。現物画像と歴史的書誌。",
+      "採譜は1878年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://urresearch.rochester.edu/institutionalPublicationPublicView.action?institutionalItemVersionId=24323"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "歌唱旋律の第1–5小節（弱起があれば第1小節に含む）。伴奏なし、移調+0半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/fairyship",
+    "title": "妖精の船",
+    "composer": "英語圏の伝承曲",
+    "publication_evidence_year": 1878,
+    "source_url": "https://www.gutenberg.org/files/25432/25432-h/images/fairyship.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "The Baby’s Bouquet（Frederick Warne、1878年刊）p.27。Lucy Crane（1882年没）の旋律選集。現物画像と歴史的書誌。",
+      "採譜は1878年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://urresearch.rochester.edu/institutionalPublicationPublicView.action?institutionalItemVersionId=24323"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "歌唱旋律の第1–5小節（弱起があれば第1小節に含む）。伴奏なし、移調-2半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/northwind",
+    "title": "北風とコマドリ",
+    "composer": "英語圏の伝承曲",
+    "publication_evidence_year": 1878,
+    "source_url": "https://www.gutenberg.org/files/25432/25432-h/images/northwindmusic.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "The Baby’s Bouquet（Frederick Warne、1878年刊）p.32。Lucy Crane（1882年没）の旋律選集。現物画像と歴史的書誌。",
+      "採譜は1878年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://urresearch.rochester.edu/institutionalPublicationPublicView.action?institutionalItemVersionId=24323"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "歌唱旋律の第1–5小節（弱起があれば第1小節に含む）。伴奏なし、移調-3半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/aikendrum",
+    "title": "エイケン・ドラム",
+    "composer": "スコットランド伝承曲",
+    "publication_evidence_year": 1878,
+    "source_url": "https://www.gutenberg.org/files/25432/25432-h/images/aikendrum.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "The Baby’s Bouquet（Frederick Warne、1878年刊）p.38。Lucy Crane（1882年没）の旋律選集。現物画像と歴史的書誌。",
+      "採譜は1878年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://urresearch.rochester.edu/institutionalPublicationPublicView.action?institutionalItemVersionId=24323"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "歌唱旋律の第1–9小節（弱起があれば第1小節に含む）。伴奏なし、移調+0半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/avignon",
+    "title": "アヴィニョンの橋の上で",
+    "composer": "フランス伝承曲",
+    "publication_evidence_year": 1878,
+    "source_url": "https://www.gutenberg.org/files/25432/25432-h/images/avignonmusic.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "The Baby’s Bouquet（Frederick Warne、1878年刊）p.40。Lucy Crane（1882年没）の旋律選集。現物画像と歴史的書誌。",
+      "採譜は1878年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://urresearch.rochester.edu/institutionalPublicationPublicView.action?institutionalItemVersionId=24323"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "歌唱旋律の第1–5小節（弱起があれば第1小節に含む）。伴奏なし、移調+0半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/londonbridge",
+    "title": "ロンドン橋（1878年の旋律）",
+    "composer": "英語圏の伝承曲",
+    "publication_evidence_year": 1878,
+    "source_url": "https://www.gutenberg.org/files/25432/25432-h/images/londonbridge.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "The Baby’s Bouquet（Frederick Warne、1878年刊）p.42。Lucy Crane（1882年没）の旋律選集。現物画像と歴史的書誌。",
+      "採譜は1878年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://urresearch.rochester.edu/institutionalPublicationPublicView.action?institutionalItemVersionId=24323"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "歌唱旋律の第1–4小節（弱起があれば第1小節に含む）。伴奏なし、移調-2半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/threelittlekittens",
+    "title": "3びきの子ねこ",
+    "composer": "英語圏の伝承曲",
+    "publication_evidence_year": 1878,
+    "source_url": "https://www.gutenberg.org/files/25432/25432-h/images/threelittlekittens.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "The Baby’s Bouquet（Frederick Warne、1878年刊）p.46。Lucy Crane（1882年没）の旋律選集。現物画像と歴史的書誌。",
+      "採譜は1878年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://urresearch.rochester.edu/institutionalPublicationPublicView.action?institutionalItemVersionId=24323"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "歌唱旋律の第1–5小節（弱起があれば第1小節に含む）。伴奏なし、移調+2半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/ringeltanz",
+    "title": "輪になって踊ろう",
+    "composer": "ドイツ語圏の古い歌",
+    "publication_evidence_year": 1878,
+    "source_url": "https://www.gutenberg.org/files/25432/25432-h/images/ringeltanz.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "The Baby’s Bouquet（Frederick Warne、1878年刊）p.49。Lucy Crane（1882年没）の旋律選集。現物画像と歴史的書誌。",
+      "採譜は1878年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://urresearch.rochester.edu/institutionalPublicationPublicView.action?institutionalItemVersionId=24323"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "歌唱旋律の第1–5小節（弱起があれば第1小節に含む）。伴奏なし、移調+0半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/bergere",
+    "title": "羊飼いの少女",
+    "composer": "フランス伝承曲",
+    "publication_evidence_year": 1878,
+    "source_url": "https://www.gutenberg.org/files/25432/25432-h/images/bergere.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "The Baby’s Bouquet（Frederick Warne、1878年刊）p.50。Lucy Crane（1882年没）の旋律選集。現物画像と歴史的書誌。",
+      "採譜は1878年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://urresearch.rochester.edu/institutionalPublicationPublicView.action?institutionalItemVersionId=24323"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "歌唱旋律の第1–5小節（弱起があれば第1小節に含む）。伴奏なし、移調-3半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/petitchasseur",
+    "title": "小さな狩人",
+    "composer": "フランス伝承曲",
+    "publication_evidence_year": 1878,
+    "source_url": "https://www.gutenberg.org/files/25432/25432-h/images/petitchasseur.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "The Baby’s Bouquet（Frederick Warne、1878年刊）p.51。Lucy Crane（1882年没）の旋律選集。現物画像と歴史的書誌。",
+      "採譜は1878年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://urresearch.rochester.edu/institutionalPublicationPublicView.action?institutionalItemVersionId=24323"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "歌唱旋律の第1–9小節（弱起があれば第1小節に含む）。伴奏なし、移調-5半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/looby",
+    "title": "ルービー・ライト",
+    "composer": "英語圏の伝承曲",
+    "publication_evidence_year": 1878,
+    "source_url": "https://www.gutenberg.org/files/25432/25432-h/images/looby.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "The Baby’s Bouquet（Frederick Warne、1878年刊）p.54。Lucy Crane（1882年没）の旋律選集。現物画像と歴史的書誌。",
+      "採譜は1878年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://urresearch.rochester.edu/institutionalPublicationPublicView.action?institutionalItemVersionId=24323"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "歌唱旋律の第1–5小節（弱起があれば第1小節に含む）。伴奏なし、移調+0半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/margerydaw",
+    "title": "シーソーの歌",
+    "composer": "英語圏の伝承曲",
+    "publication_evidence_year": 1878,
+    "source_url": "https://www.gutenberg.org/files/25432/25432-h/images/margerydaw.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "The Baby’s Bouquet（Frederick Warne、1878年刊）p.55。Lucy Crane（1882年没）の旋律選集。現物画像と歴史的書誌。",
+      "採譜は1878年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://urresearch.rochester.edu/institutionalPublicationPublicView.action?institutionalItemVersionId=24323"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "歌唱旋律の第1–8小節（弱起があれば第1小節に含む）。伴奏なし、移調+2半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/fly",
+    "title": "ハエとマルハナバチ",
+    "composer": "英語圏の伝承曲",
+    "publication_evidence_year": 1878,
+    "source_url": "https://www.gutenberg.org/files/25432/25432-h/images/fly.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "The Baby’s Bouquet（Frederick Warne、1878年刊）p.56。Lucy Crane（1882年没）の旋律選集。現物画像と歴史的書誌。",
+      "採譜は1878年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://urresearch.rochester.edu/institutionalPublicationPublicView.action?institutionalItemVersionId=24323"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "歌唱旋律の第1–4小節（弱起があれば第1小節に含む）。伴奏なし、移調+0半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/hato",
+    "title": "鳩",
+    "composer": "文部省唱歌・作曲者不詳",
+    "publication_evidence_year": 1911,
+    "source_url": "https://dc.lib.hiroshima-u.ac.jp/da/images/text40986/5.tif/full/630,/0/default.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "文部省『尋常小学唱歌 第一学年用』1911年、広島大学図書館の原本画像5。 当時の刊本は個人の作曲者名を表示していない。",
+      "採譜は1911年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://dc.lib.hiroshima-u.ac.jp/da/ja/4103"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "ヘ長調からハ長調。第1・2段。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/katatsumuri",
+    "title": "かたつむり",
+    "composer": "文部省唱歌・作曲者不詳",
+    "publication_evidence_year": 1911,
+    "source_url": "https://dc.lib.hiroshima-u.ac.jp/da/images/text40986/9.tif/full/630,/0/default.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "文部省『尋常小学唱歌 第一学年用』1911年、広島大学図書館の原本画像9。 当時の刊本は個人の作曲者名を表示していない。",
+      "採譜は1911年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://dc.lib.hiroshima-u.ac.jp/da/ja/4103"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "ニ長調からハ長調。第1・2段。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/momotaro",
+    "title": "桃太郎",
+    "composer": "岡野貞一",
+    "publication_evidence_year": 1911,
+    "source_url": "https://dc.lib.hiroshima-u.ac.jp/da/images/text40986/12.tif/full/630,/0/default.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "文部省『尋常小学唱歌 第一学年用』1911年、広島大学図書館の原本画像12。 岡野貞一（1941年没）の帰属は国立情報学研究所 CiNii Books BA88308751。",
+      "採譜は1911年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://dc.lib.hiroshima-u.ac.jp/da/ja/4103"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "ニ長調からハ長調。第1・2段。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/tsukishoka",
+    "title": "月（唱歌）",
+    "composer": "文部省唱歌・作曲者不詳",
+    "publication_evidence_year": 1911,
+    "source_url": "https://dc.lib.hiroshima-u.ac.jp/da/images/text40986/18.tif/full/630,/0/default.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "文部省『尋常小学唱歌 第一学年用』1911年、広島大学図書館の原本画像18。 当時の刊本は個人の作曲者名を表示していない。",
+      "採譜は1911年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://dc.lib.hiroshima-u.ac.jp/da/ja/4103"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "ヘ長調からハ長調。第1・2段。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/kakashi",
+    "title": "案山子",
+    "composer": "文部省唱歌・作曲者不詳",
+    "publication_evidence_year": 1911,
+    "source_url": "https://dc.lib.hiroshima-u.ac.jp/da/images/text40984/15.tif/full/630,/0/default.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "文部省『尋常小学唱歌 第二学年用』1911年、広島大学図書館の原本画像15。 当時の刊本は個人の作曲者名を表示していない。",
+      "採譜は1911年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://dc.lib.hiroshima-u.ac.jp/da/ja/4102"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "ヘ長調からハ長調。第1・2段。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/fujiyama",
+    "title": "富士山（ふじの山）",
+    "composer": "文部省唱歌・作曲者不詳",
+    "publication_evidence_year": 1911,
+    "source_url": "https://dc.lib.hiroshima-u.ac.jp/da/images/text40984/16.tif/full/630,/0/default.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "文部省『尋常小学唱歌 第二学年用』1911年、広島大学図書館の原本画像16。 当時の刊本は個人の作曲者名を表示していない。",
+      "採譜は1911年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://dc.lib.hiroshima-u.ac.jp/da/ja/4102"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "ニ長調からハ長調。第1・2段。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/yuki",
+    "title": "雪（唱歌）",
+    "composer": "文部省唱歌・作曲者不詳",
+    "publication_evidence_year": 1911,
+    "source_url": "https://dc.lib.hiroshima-u.ac.jp/da/images/text40984/21.tif/full/630,/0/default.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "文部省『尋常小学唱歌 第二学年用』1911年、広島大学図書館の原本画像21。 当時の刊本は個人の作曲者名を表示していない。",
+      "採譜は1911年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://dc.lib.hiroshima-u.ac.jp/da/ja/4102"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "ヘ長調からハ長調。第1・2段。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/mushinokoe",
+    "title": "虫のこえ",
+    "composer": "文部省唱歌・作曲者不詳",
+    "publication_evidence_year": 1912,
+    "source_url": "https://dc.lib.hiroshima-u.ac.jp/da/images/text40949/11.tif/full/630,/0/default.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "文部省『尋常小学唱歌 第三学年用』1912年、広島大学図書館の原本画像11。 当時の刊本は個人の作曲者名を表示していない。",
+      "採譜は1912年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://dc.lib.hiroshima-u.ac.jp/da/ja/4079"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "ニ長調からハ長調。第1・2段。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/fuyugeshiki",
+    "title": "冬景色",
+    "composer": "文部省唱歌・作曲者不詳",
+    "publication_evidence_year": 1913,
+    "source_url": "https://dc.lib.hiroshima-u.ac.jp/da/images/text40982/23.tif/full/630,/0/default.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "文部省『尋常小学唱歌 第五学年用』1913年、広島大学図書館の原本画像23。 当時の刊本は個人の作曲者名を表示していない。",
+      "採譜は1913年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://dc.lib.hiroshima-u.ac.jp/da/ja/4100"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "ト長調のまま。第1・2段。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/usagishoka",
+    "title": "兎（唱歌）",
+    "composer": "文部省唱歌・作曲者不詳",
+    "publication_evidence_year": 1911,
+    "source_url": "https://dc.lib.hiroshima-u.ac.jp/da/images/text40986/20.tif/full/630,/0/default.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "文部省『尋常小学唱歌 第一学年用』1911年、広島大学図書館の原本画像20。 当時の刊本は個人の作曲者名を表示していない。",
+      "採譜は1911年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://dc.lib.hiroshima-u.ac.jp/da/ja/4103"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "ニ長調からハ長調。第1・2段。「うさぎうさぎ」の古謡とは別曲。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/fate",
+    "title": "運命（交響曲第5番）",
+    "composer": "ベートーヴェン",
+    "publication_evidence_year": 1862,
+    "source_url": "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=941",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "Breitkopf & Härtel 1862–1865年版。原作1809年刊。原声部を2半音上げた。ベートーヴェン（1827年没）。曲別の Mutopia #941 の照合資料は Public Domain 表示。",
+      "採譜は1862年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "第2ヴァイオリン声部から3回の動機。冒頭休符・最後の長いフェルマータを短くし、動機間の休符を残す。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/turkish",
+    "title": "トルコ行進曲（モーツァルト）",
+    "composer": "モーツァルト",
+    "publication_evidence_year": 1784,
+    "source_url": "https://imslp.org/wiki/Piano_Sonata_K.331_(Mozart,_Wolfgang_Amadeus)",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "Artaria 1784年頃の初版。モーツァルト（1791年没）。曲別の Mutopia #108 の照合資料は Public Domain 表示。",
+      "採譜は1784年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=108"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "第3楽章の右手冒頭8拍（弱起から）。 移調-8半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/kleine",
+    "title": "アイネ・クライネ・ナハトムジーク",
+    "composer": "モーツァルト",
+    "publication_evidence_year": 1883,
+    "source_url": "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=2230",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "Breitkopf & Härtel, 1883。モーツァルト（1791年没）。曲別の Mutopia #2230 の照合資料は Public Domain 表示。",
+      "採譜は1883年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "第1ヴァイオリン第1–4小節、重音は上音。 移調-12半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/wtc",
+    "title": "平均律クラヴィーア曲集 前奏曲第1番",
+    "composer": "J. S. バッハ",
+    "publication_evidence_year": 1801,
+    "source_url": "https://imslp.org/wiki/Well-Tempered_Clavier,_Book_1,_BWV_846-869_(Bach,_Johann_Sebastian)",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "1801年の初刊と1722年自筆譜。原曲ハ長調の最初の2小節。J. S. バッハ（1750年没）。曲別の Mutopia #5 の照合資料は Public Domain 表示。",
+      "採譜は1801年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=5"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "最初の2小節の分散和音。下声と上声の発音位置を一本化し、重なって持続する音の長さは短くした。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/celloprelude",
+    "title": "無伴奏チェロ組曲第1番 前奏曲",
+    "composer": "J. S. バッハ",
+    "publication_evidence_year": 1916,
+    "source_url": "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=517",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "Schirmer, 1916。J. S. バッハ（1750年没）。曲別の Mutopia #517 の照合資料は Public Domain 表示。",
+      "採譜は1916年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "前奏曲第1小節の分散和音、同じ手つきの16音。原曲の低音をゲーム音域へ統一。 移調+17半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/bachbourree",
+    "title": "ブーレ ホ短調",
+    "composer": "J. S. バッハ",
+    "publication_evidence_year": 1921,
+    "source_url": "https://imslp.org/wiki/Suite_in_E_minor,_BWV_996_(Bach,_Johann_Sebastian)",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "Band I: J.S. Bach: Compositionen für die Laute, Denkmäler alter Lautenkunst Wolfenbüttel: Julius Zwißlers Verlag, 1921. Plate Band I. (among other sources)。J. S. バッハ（1750年没）。曲別の Mutopia #1743 の照合資料は Public Domain 表示。",
+      "採譜は1921年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=1743"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "ブーレの上声、弱起から最初の区切り。リュートの下声は省略。 移調+5半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/schubertave",
+    "title": "アヴェ・マリア（シューベルト）",
+    "composer": "シューベルト",
+    "publication_evidence_year": 1826,
+    "source_url": "https://digital.blb-karlsruhe.de/subject/view/7352872",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "Matthias Artaria、1826年初版。C. F. Peters 歌唱譜も照合。シューベルト（1828年没）。曲別の Mutopia #1054 の照合資料は Public Domain 表示。",
+      "採譜は1826年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=1054"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "伴奏後の歌唱旋律、最初の2句。すばやい装飾を省略。変ロ長調からヘ長調。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/schubertmarch",
+    "title": "軍隊行進曲 第1番",
+    "composer": "シューベルト",
+    "publication_evidence_year": 1826,
+    "source_url": "https://imslp.org/wiki/3_Marches_militaires,_D.733_(Schubert,_Franz)",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "Anton Diabelli、1826年刊。Breitkopf & Härtel 旧全集の連弾版。シューベルト（1828年没）。曲別の Mutopia #1545 の照合資料は Public Domain 表示。",
+      "採譜は1826年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=1545"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "冒頭の伴奏に続くPrimo上声の最初の4小節、重音は上音。 移調-7半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/hallelujah",
+    "title": "ハレルヤ・コーラス",
+    "composer": "ヘンデル",
+    "publication_evidence_year": 1767,
+    "source_url": "https://imslp.org/wiki/Messiah,_HWV_56_(Handel,_George_Frideric)",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "Randall & Abell、1767年の初刊フルスコア。ヘンデル（1759年没）。曲別の Mutopia #459 の照合資料は Public Domain 表示。",
+      "採譜は1767年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=459"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "冒頭の管弦楽の後に入るソプラノ旋律の最初の句。合唱の他の声部・歌詞なし。 移調-2半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/gymnopedie",
+    "title": "ジムノペディ 第1番",
+    "composer": "エリック・サティ",
+    "publication_evidence_year": 1888,
+    "source_url": "https://imslp.org/wiki/3_Gymnop%C3%A9dies_(Satie,_Erik)",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "La Musique des Familles 第357号（1888年8月18日）の付録に初刊。1895年の第2版も現存。エリック・サティ（1925年没）。曲別の Mutopia #37 の照合資料は Public Domain 表示。",
+      "採譜は1888年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=37"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "第5–9小節右手主旋律。冒頭4小節の伴奏なし。全体を5半音下げ、末尾のタイを短縮。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/entertainer",
+    "title": "エンターテイナー",
+    "composer": "スコット・ジョプリン",
+    "publication_evidence_year": 1902,
+    "source_url": "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=263",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "Reproduction of original edition (1902)。スコット・ジョプリン（1917年没）。曲別の Mutopia #263 の照合資料は Public Domain 表示。",
+      "採譜は1902年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "イントロ直後の弱起と第5–8小節（A主部の冒頭）。同時に鳴る和音を省き、後半の高い句を1オクターブ下げ、つないだ音は一度だけ出題。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/maple",
+    "title": "メイプル・リーフ・ラグ",
+    "composer": "スコット・ジョプリン",
+    "publication_evidence_year": 1899,
+    "source_url": "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=23",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "Reproduction of original edition (1899)。スコット・ジョプリン（1917年没）。曲別の Mutopia #23 の照合資料は Public Domain 表示。",
+      "採譜は1899年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "第1主題の冒頭、右手の打鍵の上音。休符・シンコペーションを採譜。 移調-3半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/clair",
+    "title": "月の光（ドビュッシー）",
+    "composer": "クロード・ドビュッシー",
+    "publication_evidence_year": 1905,
+    "source_url": "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=1778",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "E. Fromont (1905)。クロード・ドビュッシー（1918年没）。曲別の Mutopia #1778 の照合資料は Public Domain 表示。",
+      "採譜は1905年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "9/8拍子の冒頭、右手の上音を採譜。 移調-8半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/mountainking",
+    "title": "山の魔王の宮殿にて",
+    "composer": "グリーグ",
+    "publication_evidence_year": 1888,
+    "source_url": "https://imslp.org/wiki/Peer_Gynt_Suite_No.1,_Op.46_(Grieg,_Edvard)",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "C. F. Peters、1888年刊の組曲。1918年版と照合。グリーグ（1907年没）。曲別の Mutopia #1888 の照合資料は Public Domain 表示。",
+      "採譜は1888年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=1888"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "冒頭の持続音に続く有名な主題。伴奏を省き、元のスタッカートと休符の間隔を保持した。旧演奏版との比較は旋律のみ。 移調+27半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/oldfrench",
+    "title": "古いフランスの歌",
+    "composer": "チャイコフスキー",
+    "publication_evidence_year": 1904,
+    "source_url": "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=2080",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "Schirmer, 1904。チャイコフスキー（1893年没）。曲別の Mutopia #2080 の照合資料は Public Domain 表示。",
+      "採譜は1904年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "第1–6小節の右手の旋律。初版と旧版の曲番号・旋律を確認。本譜例では装飾の直前で区切る。 移調+0半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/beethadagio",
+    "title": "悲愴 第2楽章",
+    "composer": "ベートーヴェン",
+    "publication_evidence_year": 1799,
+    "source_url": "https://imslp.org/wiki/Piano_Sonata_No.8,_Op.13_(Beethoven,_Ludwig_van)",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "Joseph Eder 1799年初版、Berners 1908年版・Peters 1910年版を照合。ベートーヴェン（1827年没）。曲別の Mutopia #295 の照合資料は Public Domain 表示。",
+      "採譜は1799年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=295"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "第2楽章第1–8小節、高い声部だけ。第5小節の32分音符の装飾を省き、全体を5半音上げて鍵盤に合わせた。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/moonlight",
+    "title": "月光 第1楽章",
+    "composer": "ベートーヴェン",
+    "publication_evidence_year": 1802,
+    "source_url": "https://imslp.org/wiki/Piano_Sonata_No.14,_Op.27_No.2_(Beethoven,_Ludwig_van)",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "Giovanni Cappi、1802年初版。旧譜の三連符群から採譜。ベートーヴェン（1827年没）。曲別の Mutopia #2101 の照合資料は Public Domain 表示。",
+      "採譜は1802年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=2101"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "第1–3小節の右手三連符を採譜。独立した低音は使わない。 移調+7半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/waltz10",
+    "title": "ワルツ 第10番（ブラームス）",
+    "composer": "ブラームス",
+    "publication_evidence_year": 1866,
+    "source_url": "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=2164",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "Winterthur & Leipzig: J. Rieter-Biedermann c.1866。ブラームス（1897年没）。曲別の Mutopia #2164 の照合資料は Public Domain 表示。",
+      "採譜は1866年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "冒頭4小節の上声。連弾の伴奏なし。 移調+0半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/greensleeves",
+    "title": "グリーンスリーブス",
+    "composer": "イギリス伝承曲",
+    "publication_evidence_year": 1705,
+    "source_url": "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=1730",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "Facsimile from 1705 edition (4e) of Playford's Division Violin (second part), Royal College of Music, London。伝承旋律・作者不詳。曲別の Mutopia #1730 の照合資料は Public Domain 表示。",
+      "採譜は1705年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "1705年の曲集に載る旋律（古い節まわし）。最初の8小節、伴奏を新たに付けていない。 移調+2半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/holynight",
+    "title": "オー・ホーリー・ナイト",
+    "composer": "アドルフ・アダン",
+    "publication_evidence_year": 1847,
+    "source_url": "https://imslp.org/wiki/Cantique_de_No%C3%ABl_(Adam,_Adolphe)",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "初版1847年。Léon Grus 版の歌唱譜を照合。アドルフ・アダン（1856年没）。曲別の Mutopia #640 の照合資料は Public Domain 表示。",
+      "採譜は1847年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=640"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "歌唱旋律冒頭から最初の区切り。つないだ音をまとめて、歌詞・コーラスなし。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/lastrose",
+    "title": "夏の名残のばら",
+    "composer": "アイルランド伝承曲",
+    "publication_evidence_year": 1813,
+    "source_url": "https://www.themorgan.org/music-manuscripts-and-printed-music/154123",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "Thomas Moore『A Selection of Irish Melodies』第5集 1813年で公表（原曲 The Groves of Blarney）。作詞・編纂の Moore 1852年没。伴奏の Stevenson 1833年没（伴奏は不使用）。アイルランド伝承曲（1833年没）。曲別の Mutopia #434 の照合資料は Public Domain 表示。",
+      "採譜は1813年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=434"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "第1節前半、歌唱旋律のみ。装飾の短い前打音を省き、昔の旋律を単音化。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/jesu",
+    "title": "イエス、わが喜び",
+    "composer": "J. S. バッハ",
+    "publication_evidence_year": 1878,
+    "source_url": "https://imslp.org/wiki/Das_Orgel-B%C3%BCchlein,_BWV_599-644_(Bach,_Johann_Sebastian)",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "Bach-Gesellschaft Ausgabe 第25巻第2部（1878年）で公刊。C. F. Peters、Ernst H. Wolfram編、版番号6787と照合。J. S. バッハ（1750年没）。曲別の Mutopia #706 の照合資料は Public Domain 表示。",
+      "採譜は1878年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=706"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "オルガン小曲集 コラール冒頭の定旋律。伴奏なし。Johann Crüger の旧旋律を用いたバッハ版。 移調+0半音。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/canon",
+    "title": "パッヘルベルのカノン",
+    "composer": "パッヘルベル",
+    "publication_evidence_year": 1919,
+    "source_url": "https://s9.imslp.org/files/imglnks/usimg/5/54/IMSLP346264-PMLP04611-pachelbel_canone_e_giga.pdf",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "ベルリン国立図書館 Mus.ms. 16481/8 の19世紀写本、および Archiv für Musikwissenschaft 1（1919年）pp.271–274の刊行。パッヘルベル1706年没。",
+      "採譜は1919年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://imslp.org/wiki/Canon_and_Gigue_in_D_major,_P.37_(Pachelbel,_Johann)"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "カノンの第1ヴァイオリンが入る最初の16音。ニ長調からハ長調。Seiffert版の伴奏実現は不使用。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/vivaldispring",
+    "title": "春（ヴィヴァルディ《四季》）",
+    "composer": "ヴィヴァルディ",
+    "publication_evidence_year": 1725,
+    "source_url": "https://s9.imslp.org/files/imglnks/usimg/4/49/IMSLP310699-PMLP126432-rv_269_violinos.pdf",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "『Il cimento dell’armonia e dell’inventione』Op.8-1、Michel-Charles Le Cène 1725年初版、仏国立図書館旧版の第1ヴァイオリン。ヴィヴァルディ1741年没。",
+      "採譜は1725年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://imslp.org/wiki/Violin_Concerto_in_E_major,_RV_269_(Vivaldi,_Antonio)"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "第1楽章最初のリトルネッロ、繰り返しを整理。ホ長調をト長調へ移調してヴァイオリンの旋律を採った。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/sakura",
+    "title": "さくらさくら",
+    "composer": "日本古謡",
+    "publication_evidence_year": 1888,
+    "source_url": "https://www.dl.ndl.go.jp/api/iiif/857651/R0000022/full/1800,/0/default.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "文部省音楽取調掛編『箏曲集』（1888年）コマ22右下から23左。国立国会図書館所蔵。後の教科書や編曲は使わない。 続きの原譜は https://www.dl.ndl.go.jp/api/iiif/857651/R0000023/full/1800,/0/default.jpg 。",
+      "採譜は1888年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://crd.ndl.go.jp/reference/entry/reference/show?id=1000384807&page=ref_view"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "冒頭6小節。上段の歌唱旋律を1半音上げた。箏の伴奏と歌詞は不使用。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  },
+  {
+    "content_id": "arcade/himematsu",
+    "title": "姫松",
+    "composer": "日本古謡",
+    "publication_evidence_year": 1888,
+    "source_url": "https://www.dl.ndl.go.jp/api/iiif/857651/R0000022/full/1800,/0/default.jpg",
+    "license_type": "PUBLIC_DOMAIN",
+    "license_version": "JP & US: original historical composition only",
+    "license_url": {
+      "JP": "https://laws.e-gov.go.jp/law/345AC0000000048",
+      "US": "https://www.copyright.gov/circs/circ22.pdf"
+    },
+    "license_proof": [
+      "文部省音楽取調掛編『箏曲集』（1888年）コマ22右、平調子の第1曲。国立国会図書館所蔵。",
+      "採譜は1888年以前に初公表済みの原旋律。このレコードは日米の原旋律のみを対象（現代の編曲・録音・画像を含まない）。",
+      "https://crd.ndl.go.jp/reference/entry/reference/show?id=1000384807&page=ref_view"
+    ],
+    "commercial_use_allowed": true,
+    "derivative_allowed": true,
+    "additional_restrictions_added": false,
+    "modification_notice": "刊本の上段の歌唱旋律を原音のまま。箏の伴奏と歌詞は不使用。 Web Audio で単音を合成。",
+    "attribution_display_location": "音あてビートの曲情報 / docs/RHYTHM_PUBLIC_DOMAIN_EXTENDED.md / RHYTHM_LICENSE_LEDGER.json",
+    "audio_source": "runtime synthesized; no imported recording",
+    "redistributed_editions_or_media": []
+  }
+]
