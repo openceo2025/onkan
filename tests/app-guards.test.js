@@ -2036,3 +2036,28 @@ test("the comparison is for this result only, never a field in the saved body or
   assert.doesNotMatch(JSON.stringify(t.record.results[0].notebook), /"played"|"comparisons"/);
   assert.doesNotMatch(JSON.stringify(posted(t.calls)), /"played"|"comparisons"/);
 });
+
+test("the setup screen has a read-only username field filled from POST /auth/setup/check (WP-6)", () => {
+  const source = stripComments(extractFunction(APP_SOURCE, "renderSetup"));
+  // パスワード管理ソフトが、新しいパスワードをメールアドレスと結び付けられるように。
+  assert.match(source, /name: "username", type: "email", autocomplete: "username", readonly: true/);
+  assert.match(source, /autocomplete: "new-password"/);
+  // リンクは使い切らずに確かめる（/auth/setup ではなく /auth/setup/check）。
+  assert.match(source, /api\("\/auth\/setup\/check", \{ method: "POST", body: \{ token \} \}\)/);
+  // username の欄はパスワードの欄より前（管理ソフトは前にある欄を username と読む）。
+  assert.ok(source.indexOf('autocomplete: "username"') < source.indexOf('autocomplete: "new-password"'));
+  // 使えないリンクは、パスワードを打つ前に伝える。
+  assert.match(source, /INVALID_SETUP_TOKEN/);
+});
+
+test("the teacher notebook has a feedback form that posts to /feedback and warns against names (WP-6)", () => {
+  const teacher = stripComments(extractFunction(APP_SOURCE, "renderTeacher"));
+  assert.match(teacher, /feedbackSection\(\)/);
+  const source = stripComments(extractFunction(APP_SOURCE, "feedbackSection"));
+  assert.match(source, /api\("\/feedback", \{ method: "POST", body: \{ body: text \} \}\)/);
+  assert.match(source, /maxlength: FEEDBACK_MAX_CHARS/);
+  assert.match(source, /だれのことか分かることは書かないでください/);
+  // サーバーやブラウザの英語は出さない。
+  assert.doesNotMatch(source, /\.message/);
+  assert.match(APP_SOURCE, /const FEEDBACK_MAX_CHARS = 2000;/);
+});

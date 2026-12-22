@@ -636,10 +636,21 @@ function renderWelcome({ notice = "", tab = "student" } = {}) {
   view().replaceChildren(hero, features);
 }
 
-/** 設定用リンク（#setup=）から来た先生が、パスワードを決める。トークンはこの画面の中にだけ置く。 */
+/**
+ * 設定用リンク（#setup=）から来た先生が、パスワードを決める。トークンはこの画面の中にだけ置く。
+ * 開いたらすぐ、リンクを使い切らずに確かめて（POST /auth/setup/check）、先生のメールアドレスを読み取り専用の
+ * username の欄に入れる（WP-6）。パスワード管理ソフトが、保存するパスワードをこのメールアドレスと結び付けられる
+ * ように。使い終わった・期限切れのリンクは、パスワードを打つ前に伝える。つながらないときは欄を空のまま、
+ * パスワードは決められるようにしておく（確かめは決めるときにもう一度サーバーがする）。
+ */
 function renderSetup(token) {
   setScreen("welcome");
+  const emailInput = h("input", {
+    name: "username", type: "email", autocomplete: "username", readonly: true, tabindex: "-1",
+    class: "readonly-field", placeholder: "確かめています…"
+  });
   const form = h("form", { class: "entry-form", "aria-label": "パスワードを決める" },
+    h("label", { class: "field" }, h("span", null, "メールアドレス（ログインに使います）"), emailInput),
     h("label", { class: "field" }, h("span", null, "パスワード"),
       h("input", { name: "password", type: "password", required: true, autocomplete: "new-password" })),
     h("label", { class: "field" }, h("span", null, "もう一度"),
@@ -664,6 +675,23 @@ function renderSetup(token) {
       h("div", { class: "entry paper" }, form),
       h("button", { class: "btn ghost", type: "button", onClick: () => (app.account ? route() : renderWelcome({ tab: "teacher" })) }, app.account ? "もどる" : "ようこそ画面へ")),
     h("div", { class: "welcome-visual" }, welcomeStage())));
+
+  api("/auth/setup/check", { method: "POST", body: { token } }).then(
+    ({ email }) => {
+      if (!form.isConnected) return;
+      emailInput.value = email;
+      emailInput.placeholder = "";
+    },
+    (err) => {
+      if (!form.isConnected) return;
+      emailInput.placeholder = "";
+      if (err instanceof ApiError && err.code === "INVALID_SETUP_TOKEN") {
+        // 使えないリンク。パスワードを打たせてから断らない。
+        form.querySelector(".form-error").textContent = errorText(err, { who: "teacher" });
+        for (const input of form.querySelectorAll("input")) input.disabled = true;
+        form.querySelector("button[type=submit]").hidden = true;
+      }
+    });
 }
 
 /** 先生として入ったまま、生徒の参加リンクを開いたとき。黙って生徒に入れ替えない。 */
@@ -2070,8 +2098,65 @@ async function renderTeacher({ added = null } = {}) {
     h("section", null, sectionHead("生徒", cards.length ? "名前をさわると、記録とあいことば" : ""),
       cards.length ? h("div", { class: "student-grid" }, cards) : h("p", { class: "empty" }, "まだ生徒がいません。下から追加してください。")),
     addSection,
-    archivedSection));
+    archivedSection,
+    feedbackSection()));
   if (addedPanel) addedPanel.scrollIntoView({ block: "start", behavior: "auto" });
+}
+
+// 意見の上限（サーバーの FEEDBACK_MAX_CHARS と同じ）。
+const FEEDBACK_MAX_CHARS = 2000;
+
+/**
+ * 先生のノートの「ご意見・不具合」の欄（WP-6）。POST /api/v1/feedback へ送る。運営は scripts/admin.js feedback で読む。
+ * 開いたときだけ欄が出るよう、<details> にたたんでおく（毎日開くノートの邪魔をしない）。
+ */
+function feedbackSection() {
+  const textarea = h("textarea", {
+    name: "body", rows: 5, maxlength: FEEDBACK_MAX_CHARS, required: true, "aria-label": "ご意見・不具合",
+    placeholder: "使いにくいところ、聴き取りがうまくいかなかったこと、ほしい機能など。"
+  });
+  const count = h("span", { class: "feedback-count" }, `0 / ${FEEDBACK_MAX_CHARS}`);
+  const error = h("p", { class: "form-error", role: "alert" });
+  const button = h("button", { class: "btn primary", type: "submit" }, "送る");
+  textarea.addEventListener("input", () => {
+    count.textContent = `${[...textarea.value].length} / ${FEEDBACK_MAX_CHARS}`;
+  });
+  const form = h("form", { class: "feedback-form" },
+    textarea,
+    h("div", { class: "feedback-foot" }, count, button),
+    error,
+    h("p", { class: "hint" },
+      "運営が読みます。生徒の本名や連絡先など、だれのことか分かることは書かないでください。",
+      "お返事が要るときは、ご登録のメールアドレスへご連絡します。"));
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const text = textarea.value.trim();
+    error.textContent = "";
+    if (!text) {
+      error.textContent = "書いてから送ってください。";
+      return;
+    }
+    if ([...text].length > FEEDBACK_MAX_CHARS) {
+      error.textContent = `${FEEDBACK_MAX_CHARS} 文字までです。`;
+      return;
+    }
+    button.disabled = true;
+    try {
+      await api("/feedback", { method: "POST", body: { body: text } });
+      textarea.value = "";
+      count.textContent = `0 / ${FEEDBACK_MAX_CHARS}`;
+      toast("届きました。ありがとうございます。", "good");
+    } catch (err) {
+      if (err?.sessionLost || err?.switched) return;
+      error.textContent = errorText(err, { who: "teacher" });
+    } finally {
+      button.disabled = false;
+    }
+  });
+  return h("section", { class: "card-soft feedback" },
+    h("details", null,
+      h("summary", null, h("span", { class: "feedback-title" }, "ご意見・不具合を送る")),
+      form));
 }
 
 /** 名簿から外す（アーカイブ）・もどす。もどすと上限を超えるならサーバーが断る（計画書 D4）。 */
@@ -2150,7 +2235,7 @@ function joinPanel(s) {
         h("span", { class: "join-code", translate: "no" }, formatJoinCode(s.join_code))),
       linkInput,
       actions,
-      h("p", { class: "hint" }, "リンクを開けないときは、ようこそ画面の「あいことば」の欄に上のことばを入れても入れます。家のスマホとタブレットのように、いくつの端末からでも入れます。"),
+      h("p", { class: "hint" }, "リンクを開けないときは、ようこそ画面の「あいことば」の欄に上のことばを入れても入れます。家のスマホとタブレットのように、いくつかの端末から入れます（ログインしたままにできるのは 10 台まで。それより多いと、しばらく使っていない端末から順に出ます）。"),
       inlineConfirm({
         trigger: "あいことばを作り直す",
         ok: "作り直す",

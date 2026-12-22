@@ -178,6 +178,10 @@ const SESSION_TTL_MS = { teacher: 30 * DAY, student: 180 * DAY };
 // 使われたセッションの期限を延ばす間隔。リクエストのたびに書くと、ページを開くたびに何本も書き込む。
 // 延ばしたときはクッキーの Max-Age も出し直す（出し直さないと、サーバーでは有効なのにブラウザが捨てる）。
 const SESSION_REFRESH_MS = 60 * MINUTE;
+// 1 人あたりのセッションの数の上限（WP-6）。成功した参加には回数制限が無く、生徒の期限は 180 日なので、同じ
+// あいことばで入り続けると行が増え続けた。上限を超えたら、最近使っていないものから消す（その端末はログインが
+// 切れる）。家の端末をいくつか使い分けても届かない数にしてある。
+const MAX_SESSIONS_PER_ACCOUNT = 10;
 
 // 試行回数の制限（プロセス内のメモリ）。どれも「失敗」と「処理中」を数え、成功した分は戻す。
 const limits = {
@@ -190,8 +194,13 @@ const limits = {
   // 設定用リンクの失敗。
   setupByIp: createWindowLimiter({ limit: 10, windowMs: 15 * MINUTE }),
   // エラー報告。壊れたページが同じ例外を出し続けても、DB を埋めない。成功も数える。
-  clientErrorsByIp: createWindowLimiter({ limit: 30, windowMs: 10 * MINUTE })
+  clientErrorsByIp: createWindowLimiter({ limit: 30, windowMs: 10 * MINUTE }),
+  // 意見（WP-6）。先生ごとに 1 時間 10 件まで。成功も数える（送り間違いの連打で DB を埋めない）。
+  feedbackByAccount: createWindowLimiter({ limit: 10, windowMs: 60 * MINUTE })
 };
+
+// 意見の本文の長さの上限（計画書 WP-6）。文字（コードポイント）で数える。
+const FEEDBACK_MAX_CHARS = 2000;
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
@@ -272,14 +281,16 @@ function issueSession(req, accountType, accountId, now) {
   for (const previous of readSessionCookies(req)) store.deleteSession(auth.hashToken(previous));
   store.deleteExpiredSessions(iso(now));
   const token = auth.newSecretToken();
+  const tokenHash = auth.hashToken(token);
   const ttlMs = SESSION_TTL_MS[accountType];
   store.createSession({
-    tokenHash: auth.hashToken(token),
+    tokenHash,
     accountType,
     accountId,
     now: iso(now),
     expiresAt: iso(new Date(now.getTime() + ttlMs))
   });
+  store.trimSessionsFor(accountType, accountId, MAX_SESSIONS_PER_ACCOUNT, tokenHash);
   return sessionCookie(req, token, ttlMs);
 }
 
@@ -586,6 +597,33 @@ async function handleSetup(req, res) {
   sendJson(res, 200, { account: result.account });
 }
 
+// 設定用リンクを使い切らずに確かめ、その先生のメールアドレスを返す（WP-6）。設定の画面が、パスワード管理ソフトの
+// ために読み取り専用の username の欄へ入れる。使えないリンクは POST /auth/setup と同じ 400 で、同じ回数制限
+// （IP ごとの失敗）で数える。リンクを持っている人はその先生本人なので、メールアドレスと名前を返してよい。
+async function handleSetupCheck(req, res) {
+  const body = await readObjectBody(req);
+  const token = typeof body.token === "string" ? body.token : "";
+  if (!token) {
+    sendError(res, 400, "INVALID_REQUEST", "token is required");
+    return;
+  }
+  const ip = clientIp(req);
+  const ticket = limits.setupByIp.take(ip);
+  if (!ticket.ok) {
+    sendTooManyRequests(res, ticket.retryAfterMs);
+    return;
+  }
+  const tokenHash = auth.isSecretTokenShaped(token) ? auth.hashToken(token) : "";
+  const pending = tokenHash ? store.findUsableSetupToken(tokenHash, iso(new Date())) : null;
+  const teacher = pending ? store.findTeacherById(pending.teacher_id) : null;
+  if (!teacher || teacher.disabled_at) {
+    sendError(res, 400, "INVALID_SETUP_TOKEN", "setup link is not valid");
+    return;
+  }
+  limits.setupByIp.refund(ip);
+  sendJson(res, 200, { email: teacher.email, name: teacher.name, purpose: pending.purpose });
+}
+
 async function handleJoin(req, res) {
   const body = await readObjectBody(req);
   const ip = clientIp(req);
@@ -800,6 +838,11 @@ async function handleApi(req, res, url) {
 
   if (method === "POST" && route === "/api/v1/auth/setup") {
     await handleSetup(req, res);
+    return;
+  }
+
+  if (method === "POST" && route === "/api/v1/auth/setup/check") {
+    await handleSetupCheck(req, res);
     return;
   }
 
@@ -1084,6 +1127,36 @@ async function handleApi(req, res, url) {
     const body = await parseBody(req, { maxBytes: WEBHOOK_MAX_BODY_BYTES });
     store.insertBillingWebhookEvent(new Date().toISOString(), body);
     sendJson(res, 202, { accepted: true });
+    return;
+  }
+
+  // 画面からの意見（WP-6）。いまは先生のノートからだけ受ける（子どもの自由記述は受けない）。
+  if (method === "POST" && route === "/api/v1/feedback") {
+    const account = requireTeacher(req, res);
+    if (!account) return;
+    const body = await readObjectBody(req);
+    const text = typeof body.body === "string" ? body.body.replace(/\r\n?/g, "\n").trim() : "";
+    if (!text) {
+      sendError(res, 400, "INVALID_REQUEST", "body is required", { field: "body" });
+      return;
+    }
+    if ([...text].length > FEEDBACK_MAX_CHARS) {
+      sendError(res, 400, "INVALID_REQUEST", `body must be at most ${FEEDBACK_MAX_CHARS} characters`, { field: "body", max_length: FEEDBACK_MAX_CHARS });
+      return;
+    }
+    const ticket = limits.feedbackByAccount.take(`teacher:${account.account_id}`);
+    if (!ticket.ok) {
+      sendTooManyRequests(res, ticket.retryAfterMs);
+      return;
+    }
+    const saved = store.insertFeedback({
+      accountType: "teacher",
+      accountId: account.account_id,
+      // 生徒の参加リンクや設定用リンクを貼られても、#j= と #setup= の後ろは残さない（エラー報告と同じ）。
+      body: redactLinkSecrets({ text }).text,
+      createdAt: new Date().toISOString()
+    });
+    sendJson(res, 201, { feedback: saved });
     return;
   }
 

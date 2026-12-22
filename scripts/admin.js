@@ -6,6 +6,16 @@
 //   node scripts/admin.js list-teachers
 //   node scripts/admin.js set-plan --email <メールアドレス> --plan free|beta|studio
 //   node scripts/admin.js disable-teacher --email <メールアドレス>
+//   node scripts/admin.js list-students --email <先生のメールアドレス>
+//   node scripts/admin.js delete-student --email <先生のメールアドレス> --student <生徒の ID> [--confirm <確認コード>]
+//   node scripts/admin.js delete-teacher --email <メールアドレス> [--confirm <確認コード>]
+//   node scripts/admin.js feedback [--since YYYY-MM-DD] [--limit <件数>]   先生のノートから届いた意見（新しい順）
+//   node scripts/admin.js usage [--days <日数>]                   先生ごとの利用状況（既定は最近 7 日）
+//
+// 消す道具（WP-6。プライバシーポリシー 8 章）は 2 段で使う。--confirm を付けずに流すと、何が消えるか（呼び名・件数）
+// を見せるだけで何も変えず、最後に確認コードを出す。そのコードを --confirm に付けて同じコマンドを流すと消す。
+// 確認コードは対象の ID と作成時刻から決まるので、別の人のコードでは消えない（取り違えたら合わない）。
+// 生徒は先生のメールアドレスと一緒に指定し、その先生の生徒でなければ断る。
 //
 // サーバーと同じ ONKAN_ENV・ONKAN_DB_PATH・ONKAN_PUBLIC_ORIGIN を読む（server/settings.js）。サーバーが
 // 動いている最中に同じ DB を開いてよい（WAL と busy_timeout。AGENTS.md 10 章）。設定用リンクの URL は
@@ -14,7 +24,7 @@
 // パスワードは扱わない。引数にも出力にも出さない（先生が設定用リンクで自分で決める）。画面に出す秘密は
 // 設定用リンクだけで、これは先生へ渡すためのもの。DB にはリンクのトークンの SHA-256 しか残らない。
 
-const { randomUUID } = require("node:crypto");
+const { createHash, randomUUID } = require("node:crypto");
 const { assertNotMidRestore, openDatabase } = require("../server/db");
 const { loadSettings, parsePublicOrigin } = require("../server/settings");
 const auth = require("../server/auth");
@@ -26,7 +36,13 @@ const USAGE = `使い方:
   node scripts/admin.js list-teachers
   node scripts/admin.js set-plan --email <メールアドレス> --plan ${PLANS.join("|")}
   node scripts/admin.js disable-teacher --email <メールアドレス>
+  node scripts/admin.js list-students --email <先生のメールアドレス>
+  node scripts/admin.js delete-student --email <先生のメールアドレス> --student <生徒の ID> [--confirm <確認コード>]
+  node scripts/admin.js delete-teacher --email <メールアドレス> [--confirm <確認コード>]
+  node scripts/admin.js feedback [--since YYYY-MM-DD] [--limit <件数>]
+  node scripts/admin.js usage [--days <日数>]
 
+消す道具は、まず --confirm を付けずに流して対象と確認コードを確かめ、そのコードを付けて流し直すと消します。
 --origin は設定用リンクの URL（既定は ONKAN_PUBLIC_ORIGIN）。ONKAN_ENV はサーバーと同じ値を必ず渡す。`;
 
 // コマンドごとに受け付けるオプション。ほかは終了コード 2 で断る。黙って受け付けると、例えば
@@ -36,7 +52,12 @@ const OPTIONS = {
   "setup-link": ["email", "origin"],
   "list-teachers": [],
   "set-plan": ["email", "plan"],
-  "disable-teacher": ["email"]
+  "disable-teacher": ["email"],
+  "list-students": ["email"],
+  "delete-student": ["email", "student", "confirm"],
+  "delete-teacher": ["email", "confirm"],
+  feedback: ["since", "limit"],
+  usage: ["days"]
 };
 
 class UsageError extends Error {}
@@ -126,6 +147,62 @@ function printSetupLink({ link, expiresAt }) {
   console.log("前に出したリンクがまだ使われていなければ、そのリンクは使えなくなりました。");
 }
 
+// 消す道具の確認コード。対象の種類・ID・作成時刻から決まる 8 文字（4-4）。秘密ではなく、「確かめた対象と
+// 消す対象が同じ」ことの印。同じ対象なら何度流しても同じコードになり、別の人なら必ず違う。
+function confirmCode(kind, id, createdAt) {
+  const hex = createHash("sha256").update(`onkan-delete:${kind}:${id}:${createdAt}`).digest("hex").slice(0, 8).toUpperCase();
+  return `${hex.slice(0, 4)}-${hex.slice(4)}`;
+}
+
+function sameCode(given, expected) {
+  return String(given).trim().toUpperCase().replace(/[^0-9A-F]/g, "") === expected.replace(/-/g, "");
+}
+
+function describeStudent(s) {
+  const state = s.archived_at ? `名簿から外した（${formatJst(s.archived_at)}）` : "名簿にいる";
+  return `${s.name}（ID ${s.id}、作成 ${formatJst(s.created_at)}、${state}、練習 ${s.results} 回、最後の練習 ${formatJst(s.last_result_at)}）`;
+}
+
+function printStudentFootprint(f) {
+  console.log(`  練習の結果: ${f.training_results} 件`);
+  console.log(`  手帳: ${f.notebooks} 冊`);
+  console.log(`  宿題: ${f.assignments} 件`);
+  console.log(`  ログイン中の端末（セッション）: ${f.student_sessions} 件`);
+  console.log(`  生徒からのご意見: ${f.student_feedback} 件`);
+  if (f.other_students_results > 0) {
+    console.log(`  （別の生徒の練習の結果 ${f.other_students_results} 件は消さず、この宿題との結び付きだけを外します）`);
+  }
+}
+
+function printDeletionNotes() {
+  console.log("消すと元に戻せません。バックアップの写し（毎日 1 回、14 日ぶん）と運営者の手元の写しには、しばらく残ります（プライバシーポリシー 8 章のとおり、およそ 1 か月以内に消えます）。");
+  console.log("生徒の端末にまだ送れていない練習の結果が残っていても、もうサーバーには入りません（入れる先がありません）。");
+}
+
+function requireNoRemains(remaining, keys) {
+  const left = keys.filter((key) => (Array.isArray(remaining[key]) ? remaining[key].length : remaining[key]) > 0);
+  if (left.length > 0) throw new Error(`消した後に残っているものがあります: ${left.join(", ")}`);
+}
+
+function parseSince(value) {
+  if (value === undefined) return "";
+  const text = String(value).trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text) || Number.isNaN(Date.parse(`${text}T00:00:00.000Z`))) {
+    throw new UsageError(`--since は YYYY-MM-DD の形です: ${text}`);
+  }
+  // 日本時間のその日の 0 時から。
+  return new Date(Date.parse(`${text}T00:00:00.000+09:00`)).toISOString();
+}
+
+function parseLimit(value) {
+  if (value === undefined) return 50;
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 1 || n > 10000) throw new UsageError(`--limit は 1〜10000 の整数です: ${value}`);
+  return n;
+}
+
+const STUDENT_KEYS = ["students", "training_results", "notebooks", "assignments", "student_sessions", "student_feedback"];
+
 const COMMANDS = {
   "create-teacher"(store, settings, options) {
     const email = requireEmail(options);
@@ -205,6 +282,143 @@ const COMMANDS = {
     }
     console.log(`${email} を無効にしました。この先生はもう入れません（入っていた端末も切れます）。`);
     console.log("生徒の練習は止まりません。");
+  },
+
+  // 消す生徒の ID を探すための一覧。呼び名は運営者の画面にだけ出す（beta_report.js には出さない）。
+  "list-students"(store, settings, options) {
+    const email = requireEmail(options);
+    const teacher = findTeacherOrFail(store, email);
+    const { students } = store.teacherFootprint(teacher.id);
+    if (students.length === 0) {
+      console.log(`${email} の生徒はいません。`);
+      return;
+    }
+    console.log(["ID", "呼び名", "状態", "作成", "練習", "最後の練習"].join("\t"));
+    for (const s of students) {
+      console.log([
+        s.id,
+        s.name,
+        s.archived_at ? "名簿から外した" : "名簿にいる",
+        formatJst(s.created_at),
+        s.results,
+        formatJst(s.last_result_at)
+      ].join("\t"));
+    }
+  },
+
+  "delete-student"(store, settings, options) {
+    const email = requireEmail(options);
+    const studentId = requireOption(options, "student");
+    const teacher = findTeacherOrFail(store, email);
+    const footprint = store.studentFootprint(studentId);
+    const student = footprint.students[0];
+    if (!student) throw new Error(`この ID の生徒はいません: ${studentId}`);
+    if (student.teacher_id !== teacher.id) {
+      throw new Error(`この生徒は ${email} の生徒ではありません（ID ${studentId}）。先生と生徒の組み合わせを確かめてください。`);
+    }
+    const code = confirmCode("student", student.id, student.created_at);
+
+    if (options.confirm === undefined) {
+      console.log("消す対象（まだ何も消していません）:");
+      console.log(`  先生: ${teacher.email}（${teacher.name}）`);
+      console.log(`  生徒: ${describeStudent(student)}`);
+      printStudentFootprint(footprint);
+      printDeletionNotes();
+      console.log(`この生徒で合っていれば、同じコマンドに --confirm ${code} を付けて流してください。`);
+      return;
+    }
+    if (!sameCode(options.confirm, code)) {
+      throw new Error("確認コードが合いません。何も消していません。--confirm を付けずに流して、対象と確認コードを確かめてください。");
+    }
+    const result = store.transaction(() => {
+      // 確かめてから消すまでの間に、別の先生へ移った・消された、を断る。
+      const current = store.studentFootprint(studentId).students[0];
+      if (!current || current.teacher_id !== teacher.id) throw new Error("確かめた後に生徒が変わりました。何も消していません。");
+      return store.deleteStudent(studentId);
+    });
+    requireNoRemains(result.remaining, STUDENT_KEYS);
+    const d = result.deleted;
+    console.log(`生徒「${student.name}」（ID ${student.id}）の記録を消しました。`);
+    console.log(`  練習の結果 ${d.training_results} 件、手帳 ${d.notebooks} 冊、宿題 ${d.assignments} 件、セッション ${d.student_sessions} 件、ご意見 ${d.student_feedback} 件`);
+    if (d.unlinked_results > 0) console.log(`  別の生徒の練習の結果 ${d.unlinked_results} 件から、宿題との結び付きを外しました。`);
+    console.log("消した後に DB を確かめ、この生徒の記録が 1 件も残っていないことを確かめました。");
+  },
+
+  "delete-teacher"(store, settings, options) {
+    const email = requireEmail(options);
+    const found = findTeacherOrFail(store, email);
+    const footprint = store.teacherFootprint(found.id);
+    const teacher = footprint.teacher;
+    const code = confirmCode("teacher", teacher.id, teacher.created_at);
+
+    if (options.confirm === undefined) {
+      console.log("消す対象（まだ何も消していません）:");
+      console.log(`  先生: ${teacher.email}（${teacher.name}、ID ${teacher.id}、作成 ${formatJst(teacher.created_at)}、最終ログイン ${formatJst(teacher.last_login_at)}）`);
+      console.log(`  生徒: ${footprint.students.length} 人（名簿から外した生徒も含め、全員の記録が消えます）`);
+      for (const s of footprint.students) console.log(`    - ${describeStudent(s)}`);
+      printStudentFootprint(footprint);
+      console.log(`  先生が出した宿題（上と重なるものを含む）: ${footprint.teacher_assignments} 件`);
+      console.log(`  設定用リンク: ${footprint.setup_tokens} 件`);
+      console.log(`  先生のログイン中の端末（セッション）: ${footprint.teacher_sessions} 件`);
+      console.log(`  先生からのご意見: ${footprint.teacher_feedback} 件`);
+      printDeletionNotes();
+      console.log("先生を止めるだけなら、消さずに disable-teacher を使ってください（生徒の練習は続きます）。");
+      console.log(`この先生で合っていれば、同じコマンドに --confirm ${code} を付けて流してください。`);
+      return;
+    }
+    if (!sameCode(options.confirm, code)) {
+      throw new Error("確認コードが合いません。何も消していません。--confirm を付けずに流して、対象と確認コードを確かめてください。");
+    }
+    const result = store.deleteTeacher(teacher.id);
+    if (!result) throw new Error("確かめた後に先生が消えていました。");
+    requireNoRemains(result.remaining, [...STUDENT_KEYS, "teacher_assignments", "setup_tokens", "teacher_sessions", "teacher_feedback"]);
+    if (result.remaining.teacher) throw new Error("先生の行が残っています。");
+    const d = result.deleted;
+    console.log(`先生 ${teacher.email}（${teacher.name}）と、その生徒 ${d.students} 人の記録を消しました。`);
+    console.log(`  練習の結果 ${d.training_results} 件、手帳 ${d.notebooks} 冊、宿題 ${d.assignments + d.teacher_assignments} 件、セッション ${d.student_sessions + d.teacher_sessions} 件、設定用リンク ${d.setup_tokens} 件、ご意見 ${d.student_feedback + d.teacher_feedback} 件`);
+    if (d.unlinked_results > 0) console.log(`  別の生徒の練習の結果 ${d.unlinked_results} 件から、宿題との結び付きを外しました。`);
+    console.log("消した後に DB を確かめ、この先生と生徒の記録が 1 件も残っていないことを確かめました。");
+  },
+
+  // 先生ごとの利用状況（WP-6）。セッションの行の数もここで見る（1 人 10 件が上限。server.js の MAX_SESSIONS_PER_ACCOUNT）。
+  usage(store, settings, options) {
+    const days = options.days === undefined ? 7 : Number(options.days);
+    if (!Number.isInteger(days) || days < 1 || days > 3650) throw new UsageError(`--days は 1〜3650 の整数です: ${options.days}`);
+    const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+    const rows = store.teacherUsage(since);
+    if (rows.length === 0) {
+      console.log("先生はまだいません。");
+      return;
+    }
+    console.log(`最近 ${days} 日（${formatJst(since)}〔日本時間〕から）の練習は、サーバーが受け取った時刻で数えています。`);
+    console.log(["メールアドレス", "名前", "プラン", "生徒", `最近${days}日に練習した生徒`, `最近${days}日の練習`, "練習の合計", "最後の練習", "宿題", "最終ログイン", "セッション（先生/生徒）", "ご意見", "状態"].join("\t"));
+    for (const t of rows) {
+      console.log([
+        t.email, t.name, t.plan, t.active_students, t.recent_students, t.recent_results, t.total_results,
+        formatJst(t.last_result_at), t.assignments, formatJst(t.last_login_at),
+        `${t.teacher_sessions}/${t.student_sessions}`, t.feedback,
+        t.disabled_at ? "無効" : "有効"
+      ].join("\t"));
+    }
+    const sessions = store.countSessions();
+    console.log(`セッションの行: 先生 ${sessions.teacher}、生徒 ${sessions.student}（期限切れの行は、だれかがログインするたびに消えます）`);
+  },
+
+  // 先生のノートの「ご意見・不具合」から届いたもの（WP-6）。新しい順。
+  feedback(store, settings, options) {
+    const since = parseSince(options.since);
+    const limit = parseLimit(options.limit);
+    const items = store.listFeedback({ since, limit });
+    if (items.length === 0) {
+      console.log(since ? `${options.since} からのご意見はありません。` : "ご意見はまだありません。");
+      return;
+    }
+    for (const item of items) {
+      const who = item.teacher_email ? `${item.teacher_email}（${item.teacher_name}）` : `${item.account_type} ${item.account_id}`;
+      console.log(`--- #${item.id}  ${formatJst(item.created_at)}〔日本時間〕  ${who}`);
+      console.log(item.body);
+    }
+    console.log(`--- ${items.length} 件（新しい順${items.length === limit ? `。--limit ${limit} で切りました` : ""}）`);
   }
 };
 

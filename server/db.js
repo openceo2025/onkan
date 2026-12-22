@@ -213,6 +213,23 @@ const MIGRATIONS = [
         updated_at TEXT NOT NULL
       );
     `
+  },
+  {
+    version: 4,
+    name: "feedback",
+    // 画面からの意見（WP-6、計画書 4 章の表）。いまは先生のノートからだけ送れる（POST /api/v1/feedback）。
+    // account_type を持つのは、生徒から受けることにしたときに表を作り直さないため。外部キーは張らない
+    // （先生と生徒の 2 つの表を指すので）。先生・生徒を消すときは scripts/admin.js の消す道具が一緒に消す。
+    sql: `
+      CREATE TABLE feedback (
+        id INTEGER PRIMARY KEY,
+        account_type TEXT NOT NULL CHECK (account_type IN ('teacher', 'student')),
+        account_id TEXT NOT NULL,
+        body TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX feedback_by_account ON feedback(account_type, account_id);
+    `
   }
 ];
 
@@ -434,6 +451,16 @@ function createStore(db) {
     deleteSession: db.prepare("DELETE FROM sessions WHERE token_hash = ?"),
     deleteSessionsFor: db.prepare("DELETE FROM sessions WHERE account_type = ? AND account_id = ?"),
     deleteExpiredSessions: db.prepare("DELETE FROM sessions WHERE expires_at <= ?"),
+    // 1 人あたりのセッションを、最近使った keep 件だけ残す（WP-6）。同じ時刻なら後に作った方を残す。
+    // いま作ったセッション（:fresh）は必ず残す。サーバーの時計が戻ると、ほかのセッションの last_seen_at が
+    // いまより後になり、時刻の順だけで選ぶと、ログインした直後にそのセッションを消して入れなくなる。
+    trimSessionsFor: db.prepare(`
+      DELETE FROM sessions WHERE account_type = :type AND account_id = :id AND rowid NOT IN (
+        SELECT rowid FROM sessions WHERE account_type = :type AND account_id = :id
+        ORDER BY (token_hash = :fresh) DESC, last_seen_at DESC, created_at DESC, rowid DESC LIMIT :keep
+      )
+    `),
+    countSessions: db.prepare("SELECT account_type, COUNT(*) AS n FROM sessions GROUP BY account_type"),
     revokeSetupTokens: db.prepare("DELETE FROM setup_tokens WHERE teacher_id = ? AND used_at IS NULL"),
     insertSetupToken: db.prepare(`
       INSERT INTO setup_tokens (token_hash, teacher_id, purpose, created_at, expires_at)
@@ -723,6 +750,18 @@ function createStore(db) {
       return sql.deleteSessionsFor.run(accountType, accountId).changes;
     },
 
+    /** その人のセッションを、最近使った keep 件だけ残す（freshTokenHash のセッションは必ず残す）。消した数を返す。 */
+    trimSessionsFor(accountType, accountId, keep, freshTokenHash = "") {
+      return sql.trimSessionsFor.run({ type: accountType, id: accountId, keep, fresh: freshTokenHash }).changes;
+    },
+
+    /** 種類ごとのセッションの行の数（運営者の道具が見る）。 */
+    countSessions() {
+      const out = { teacher: 0, student: 0 };
+      for (const row of sql.countSessions.all()) out[row.account_type] = Number(row.n);
+      return out;
+    },
+
     deleteExpiredSessions(now) {
       return sql.deleteExpiredSessions.run(now).changes;
     },
@@ -922,8 +961,202 @@ function createStore(db) {
 
     insertBillingWebhookEvent(receivedAt, body) {
       sql.insertBillingWebhookEvent.run(receivedAt, JSON.stringify(body) ?? "null");
+    },
+
+    /**
+     * 先生ごとの利用状況（WP-6。scripts/admin.js usage）。since（ISO の時刻）より後に受け取った練習を「最近」と数える。
+     * 日付は受け取った時刻（created_at）で数える。βの合否の数字は scripts/beta_report.js が練習した日の規則で出す。
+     */
+    teacherUsage(since) {
+      const feedback = hasTable("feedback");
+      return db.prepare(`
+        SELECT t.email, t.name, t.plan, t.last_login_at, t.disabled_at,
+          (SELECT COUNT(*) FROM students s WHERE s.teacher_id = t.id AND s.archived_at IS NULL) AS active_students,
+          (SELECT COUNT(DISTINCT r.student_id) FROM training_results r JOIN students s ON s.id = r.student_id
+            WHERE s.teacher_id = t.id AND r.created_at >= :since) AS recent_students,
+          (SELECT COUNT(*) FROM training_results r JOIN students s ON s.id = r.student_id
+            WHERE s.teacher_id = t.id AND r.created_at >= :since) AS recent_results,
+          (SELECT COUNT(*) FROM training_results r JOIN students s ON s.id = r.student_id WHERE s.teacher_id = t.id) AS total_results,
+          (SELECT MAX(r.created_at) FROM training_results r JOIN students s ON s.id = r.student_id WHERE s.teacher_id = t.id) AS last_result_at,
+          (SELECT COUNT(*) FROM assignments a WHERE a.teacher_id = t.id) AS assignments,
+          (SELECT COUNT(*) FROM sessions x WHERE x.account_type = 'teacher' AND x.account_id = t.id) AS teacher_sessions,
+          (SELECT COUNT(*) FROM sessions x JOIN students s ON x.account_type = 'student' AND x.account_id = s.id
+            WHERE s.teacher_id = t.id) AS student_sessions,
+          ${feedback ? "(SELECT COUNT(*) FROM feedback f WHERE f.account_type = 'teacher' AND f.account_id = t.id)" : "0"} AS feedback
+        FROM teachers t ORDER BY t.seq
+      `).all({ since: String(since) }).map((row) => ({ ...row }));
+    },
+
+    /**
+     * βの数字（scripts/beta_report.js）の材料。先生・生徒・練習の結果のうち、数字に要る列だけを返す。
+     * 生徒の呼び名は返さない（報告に出さないので、読まない）。JSON の列は文字列のまま返す。
+     */
+    betaReportRows() {
+      return {
+        teachers: db.prepare("SELECT id, email, name, plan, created_at, disabled_at FROM teachers ORDER BY seq").all().map((row) => ({ ...row })),
+        students: db.prepare("SELECT id, teacher_id, created_at, archived_at FROM students ORDER BY seq").all().map((row) => ({ ...row })),
+        results: db.prepare(`
+          SELECT student_id, local_day, created_at, kind, mode, input_counts, mic_stats, screen
+          FROM training_results ORDER BY seq
+        `).all().map((row) => ({ ...row }))
+      };
+    },
+
+    // ---- 意見（WP-6）----
+
+    insertFeedback({ accountType, accountId, body, createdAt }) {
+      const { lastInsertRowid } = db.prepare(`
+        INSERT INTO feedback (account_type, account_id, body, created_at) VALUES (?, ?, ?, ?)
+      `).run(accountType, accountId, body, createdAt);
+      return { id: Number(lastInsertRowid), created_at: createdAt };
+    },
+
+    /** 新しい順。since（ISO の時刻）より後のものだけ、limit 件まで。送った先生のメールアドレスと名前を付ける。 */
+    listFeedback({ since = "", limit = 100 } = {}) {
+      return db.prepare(`
+        SELECT f.id, f.account_type, f.account_id, f.body, f.created_at,
+          t.email AS teacher_email, t.name AS teacher_name
+        FROM feedback f
+        LEFT JOIN teachers t ON f.account_type = 'teacher' AND t.id = f.account_id
+        WHERE f.created_at >= ?
+        ORDER BY f.created_at DESC, f.id DESC
+        LIMIT ?
+      `).all(String(since), Number(limit)).map((row) => ({ ...row }));
+    },
+
+    // -----------------------------------------------------------------------
+    // 記録を消す（WP-6。プライバシーポリシー 8 章「ご連絡いただければ消す」）。scripts/admin.js の
+    // delete-student / delete-teacher だけが使う。footprint は何も変えずに「消えるもの」を数え、
+    // delete は同じ範囲を 1 つのトランザクションで消して、消した数と、消した後に残った数（0 のはず）を返す。
+    // 外部キーがあるので、指す側（練習の結果・手帳・宿題）から先に消す。
+    // -----------------------------------------------------------------------
+
+    studentFootprint(studentId) {
+      return atomically(() => footprintOfStudents([studentId]));
+    },
+
+    deleteStudent(studentId) {
+      return atomically(() => {
+        const before = footprintOfStudents([studentId]);
+        if (before.students.length === 0) return null;
+        const deleted = eraseStudents([studentId]);
+        return { before, deleted, remaining: footprintOfStudents([studentId]) };
+      });
+    },
+
+    teacherFootprint(teacherId) {
+      return atomically(() => footprintOfTeacher(teacherId));
+    },
+
+    deleteTeacher(teacherId) {
+      return atomically(() => {
+        const before = footprintOfTeacher(teacherId);
+        if (!before.teacher) return null;
+        const studentIds = before.students.map((s) => s.id);
+        const deleted = eraseStudents(studentIds);
+        deleted.unlinked_results += db.prepare(`
+          UPDATE training_results SET assignment_id = NULL
+          WHERE assignment_id IN (SELECT id FROM assignments WHERE teacher_id = ?)
+        `).run(teacherId).changes;
+        deleted.teacher_assignments = db.prepare("DELETE FROM assignments WHERE teacher_id = ?").run(teacherId).changes;
+        deleted.setup_tokens = db.prepare("DELETE FROM setup_tokens WHERE teacher_id = ?").run(teacherId).changes;
+        deleted.teacher_sessions = db.prepare("DELETE FROM sessions WHERE account_type = 'teacher' AND account_id = ?").run(teacherId).changes;
+        deleted.teacher_feedback = deleteFeedbackOf("teacher", [teacherId]);
+        deleted.teachers = db.prepare("DELETE FROM teachers WHERE id = ?").run(teacherId).changes;
+        return { before, deleted, remaining: footprintOfTeacher(teacherId, studentIds) };
+      });
     }
   };
+
+  // 表があるときだけ数える・消す（feedback はマイグレーション 4 番。古い DB を開いた道具でも動くように）。
+  function hasTable(name) {
+    return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name));
+  }
+
+  function placeholders(ids) {
+    return ids.map(() => "?").join(", ");
+  }
+
+  function countWhere(table, where, params) {
+    return db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE ${where}`).get(...params).n;
+  }
+
+  function countFeedbackOf(accountType, ids) {
+    if (ids.length === 0 || !hasTable("feedback")) return 0;
+    return countWhere("feedback", `account_type = ? AND account_id IN (${placeholders(ids)})`, [accountType, ...ids]);
+  }
+
+  function deleteFeedbackOf(accountType, ids) {
+    if (ids.length === 0 || !hasTable("feedback")) return 0;
+    return db.prepare(`DELETE FROM feedback WHERE account_type = ? AND account_id IN (${placeholders(ids)})`)
+      .run(accountType, ...ids).changes;
+  }
+
+  // 生徒（複数可）について、消すと消えるもの。名前と練習の回数は、消す前に運営者が「この人で合っているか」を
+  // 確かめるために返す。other_students_results は、別の生徒の練習の結果がこの生徒の宿題を指している数で、
+  // 結果そのものは消さずに宿題との結び付きだけを外す（ふつうは 0。宿題の持ち主の確認があるので）。
+  function footprintOfStudents(ids) {
+    const students = ids.length === 0
+      ? []
+      : db.prepare(`
+          SELECT s.id, s.name, s.teacher_id, s.created_at, s.archived_at,
+            (SELECT COUNT(*) FROM training_results r WHERE r.student_id = s.id) AS results,
+            (SELECT MAX(r.created_at) FROM training_results r WHERE r.student_id = s.id) AS last_result_at
+          FROM students s WHERE s.id IN (${placeholders(ids)}) ORDER BY s.seq
+        `).all(...ids).map((row) => ({ ...row, results: Number(row.results) }));
+    const found = students.map((s) => s.id);
+    const inList = `IN (${placeholders(found)})`;
+    const none = found.length === 0;
+    return {
+      students,
+      training_results: none ? 0 : countWhere("training_results", `student_id ${inList}`, found),
+      notebooks: none ? 0 : countWhere("notebooks", `student_id ${inList}`, found),
+      assignments: none ? 0 : countWhere("assignments", `student_id ${inList}`, found),
+      student_sessions: none ? 0 : countWhere("sessions", `account_type = 'student' AND account_id ${inList}`, found),
+      student_feedback: countFeedbackOf("student", found),
+      other_students_results: none
+        ? 0
+        : countWhere(
+          "training_results",
+          `student_id NOT ${inList} AND assignment_id IN (SELECT id FROM assignments WHERE student_id ${inList})`,
+          [...found, ...found]
+        )
+    };
+  }
+
+  function eraseStudents(ids) {
+    const deleted = { training_results: 0, notebooks: 0, assignments: 0, student_sessions: 0, student_feedback: 0, students: 0, unlinked_results: 0 };
+    if (ids.length === 0) return deleted;
+    const inList = `IN (${placeholders(ids)})`;
+    deleted.unlinked_results = db.prepare(`
+      UPDATE training_results SET assignment_id = NULL
+      WHERE student_id NOT ${inList} AND assignment_id IN (SELECT id FROM assignments WHERE student_id ${inList})
+    `).run(...ids, ...ids).changes;
+    deleted.training_results = db.prepare(`DELETE FROM training_results WHERE student_id ${inList}`).run(...ids).changes;
+    deleted.notebooks = db.prepare(`DELETE FROM notebooks WHERE student_id ${inList}`).run(...ids).changes;
+    deleted.assignments = db.prepare(`DELETE FROM assignments WHERE student_id ${inList}`).run(...ids).changes;
+    deleted.student_sessions = db.prepare(`DELETE FROM sessions WHERE account_type = 'student' AND account_id ${inList}`).run(...ids).changes;
+    deleted.student_feedback = deleteFeedbackOf("student", ids);
+    deleted.students = db.prepare(`DELETE FROM students WHERE id ${inList}`).run(...ids).changes;
+    return deleted;
+  }
+
+  // 先生について、消すと消えるもの。studentIds を渡すと、その生徒（消す前にいた生徒）が残っていないかも数える。
+  function footprintOfTeacher(teacherId, studentIds = null) {
+    const teacher = db.prepare(`
+      SELECT id, email, name, plan, created_at, last_login_at, disabled_at FROM teachers WHERE id = ?
+    `).get(teacherId) || null;
+    const ids = studentIds || db.prepare("SELECT id FROM students WHERE teacher_id = ? ORDER BY seq").all(teacherId).map((r) => r.id);
+    return {
+      teacher,
+      ...footprintOfStudents(ids),
+      // 生徒が今は別の先生のところにいても、この先生が出した宿題は消える（宿題は teacher_id でも先生を指す）。
+      teacher_assignments: countWhere("assignments", "teacher_id = ?", [teacherId]),
+      setup_tokens: countWhere("setup_tokens", "teacher_id = ?", [teacherId]),
+      teacher_sessions: countWhere("sessions", "account_type = 'teacher' AND account_id = ?", [teacherId]),
+      teacher_feedback: countFeedbackOf("teacher", [teacherId])
+    };
+  }
 
   return store;
 }

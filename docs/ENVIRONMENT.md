@@ -84,11 +84,29 @@ node scripts/admin.js setup-link --email <メールアドレス>       # パス�
 node scripts/admin.js list-teachers                            # 先生の一覧（プラン、生徒の数、最終ログイン）
 node scripts/admin.js set-plan --email <メールアドレス> --plan beta
 node scripts/admin.js disable-teacher --email <メールアドレス>  # その先生は入れなくなる。生徒の練習は止めない
+node scripts/admin.js list-students --email <先生のメールアドレス>   # その先生の生徒の ID・呼び名・練習の回数
+node scripts/admin.js delete-student --email <先生のメールアドレス> --student <生徒の ID> [--confirm <確認コード>]
+node scripts/admin.js delete-teacher --email <メールアドレス> [--confirm <確認コード>]
+node scripts/admin.js feedback [--since YYYY-MM-DD] [--limit <件数>]   # 先生のノートから届いたご意見（新しい順、既定 50 件。--since は日本時間のその日から）
+node scripts/admin.js usage [--days 7]                         # 先生ごとの利用状況（生徒の数、最近練習した生徒と練習の数、最終ログイン、セッションの行の数、ご意見の数）
 ```
+
+- **記録を消す（WP-6。プライバシーポリシー 8 章の「ご連絡いただければ消す」）。** 2 段で使う。
+  1. `list-students` で、消す生徒の ID を確かめる（同じ呼び名の生徒がいることがある）。
+  2. `--confirm` を付けずに `delete-student`（または `delete-teacher`）を流す。**何も変えずに**、先生・生徒の呼び名と、消える練習の結果・手帳・宿題・ログイン中の端末・設定用リンク・ご意見の件数と、確認コード（`XXXX-XXXX`）を出す。
+  3. 対象が依頼どおりなら、出たコードを `--confirm` に付けて同じコマンドを流す。消した後に DB を読み直して、残りが 0 件であることを確かめてから終わる。
+  - 確認コードは対象の ID と作成時刻から決まるので、別の人のコードでは消えない（同じ呼び名の別の生徒のコードでも）。生徒は先生のメールアドレスと組で指定し、その先生の生徒でなければ断る。コードが合わない・先生と生徒の組が違う・知らない ID のときは、何も消さずに終了コード 1。
+  - `delete-teacher` は、その先生の生徒全員（名簿から外した生徒も）の記録を消す。止めるだけなら `disable-teacher`。
+  - 動いているサーバーで消してよい。消した生徒・先生のログインはその場で切れる。生徒の端末にまだ送れていない練習の結果が残っていても、もうサーバーには入らない。
+  - 消したものは戻せない。毎日のバックアップと運営者の手元の写しには残り、プライバシーポリシー 8 章のとおりおよそ 1 か月以内に消える。
 
 - 設定用リンクは `<origin>/#setup=<トークン>` の形で、7 日間・1 回だけ使える。origin は `--origin`、`ONKAN_PUBLIC_ORIGIN`、development なら `http://localhost:<PORT>` の順に決める。新しいリンクを出すと、前に出してまだ使われていないリンクは使えなくなる。パスワードが決まるまでは、いまのパスワードでも入れる。
 - 終了コードは 0（成功）、1（失敗。同じメールアドレスの先生がもういる、無効にした先生にリンクを出そうとした、など）、2（使い方の誤り）。
 - development の DB で、サーバーを一度も起動しないうちに先生を作ると、デモの先生と生徒は作られない（DB が空のときだけ作るため）。その DB ではデモログインは 404 になる（ほかの先生の代わりには入らない）。
+
+## βの数字（`scripts/beta_report.js`）
+- `node scripts/beta_report.js [--as-of YYYY-MM-DD]` で、計画書 6 章の数字（継続率、週あたりの練習日数、マイクを使った割合、聴き取れなかった割合）を、全体と先生ごとに Markdown で出す。`--as-of` の既定はいまの UTC の日付。
+- `admin.js` と同じ環境変数で動かす（`ONKAN_ENV` が要る）。生徒は ID の先頭 10 文字で出し、呼び名は出さない。
 
 ## Notes
 - 課金の 2 つの経路（`/api/v1/billing/*`）は `features.billing` が `true` の環境でだけあり、いまはどの環境も `false`（未知の経路と同じ 404）。webhook が署名を検証しないので、WP-7 で検証を入れるまで開けない（2026-12-12、WP-5 の確認の C1）。

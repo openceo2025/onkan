@@ -182,7 +182,7 @@ sudo -u onkan /opt/onkan-node/bin/node --env-file=/etc/onkan/onkan.env \
 
 **ブラウザで確かめます。** 自分用の先生を 1 人作り、出たリンクを `https://<ドメイン>` で開いてパスワードを決め、先生のノートが出たら、**ページを読み込み直しても入ったまま**であることを見ます。入り直しを求められるなら、ログインのクッキーがブラウザに残っていません（`https://` で開いているか、`ONKAN_PUBLIC_ORIGIN` が合っているかを確かめます）。本物の HTTPS でのクッキーの行き来は、手元では確かめられていないので、先生を招く前に必ず見てください。
 
-ほかのコマンド（`setup-link`、`list-teachers`、`set-plan`、`disable-teacher`）も同じ形で流します。使い方は `docs/ENVIRONMENT.md` の「運営者の道具」です。
+ほかのコマンド（`setup-link`、`list-teachers`、`set-plan`、`disable-teacher`、`list-students`、`delete-student`、`delete-teacher`）も同じ形で流します。使い方は `docs/ENVIRONMENT.md` の「運営者の道具」です。
 
 ### 2.10 先生を招く前に
 
