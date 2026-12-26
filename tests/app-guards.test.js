@@ -1980,6 +1980,54 @@ test("the rhythm arcade doors start hidden and open only when the server says rh
   assert.equal(uses, 1, "rhythm.html is linked only from arcadeDoor");
 });
 
+test("holding Enter or Space on a focused screen key does not repeat the answer", () => {
+  // ブラウザは押し続けた Enter / Space に自動リピートの click を送る。click は detail が 0 なので答えになる。
+  const source = stripComments(fs.readFileSync(path.join(ROOT, "ui", "piano.js"), "utf8"));
+  const keydown = source.match(/addEventListener\("keydown", \(ev\) => \{([^}]*)\}/);
+  assert.ok(keydown, "the screen key listens to keydown");
+  assert.match(keydown[1], /ev\.repeat && \(ev\.key === " " \|\| ev\.key === "Enter"\)\) ev\.preventDefault\(\)/);
+});
+
+/** replayNotes を偽物の時計と音で動かす。playNote が返す値を音ごとに決める。 */
+function runReplay(outcomes) {
+  const timers = [];
+  const toasts = [];
+  const classes = () => ({ add() {}, remove() {} });
+  const app = { replay: null };
+  const context = {
+    app,
+    audioContext: () => ({ state: "running" }),
+    preloadSamples: async () => {},
+    playNote: (note) => {
+      const o = outcomes[note];
+      if (o === "throw") throw new Error("not loaded");
+      return o === "ok" ? () => {} : null;
+    },
+    toast: (text, tone) => toasts.push([text, tone]),
+    setTimeout: (fn, at) => { timers.push([at, fn]); return timers.length; },
+    clearTimeout: () => {}
+  };
+  const replayNotes = appFunction("replayNotes", context);
+  const button = { setAttribute() {} };
+  const events = Object.keys(outcomes).map((note, i) => ({ note, at: i * 100, length: 0.5, node: { classList: classes() } }));
+  return { toasts, app, run: async () => {
+    await replayNotes(button, events, 1000);
+    for (const [, fn] of timers.sort((a, b) => a[0] - b[0])) fn();
+  } };
+}
+
+test("replaying a score skips a note whose sample did not load and fails only when none could play", async () => {
+  const some = runReplay({ C4: "ok", D4: null, E4: "throw", F4: "ok" });
+  await some.run();
+  assert.deepEqual(some.toasts, [], "one missing sample must not stop the whole replay");
+  assert.equal(some.app.replay, null, "the replay ends at its end");
+
+  const none = runReplay({ C4: null, D4: "throw" });
+  await none.run();
+  assert.equal(none.toasts.length, 1, "nothing could play, so say so once");
+  assert.equal(none.toasts[0][1], "bad");
+});
+
 test("the microphone messages are fixed sentences, whatever the browser or the detector said", async () => {
   const { micErrorText, micModeNotice } = await loadSession();
   const errors = [

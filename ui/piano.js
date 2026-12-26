@@ -122,6 +122,11 @@ export function createKeyboard(container, { onPress, labelStyle = () => null }) 
     b.addEventListener("click", (ev) => {
       if (ev.detail === 0) press(k.note);
     });
+    // フォーカスした鍵で Enter / Space を押し続けると、ブラウザが自動リピートの click を送り、答えが続けて入る。
+    // 押し続けの 2 回目からは既定の動作（click）を止める（ui/rhythm.js と同じ）。
+    b.addEventListener("keydown", (ev) => {
+      if (ev.repeat && (ev.key === " " || ev.key === "Enter")) ev.preventDefault();
+    });
     nodes.set(k.note, b);
     root.appendChild(b);
   });

@@ -1532,6 +1532,15 @@ async function replayNotes(button, events, duration, onChange = () => {}) {
     await preloadSamples();
     if (app.replay?.stop !== stop) return;
     let last;
+    // 読み込めなかった鍵盤の音（playNote が何も返さない・投げる）は、その音だけを飛ばして先を鳴らす。
+    // 1 つも鳴らせなかったときだけ失敗にする（元の版の振る舞い。PR #2 の確認で見つかった点）。
+    let played = 0;
+    let skipped = 0;
+    const settle = () => {
+      if (app.replay?.stop !== stop) return;
+      if (played === 0 && skipped > 0) return failed();
+      stop();
+    };
     for (const e of events) {
       timers.push(setTimeout(() => {
         if (app.replay?.stop !== stop) return;
@@ -1541,14 +1550,15 @@ async function replayNotes(button, events, duration, onChange = () => {}) {
         // 遅延して実行されるので、外側の catch には入らない。
         try {
           const release = playNote(e.note, { gain: 0.8, length: e.length });
-          if (!release) return failed();
+          if (!release) { skipped += 1; return; }
+          played += 1;
           releases.push(release);
         } catch {
-          failed();
+          skipped += 1;
         }
       }, e.at));
     }
-    timers.push(setTimeout(stop, duration));
+    timers.push(setTimeout(settle, duration));
   } catch {
     failed();
   }
