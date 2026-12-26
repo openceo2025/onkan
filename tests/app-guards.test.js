@@ -1967,6 +1967,19 @@ test("the demo entrance starts hidden and opens only when the server says demo_l
   assert.deepEqual(shows, ["!f.demo_login"], "the demo entrance is shown only from features.demo_login");
 });
 
+test("the rhythm arcade doors start hidden and open only when the server says rhythm_arcade", () => {
+  // βの間は音あてビートを生徒に見せない（2026-12-23 のユーザーの決定）。サーバーも staging と production では
+  // /rhythm.html を 404 にするので、入口が出ても遊べはしない。それでも、押すと失敗する入口を見せない。
+  const code = stripComments(APP_SOURCE);
+  const doors = [...code.matchAll(/class: "arcade-door"[^}]*\}/g)].map((m) => m[0]);
+  assert.equal(doors.length, 1, "the arcade door is built in one place (arcadeDoor)");
+  assert.match(doors[0], /hidden: true/, "the arcade door starts hidden");
+  const shows = [...code.matchAll(/door\.hidden\s*=([^;]*);/g)].map((m) => m[1].trim());
+  assert.deepEqual(shows, ["!f.rhythm_arcade"], "the arcade door is shown only from features.rhythm_arcade");
+  const uses = [...code.matchAll(/rhythm\.html/g)].length;
+  assert.equal(uses, 1, "rhythm.html is linked only from arcadeDoor");
+});
+
 test("the microphone messages are fixed sentences, whatever the browser or the detector said", async () => {
   const { micErrorText, micModeNotice } = await loadSession();
   const errors = [

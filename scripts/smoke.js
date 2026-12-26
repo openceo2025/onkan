@@ -54,7 +54,7 @@ async function runSmoke(base, { expectEnv = "production", log = console.log, che
   check(health?.status === "ok", "health の status は ok", `実際は ${health?.status}`);
   check(health?.db === "ok", "health の db は ok（DB に届く）", `実際は ${health?.db}`);
   check(health?.env === expectEnv, `health の env は ${expectEnv}`, `実際は ${health?.env}`);
-  for (const flag of ["demo_login", "legacy_game_api", "legacy_app"]) {
+  for (const flag of ["demo_login", "legacy_game_api", "legacy_app", "rhythm_arcade"]) {
     check(health?.features?.[flag] === false, `features.${flag} は false`, `実際は ${health?.features?.[flag]}`);
   }
 
