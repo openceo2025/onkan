@@ -542,6 +542,16 @@ async function loadFeatures() {
 }
 
 /**
+ * 音あてビート（/rhythm.html）への入口。βの間は生徒に見せない（2026-12-23 のユーザーの決定）ので、サーバーの
+ * features.rhythm_arcade が true のときだけ出す。分からないときは出さない（サーバーもフラグが false なら 404 を返す）。
+ */
+function arcadeDoor(caption) {
+  const door = h("a", { class: "arcade-door", href: "./rhythm.html", hidden: true }, "♪ 音あてビートで遊ぶ", h("span", null, caption));
+  loadFeatures().then((f) => { door.hidden = !f.rhythm_arcade; });
+  return door;
+}
+
+/**
  * 送信中はボタンを止め、失敗したら欄の下に言葉で出す。成功したら画面ごと切り替わるので何もしない。
  * `who` は失敗の言葉づかい（生徒はひらがな多め）。
  */
@@ -625,7 +635,7 @@ function renderWelcome({ notice = "", tab = "student" } = {}) {
         "正解には先生の赤ペンの丸。よく読めた日には、はなまる。"),
       notice ? h("p", { class: "notice", role: "alert" }, notice) : null,
       entryCard(tab),
-      h("a", { class: "arcade-door", href: "./rhythm.html" }, "♪ 音あてビートで遊ぶ", h("span", null, "ログイン不要　↗"))),
+      arcadeDoor("ログイン不要　↗")),
     h("div", { class: "welcome-visual" }, welcomeStage()));
 
   const features = h("section", { class: "welcome-features" },
@@ -807,7 +817,7 @@ async function renderHome() {
           weakCount(p) >= 2 ? h("button", { class: "btn ghost", type: "button", onClick: () => startPractice(configForWeak()) }, "苦手な音だけ") : null)),
       preview),
     h("p", { class: "today-tip" }, h("span", { class: "tip-mark" }, "先生のひとこと"), step.tip),
-    h("a", { class: "arcade-door", href: "./rhythm.html" }, "♪ 音あてビートで遊ぶ", h("span", null, "自由にプレイ　↗")));
+    arcadeDoor("自由にプレイ　↗"));
 
   // ---- 宿題 ----
   const hw = h("section", { class: "homework", "data-section": "homework" },
@@ -1522,6 +1532,15 @@ async function replayNotes(button, events, duration, onChange = () => {}) {
     await preloadSamples();
     if (app.replay?.stop !== stop) return;
     let last;
+    // 読み込めなかった鍵盤の音（playNote が何も返さない・投げる）は、その音だけを飛ばして先を鳴らす。
+    // 1 つも鳴らせなかったときだけ失敗にする（元の版の振る舞い。PR #2 の確認で見つかった点）。
+    let played = 0;
+    let skipped = 0;
+    const settle = () => {
+      if (app.replay?.stop !== stop) return;
+      if (played === 0 && skipped > 0) return failed();
+      stop();
+    };
     for (const e of events) {
       timers.push(setTimeout(() => {
         if (app.replay?.stop !== stop) return;
@@ -1531,14 +1550,15 @@ async function replayNotes(button, events, duration, onChange = () => {}) {
         // 遅延して実行されるので、外側の catch には入らない。
         try {
           const release = playNote(e.note, { gain: 0.8, length: e.length });
-          if (!release) return failed();
+          if (!release) { skipped += 1; return; }
+          played += 1;
           releases.push(release);
         } catch {
-          failed();
+          skipped += 1;
         }
       }, e.at));
     }
-    timers.push(setTimeout(stop, duration));
+    timers.push(setTimeout(settle, duration));
   } catch {
     failed();
   }

@@ -15,13 +15,6 @@ const ROOT_WAVS = Array.from({ length: 17 }, (_, i) => `/wav/${String(40 + i).pa
 const MUST_SERVE = [
   "/",
   "/index.html",
-  "/rhythm.html",
-  "/rhythm.css",
-  "/ui/rhythm.js",
-  "/ui/rhythm-audio.js",
-  "/ui/rhythm-score.js",
-  "/ui/rhythm-library.js",
-  "/ui/rhythm-catalog.js",
   "/styles.css",
   "/app.js",
   "/pitch-engine.js",
@@ -44,6 +37,19 @@ const MUST_SERVE = [
   "/fonts/OFL.txt",
   ...ROOT_WAVS,
   "/api/v1/health"
+];
+
+// 音あてビート（features.rhythm_arcade）。βの間は生徒に見せないので（2026-12-23 のユーザーの決定）、
+// development だけで配り、staging と production では 404 にする。verify_server.js は development で配ることを、
+// production と smoke.js は配らないことを確かめる。
+const RHYTHM_ARCADE_FILES = [
+  "/rhythm.html",
+  "/rhythm.css",
+  "/ui/rhythm.js",
+  "/ui/rhythm-audio.js",
+  "/ui/rhythm-score.js",
+  "/ui/rhythm-library.js",
+  "/ui/rhythm-catalog.js"
 ];
 
 // production で 200 を返してはならないもの。サーバーのコード、秘密、保存先、運用の設定、開発用の画面。
@@ -107,6 +113,8 @@ const MUST_NOT_SERVE = [
   "/pitch-lab/index.html",
   "/pitch-lab/core.js",
   "/pitch-calibration.js",
+  // 音あてビートは development だけ（features.rhythm_arcade）。
+  ...RHYTHM_ARCADE_FILES,
   // 旧版は development だけ（features.legacy_app。計画書 D6、WP-5）。
   "/legacy/original",
   "/legacy/original/",
@@ -187,6 +195,7 @@ module.exports = {
   ROOT_WAVS,
   MUST_SERVE,
   MUST_NOT_SERVE,
+  RHYTHM_ARCADE_FILES,
   CLOSED_API,
   CLOSED_DEMO_LOGIN,
   REQUIRED_HEADERS,

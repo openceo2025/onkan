@@ -75,6 +75,14 @@ function writeLedger(dir, entries) {
 
 // ---- 台帳の検証 ----
 
+test("the capture-rate holdout source outside the sources list passes the same ledger check", () => {
+  // PR #3 が足した CC0 の項目（scripts/bench_upright_holdout.js が読む）は sources の外にあるので、
+  // 台帳の検査を通らないまま残っていた（PR #3 の確認で見つかった点）。
+  const ledger = require("../data/pitch-eval/sources.json");
+  assert.ok(ledger.capture_rate_holdout, "capture_rate_holdout is present");
+  assert.doesNotThrow(() => corpus.validateEntry(ledger.capture_rate_holdout));
+});
+
 test("ledger entry missing a required license field is rejected", () => {
   for (const field of [
     "source_url", "sha256", "license_id", "license_url",

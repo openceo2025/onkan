@@ -149,8 +149,8 @@ export const HISTORIC_ADDENDUM = Object.freeze([
     "A4e F4e F4e F4q re | A4e F4e F4e F4q F4e | G4q G4e C5e C5e C5e | A4q F4e F4q"],
   ["greensleeves", "グリーンスリーブス", "world", "イギリス伝承曲", null, 1705, 107, 85, "1705年のヴァイオリン曲集", "Greensleeves グリーン・スリーブス 緑の袖",
     "C5h D5q E5h E5q D5h B4q G4h. A4q. B4e C5q D5q E5q C5q B4h G#4q E4h."],
-  ["holynight", "オー・ホーリー・ナイト", "world", "アドルフ・アダン", 1856, 1847, 133, 89, "Minuit, chrétiens 歌唱旋律冒頭", "O Holy Night Minuit chrétiens さやかに星はきらめき クリスマス Christmas",
+  ["holynight", "オー・ホーリー・ナイト", "world", "アドルフ・アダン", 1856, 1847, 133, 89, "Minuit, chrétiens 歌唱旋律冒頭", "O Holy Night Minuit chrétiens クリスマス Christmas",
     "E4h G4h G4e. A4s | A4e. F4s A4s C5h G4e rs | G4s E4e. D4s C4q E4e. F4s G4q | F4e. D4s C4h"],
-  ["lastrose", "夏の名残のばら", "world", "アイルランド伝承曲", 1833, 1813, 120, 95, "The Last Rose of Summer 冒頭", "Last Rose of Summer Tis the Last Rose 夏の名残の薔薇 庭の千草 アイルランド",
+  ["lastrose", "夏の名残のばら", "world", "アイルランド伝承曲", null, 1813, 120, 95, "The Last Rose of Summer 冒頭", "Last Rose of Summer Tis the Last Rose 夏の名残の薔薇 庭の千草 アイルランド",
     "C4e. D4s | E4q C5e. B4s A4e. G4s | G4q E4e re C4e. D4s | E4e G4q E4q D4e. C4s | C4h"],
 ].map(Object.freeze));

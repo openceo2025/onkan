@@ -447,6 +447,8 @@ test("session lifecycle and leaderboard", async () => {
 
 const RESTART_PORT = 18084;
 const LEGACY_PRODUCTION_PORT = 18085;
+const RHYTHM_STAGING_PORT = 18086;
+const RHYTHM_PRODUCTION_PORT = 18087;
 
 // 旧ゲーム用 API（計画書 D6）。features.legacy_game_api が無効な環境では 1 つも登録しない。
 const LEGACY_GAME_REQUESTS = [
@@ -581,6 +583,27 @@ test("students, assignments and results survive a server restart", async () => {
   // デモの先生と生徒は DB が空のときだけ作る。起動し直しても増えない。
   const demoStudents = after.students.students.filter((item) => item.student_id === "student_demo");
   assert.equal(demoStudents.length, 1);
+});
+
+test("staging and production hide the rhythm arcade: its files are 404 and health says rhythm_arcade false", async () => {
+  // βの間は音あてビートを生徒に見せない（2026-12-23 のユーザーの決定。features.rhythm_arcade）。
+  const { RHYTHM_ARCADE_FILES } = require("../scripts/server-checklist");
+  for (const [port, env] of [[RHYTHM_STAGING_PORT, "staging"], [RHYTHM_PRODUCTION_PORT, "production"]]) {
+    const base = await startServer(port, { ONKAN_ENV: env });
+    const health = await (await fetch(`${base}/api/v1/health`)).json();
+    assert.equal(health.features.rhythm_arcade, false, `${env} health must say rhythm_arcade false`);
+    for (const route of RHYTHM_ARCADE_FILES) {
+      const response = await fetch(`${base}${route}`);
+      assert.equal(response.status, 404, `${route} must be 404 in ${env}`);
+    }
+    const notebook = await fetch(`${base}/app.js`);
+    assert.equal(notebook.status, 200, `the notebook must stay available in ${env}`);
+  }
+});
+
+test("development serves the rhythm arcade and says rhythm_arcade true", async () => {
+  const health = await (await fetch(`${BASE_URL}/api/v1/health`)).json();
+  assert.equal(health.features.rhythm_arcade, true);
 });
 
 test("production returns 404 for the legacy game API and creates no demo accounts", async () => {

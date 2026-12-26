@@ -36,7 +36,7 @@ const PORT_BASE = Number(process.env.ONKAN_VERIFY_PORT_BASE || 18190);
 
 // 配るもの・配らないもの・閉じた API・応答ヘッダーの一覧は scripts/server-checklist.js にある（WP-5）。
 // 公開先へ向けて流す scripts/smoke.js も同じ一覧を読む。production の検査の中で smoke.js そのものも流す。
-const { MUST_SERVE, MUST_NOT_SERVE, CLOSED_API, CLOSED_DEMO_LOGIN } = require("./server-checklist");
+const { MUST_SERVE, MUST_NOT_SERVE, RHYTHM_ARCADE_FILES, CLOSED_API, CLOSED_DEMO_LOGIN } = require("./server-checklist");
 const { runSmoke } = require("./smoke");
 
 // Secure を付ける環境のセッションのクッキーの名前（WP-5）。development の HTTP は onkan_sid。
@@ -411,6 +411,7 @@ async function verifyProduction(workDir) {
     check(health.env === "production", "health の env は production", `実際は ${health.env}`);
     check(health.db === "ok", "health は DB に届く（db: ok）", `実際は ${health.db}`);
     check(health.features?.legacy_game_api === false, "features.legacy_game_api は false");
+    check(health.features?.rhythm_arcade === false, "features.rhythm_arcade は false（音あてビートを生徒に見せない）");
     // 公開先へ流す検査（scripts/smoke.js）を、手元の production へそのまま流す。http なので転送の確かめは除く。
     const smoke = await runSmoke(base, { expectEnv: "production", log: (line) => console.log(line), checkHttpRedirect: false });
     check(smoke.failures.length === 0, `scripts/smoke.js が手元の production で合格（${smoke.checks} 件）`, smoke.failures.join(" / "));
@@ -451,6 +452,13 @@ async function verifyConcurrentWrites(workDir) {
   let child = startServer(port, env);
   try {
     await waitForServer(child, port);
+    // 音あてビートは development では配る（features.rhythm_arcade。production では配らないことを上で確かめる）。
+    const devHealth = await (await fetch(`${base}/api/v1/health`)).json();
+    check(devHealth.features?.rhythm_arcade === true, "development の features.rhythm_arcade は true", `実際は ${devHealth.features?.rhythm_arcade}`);
+    for (const route of RHYTHM_ARCADE_FILES) {
+      const response = await fetch(`${base}${route}`, { redirect: "manual" });
+      check(response.status === 200, `development で GET ${route} は 200`, `実際は ${response.status}`);
+    }
     const session = await signIn(base);
     // デモの先生は free（3 人まで）。上限を beta の 30 人へ上げてから送る（運営者の道具で。計画書 D4）。
     const plan = await runAdmin(["set-plan", "--email", session.email, "--plan", "beta"], env);

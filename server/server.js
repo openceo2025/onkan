@@ -62,14 +62,6 @@ const MIME_TYPES = {
 
 const ROOT_PUBLIC_FILES = new Set([
   "/index.html",
-  // 教室データから分離した音ゲー。新しい API は配らない。
-  "/rhythm.html",
-  "/rhythm.css",
-  "/ui/rhythm.js",
-  "/ui/rhythm-audio.js",
-  "/ui/rhythm-score.js",
-  "/ui/rhythm-library.js",
-  "/ui/rhythm-catalog.js",
   "/styles.css",
   "/app.js",
   "/pitch-engine.js",
@@ -96,6 +88,23 @@ const ROOT_PUBLIC_FILES = new Set([
   "/fonts/NotoMusic-Regular.ttf",
   "/fonts/OFL.txt"
 ]);
+
+// 教室データから分離した音ゲー（音あてビート）。新しい API は配らない。βの間は生徒に見せないので
+// （2026-12-23 のユーザーの決定）、features.rhythm_arcade が true の環境（development）でだけ配る。
+// staging と production では 404。ようこそ画面と生徒の手帳の入口も、同じフラグで隠す（app.js）。
+const RHYTHM_PUBLIC_FILES = new Set([
+  "/rhythm.html",
+  "/rhythm.css",
+  "/ui/rhythm.js",
+  "/ui/rhythm-audio.js",
+  "/ui/rhythm-score.js",
+  "/ui/rhythm-library.js",
+  "/ui/rhythm-catalog.js"
+]);
+
+function rhythmArcadeEnabled() {
+  return appConfig.features.rhythm_arcade === true;
+}
 
 const LEGACY_PUBLIC_FILES = new Set([
   "/legacy/original/index.html",
@@ -144,6 +153,7 @@ let appConfig = {
     legacy_game_api: false,
     demo_login: false,
     legacy_app: false,
+    rhythm_arcade: false,
     noindex: true
   }
 };
@@ -1203,6 +1213,7 @@ function publicFilePathFromUrl(urlPath) {
     ? publicPath.slice("/legacy/original/wav/".length)
     : "";
   const isAllowed = ROOT_PUBLIC_FILES.has(publicPath)
+    || (rhythmArcadeEnabled() && RHYTHM_PUBLIC_FILES.has(publicPath))
     || (legacyAppEnabled() && LEGACY_PUBLIC_FILES.has(publicPath))
     || (PITCH_LAB_ENABLED && PITCH_LAB_FILES.has(publicPath))
     || PUBLIC_WAV_NAME_PATTERN.test(rootWavName)
