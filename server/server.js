@@ -1,7 +1,9 @@
 const http = require("node:http");
 const https = require("node:https");
 const path = require("node:path");
+const net = require("node:net");
 const fs = require("node:fs/promises");
+const { pathToFileURL } = require("node:url");
 const { randomUUID, createHash } = require("node:crypto");
 const { assertNotMidRestore, openDatabase } = require("./db");
 const { createLegacyGameApi } = require("./legacy-game");
@@ -83,6 +85,10 @@ const ROOT_PUBLIC_FILES = new Set([
   "/privacy.html",
   // 規約とプライバシーポリシーの見た目（WP-5）。インラインの <style> は CSP で止めるので外へ出した。
   "/legal.css",
+  // お問い合わせフォーム。ログインしなくても使える。
+  "/contact.html",
+  "/ui/contact.js",
+  "/ui/contact-rules.js",
   // 譜面の記号のフォント（計画書 D8、WP-5）。Google Fonts が遮られる学校や家庭でも譜面が崩れないよう、
   // 自前で配る。SIL OFL なので、ライセンス文を一緒に配る。
   "/fonts/NotoMusic-Regular.ttf",
@@ -165,6 +171,8 @@ let legacyGame = null;
 // 手帳の判定の基準（段階・曲・音名・シール、スタンプの基準）。start() で ui/ のモジュールから読む。
 // 読めなければサーバーは起動しない（server/notebook.js の loadRules）。
 let rules = null;
+// お問い合わせフォームの入力の決まり（ui/contact-rules.js）。画面と同じものを start() で読む。
+let contactRules = null;
 
 // ---------------------------------------------------------------------------
 // 認証（計画書 D3）
@@ -206,7 +214,12 @@ const limits = {
   // エラー報告。壊れたページが同じ例外を出し続けても、DB を埋めない。成功も数える。
   clientErrorsByIp: createWindowLimiter({ limit: 30, windowMs: 10 * MINUTE }),
   // 意見（WP-6）。先生ごとに 1 時間 10 件まで。成功も数える（送り間違いの連打で DB を埋めない）。
-  feedbackByAccount: createWindowLimiter({ limit: 10, windowMs: 60 * MINUTE })
+  feedbackByAccount: createWindowLimiter({ limit: 10, windowMs: 60 * MINUTE }),
+  // お問い合わせ。ログインが要らないので、送り主（IP）ごとと、全体の両方で数える。どちらも成功を数える。
+  // 全体の枠は、IP を変えながら送られても DB を埋めないため。1 日の枠にすると、使い切られた日は窓口が一日
+  // 閉まるので、1 時間で戻る形にする。
+  contactBySender: createWindowLimiter({ limit: 5, windowMs: 60 * MINUTE }),
+  contactOverall: createWindowLimiter({ limit: 30, windowMs: 60 * MINUTE })
 };
 
 // 意見の本文の長さの上限（計画書 WP-6）。文字（コードポイント）で数える。
@@ -233,6 +246,20 @@ function clientIp(req) {
     }
   }
   return req.socket.remoteAddress || "unknown";
+}
+
+// お問い合わせの回数制限の鍵。IPv6 は 1 つの契約に /64（2^64 個）が割り当てられ、1 本ごとにアドレスを変えられる
+// ので、前半の 64 ビットだけで数える。IPv4 はそのまま（::ffff: の付いた形は外す）。
+function senderKey(ip) {
+  const address = String(ip).split("%")[0];
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(address);
+  if (mapped) return mapped[1];
+  if (!net.isIPv6(address)) return address;
+  const [head, tail] = address.toLowerCase().split("::");
+  const front = head ? head.split(":") : [];
+  const back = tail ? tail.split(":") : [];
+  const groups = tail === undefined ? front : [...front, ...Array(Math.max(0, 8 - front.length - back.length)).fill("0"), ...back];
+  return `${groups.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, "")).join(":")}::/64`;
 }
 
 function isHttpsRequest(req) {
@@ -659,6 +686,63 @@ function handleLogout(req, res) {
   for (const token of readSessionCookies(req)) store.deleteSession(auth.hashToken(token));
   res.setHeader("Set-Cookie", clearedSessionCookie(req));
   sendJson(res, 200, { ok: true });
+}
+
+// ---------------------------------------------------------------------------
+// お問い合わせ（ログイン不要）
+// ---------------------------------------------------------------------------
+
+// 先生も保護者も、ログインせずに送れる窓口（規約とプライバシーポリシーの連絡先。2026-12-23 のユーザーの決定）。
+// クッキーは見ない（だれとして入っている端末から来たかを結び付けない）。返信先と本文は、応答にもログにも出さない。
+async function handleContact(req, res) {
+  const body = await readObjectBody(req);
+  // 人には見えない欄（contact.html の leave_empty）が埋まっていたら、自動の書き込みとみて断る。「送れた」とは
+  // 答えない。ブラウザの自動入力などで本物の人の欄が埋まったとき、記録を消してほしいという依頼が黙って消えるため。
+  if (body.leave_empty !== undefined && body.leave_empty !== "") {
+    sendError(res, 400, "CONTACT_REJECTED", "message looks automated");
+    return;
+  }
+  const checked = contactRules.checkContact(body);
+  if (!checked.ok) {
+    sendError(res, 400, "INVALID_REQUEST", `${checked.field} is not valid`, {
+      field: checked.field,
+      reason: checked.reason,
+      ...(checked.reason === "too_long" ? { max_length: contactRules.CONTACT_BODY_MAX } : {})
+    });
+    return;
+  }
+  const sender = senderKey(clientIp(req));
+  const bySender = limits.contactBySender.take(sender);
+  if (!bySender.ok) {
+    sendTooManyRequests(res, bySender.retryAfterMs);
+    return;
+  }
+  const overall = limits.contactOverall.take("all");
+  if (!overall.ok) {
+    limits.contactBySender.refund(sender);
+    sendTooManyRequests(res, overall.retryAfterMs);
+    return;
+  }
+  const { topic, email, body: text } = checked.value;
+  const saved = store.insertContact({
+    topic,
+    replyTo: email,
+    // 参加リンクや設定用リンクを貼られても、#j= と #setup= の後ろは残さない（意見・エラー報告と同じ）。
+    body: redactLinkSecrets({ text }).text,
+    createdAt: new Date().toISOString()
+  });
+  sendJson(res, 201, { contact: saved });
+}
+
+// 対応が終わって 1 年たったお問い合わせを消す（プライバシーポリシー 8 章）。起動したときと 1 日ごとに走る。
+// 失敗してもサーバーは止めない（次の日にまた試す）。
+function purgeOldContacts() {
+  try {
+    const count = store.purgeHandledContacts(new Date());
+    if (count > 0) console.log(`[onkan] 対応が終わって期間の過ぎたお問い合わせを ${count} 件消しました`);
+  } catch (err) {
+    console.error("[onkan] お問い合わせの整理に失敗しました:", err instanceof Error ? err.message : err);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1170,6 +1254,11 @@ async function handleApi(req, res, url) {
     return;
   }
 
+  if (method === "POST" && route === "/api/v1/contact") {
+    await handleContact(req, res);
+    return;
+  }
+
   if (method === "POST" && route === "/api/v1/client-errors") {
     const ticket = limits.clientErrorsByIp.take(clientIp(req));
     if (!ticket.ok) {
@@ -1452,12 +1541,15 @@ async function start() {
   await loadConfig();
   // スタンプの基準などを画面のモジュールから読む。読めなければ、ここで起動をやめる（黙って判定を飛ばさない）。
   rules = await notebooks.loadRules();
+  contactRules = await import(pathToFileURL(path.join(ROOT_DIR, "ui", "contact-rules.js")).href);
   // 復元の入れ替えの途中で落ちた DB の代わりに、空の DB を作って動き出さない。
   if (!IS_DEVELOPMENT) assertNotMidRestore(DB_FILE);
   store = openDatabase(DB_FILE);
   if (IS_DEVELOPMENT) {
     store.seedDemoIfEmpty();
   }
+  purgeOldContacts();
+  setInterval(purgeOldContacts, DAY).unref();
   if (appConfig.features.legacy_game_api) {
     legacyGame = createLegacyGameApi({ runtimeFile: RUNTIME_FILE, songsFile: SONGS_FILE, chartDir: CHART_DIR });
     await legacyGame.load();

@@ -10,6 +10,10 @@
 //   node scripts/admin.js delete-student --email <先生のメールアドレス> --student <生徒の ID> [--confirm <確認コード>]
 //   node scripts/admin.js delete-teacher --email <メールアドレス> [--confirm <確認コード>]
 //   node scripts/admin.js feedback [--since YYYY-MM-DD] [--limit <件数>]   先生のノートから届いた意見（新しい順）
+//   node scripts/admin.js contact [--status open|done|all] [--since YYYY-MM-DD] [--limit <件数>]   お問い合わせフォームに届いたもの（既定は未対応）
+//   node scripts/admin.js contact-done --id <受付番号>            対応済みにする（1 年たつとサーバーが消す）
+//   node scripts/admin.js contact-reopen --id <受付番号>          未対応に戻す
+//   node scripts/admin.js contact-delete --id <受付番号> [--confirm <確認コード>]
 //   node scripts/admin.js usage [--days <日数>]                   先生ごとの利用状況（既定は最近 7 日）
 //
 // 消す道具（WP-6。プライバシーポリシー 8 章）は 2 段で使う。--confirm を付けずに流すと、何が消えるか（呼び名・件数）
@@ -25,7 +29,7 @@
 // 設定用リンクだけで、これは先生へ渡すためのもの。DB にはリンクのトークンの SHA-256 しか残らない。
 
 const { createHash, randomUUID } = require("node:crypto");
-const { assertNotMidRestore, openDatabase } = require("../server/db");
+const { assertNotMidRestore, openDatabase, CONTACT_KEEP_DAYS } = require("../server/db");
 const { loadSettings, parsePublicOrigin } = require("../server/settings");
 const auth = require("../server/auth");
 const { PLANS, isPlan, studentLimit } = require("../server/plans");
@@ -40,6 +44,10 @@ const USAGE = `使い方:
   node scripts/admin.js delete-student --email <先生のメールアドレス> --student <生徒の ID> [--confirm <確認コード>]
   node scripts/admin.js delete-teacher --email <メールアドレス> [--confirm <確認コード>]
   node scripts/admin.js feedback [--since YYYY-MM-DD] [--limit <件数>]
+  node scripts/admin.js contact [--status open|done|all] [--since YYYY-MM-DD] [--limit <件数>]
+  node scripts/admin.js contact-done --id <受付番号>
+  node scripts/admin.js contact-reopen --id <受付番号>
+  node scripts/admin.js contact-delete --id <受付番号> [--confirm <確認コード>]
   node scripts/admin.js usage [--days <日数>]
 
 消す道具は、まず --confirm を付けずに流して対象と確認コードを確かめ、そのコードを付けて流し直すと消します。
@@ -57,6 +65,10 @@ const OPTIONS = {
   "delete-student": ["email", "student", "confirm"],
   "delete-teacher": ["email", "confirm"],
   feedback: ["since", "limit"],
+  contact: ["status", "since", "limit"],
+  "contact-done": ["id"],
+  "contact-reopen": ["id"],
+  "contact-delete": ["id", "confirm"],
   usage: ["days"]
 };
 
@@ -199,6 +211,33 @@ function parseLimit(value) {
   const n = Number(value);
   if (!Number.isInteger(n) || n < 1 || n > 10000) throw new UsageError(`--limit は 1〜10000 の整数です: ${value}`);
   return n;
+}
+
+function parseStatus(value) {
+  if (value === undefined) return "open";
+  const status = String(value).trim();
+  if (!["open", "done", "all"].includes(status)) throw new UsageError("--status は open / done / all のどれかです");
+  return status;
+}
+
+// お問い合わせの用件（ui/contact-rules.js の CONTACT_TOPICS の id）。運営者の画面では短く出す。
+const TOPIC_NAMES = { usage: "使い方・不具合", privacy: "記録の開示・訂正・削除", other: "その他" };
+
+function findContactOrFail(store, options) {
+  const text = requireOption(options, "id");
+  if (!/^[1-9]\d{0,14}$/.test(text)) throw new UsageError("--id は受付番号（1 以上の整数）です");
+  const contact = store.findContact(Number(text));
+  if (!contact) throw new Error(`この受付番号のお問い合わせはありません: ${text}`);
+  return contact;
+}
+
+// 本文はログインしていない誰でも書けるので、行の頭に印を付ける（本文に「--- #12 …」と書かれても、別の
+// お問い合わせに見えないように）。制御文字は受け取ったときに除いてある（ui/contact-rules.js の cleanBody）。
+function printContact(item) {
+  const state = item.handled_at ? `対応済み（${formatJst(item.handled_at)}）` : "未対応";
+  console.log(`--- #${item.id}  ${formatJst(item.created_at)}〔日本時間〕  ${TOPIC_NAMES[item.topic] || item.topic}  ${state}`);
+  console.log(`返信先: ${item.reply_to}`);
+  for (const line of item.body.split("\n")) console.log(`  | ${line}`);
 }
 
 const STUDENT_KEYS = ["students", "training_results", "notebooks", "assignments", "student_sessions", "student_feedback"];
@@ -362,6 +401,10 @@ const COMMANDS = {
       console.log(`  先生のログイン中の端末（セッション）: ${footprint.teacher_sessions} 件`);
       console.log(`  先生からのご意見: ${footprint.teacher_feedback} 件`);
       printDeletionNotes();
+      const contacts = store.countContactsFrom(teacher.email);
+      if (contacts > 0) {
+        console.log(`このメールアドレスを返信先にしたお問い合わせが ${contacts} 件あります。ここでは消えません。消すときは contact --status all で受付番号を確かめ、contact-delete を使ってください。`);
+      }
       console.log("先生を止めるだけなら、消さずに disable-teacher を使ってください（生徒の練習は続きます）。");
       console.log(`この先生で合っていれば、同じコマンドに --confirm ${code} を付けて流してください。`);
       return;
@@ -402,6 +445,7 @@ const COMMANDS = {
     }
     const sessions = store.countSessions();
     console.log(`セッションの行: 先生 ${sessions.teacher}、生徒 ${sessions.student}（期限切れの行は、だれかがログインするたびに消えます）`);
+    console.log(`未対応のお問い合わせ: ${store.countOpenContacts()} 件（contact で読めます）`);
   },
 
   // 先生のノートの「ご意見・不具合」から届いたもの（WP-6）。新しい順。
@@ -419,6 +463,54 @@ const COMMANDS = {
       console.log(item.body);
     }
     console.log(`--- ${items.length} 件（新しい順${items.length === limit ? `。--limit ${limit} で切りました` : ""}）`);
+  },
+
+  // お問い合わせフォーム（contact.html）に届いたもの。届いても知らせは来ないので、運営者がここを見に来る。
+  contact(store, settings, options) {
+    const status = parseStatus(options.status);
+    const since = parseSince(options.since);
+    const limit = parseLimit(options.limit);
+    const items = store.listContacts({ status, since, limit });
+    const kind = { open: "未対応のお問い合わせ", done: "対応済みのお問い合わせ", all: "お問い合わせ" }[status];
+    if (items.length === 0) {
+      console.log(`${since ? `${options.since} からの` : ""}${kind}はありません。`);
+      return;
+    }
+    for (const item of items) printContact(item);
+    console.log(`--- ${kind} ${items.length} 件（新しい順${items.length === limit ? `。--limit ${limit} で切りました` : ""}）`);
+  },
+
+  "contact-done"(store, settings, options) {
+    const contact = findContactOrFail(store, options);
+    if (!store.setContactHandled(contact.id, new Date().toISOString())) {
+      console.log(`#${contact.id} はもう対応済みです（${formatJst(contact.handled_at)}）。`);
+      return;
+    }
+    console.log(`#${contact.id} を対応済みにしました。${CONTACT_KEEP_DAYS} 日たつとサーバーが消します。間違えたら contact-reopen で戻せます。`);
+  },
+
+  "contact-reopen"(store, settings, options) {
+    const contact = findContactOrFail(store, options);
+    console.log(store.setContactHandled(contact.id, null)
+      ? `#${contact.id} を未対応に戻しました。`
+      : `#${contact.id} は未対応のままです。`);
+  },
+
+  "contact-delete"(store, settings, options) {
+    const contact = findContactOrFail(store, options);
+    const code = confirmCode("contact", contact.id, contact.created_at);
+    if (options.confirm === undefined) {
+      console.log("消す対象（まだ何も消していません）:");
+      printContact(contact);
+      console.log("消すと元に戻せません。バックアップの写しには、およそ 1 か月残ります（プライバシーポリシー 8 章）。");
+      console.log(`このお問い合わせで合っていれば、同じコマンドに --confirm ${code} を付けて流してください。`);
+      return;
+    }
+    if (!sameCode(options.confirm, code)) {
+      throw new Error("確認コードが合いません。何も消していません。--confirm を付けずに流して、対象と確認コードを確かめてください。");
+    }
+    if (!store.deleteContact(contact.id) || store.findContact(contact.id)) throw new Error("消せませんでした。");
+    console.log(`お問い合わせ #${contact.id} を消しました。`);
   }
 };
 

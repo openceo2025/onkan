@@ -186,6 +186,7 @@ docs/RELEASE_IMPLEMENTATION_PLAN.md を読み、WP-<番号> の確認だけを�
 | `notebooks` | `student_id`（主キー）, `data`（JSON）, `updated_at` | D5 |
 | `client_errors` | `id`, `created_at`, `payload` | 件数に上限 |
 | `feedback` | `id`, `account_type`, `account_id`, `body`, `created_at` | WP-6 |
+| `contact_messages` | `id`, `topic`, `reply_to`, `body`, `created_at`, `handled_at` | WP-6 の後（2026-12-29）。お問い合わせフォーム |
 | `subscriptions` | `teacher_id`, `stripe_customer_id`, `stripe_subscription_id`, `status`, `current_period_end`, `cancel_at_period_end`, `updated_at` | WP-7 |
 | `stripe_events` | `id`（Stripe のイベント ID）, `type`, `received_at` | 二重処理の防止。WP-7 |
 
@@ -1905,6 +1906,16 @@ F5 の直しの確認の結果（2026-12-10、F5 の直しの確認のセッシ�
 - **問題なしと見たもの:** 確認コードは対象の種類・ID・作成時刻から決まる印で、期限は持たないが、消した後は対象が無いので使い回せない。確かめてから消すまでに生徒が別の先生へ移ったら、同じトランザクションの中で断る。先生を消すと、ほかの先生の生徒の結果からはこの先生の宿題との結び付きだけを外す。意見は `requireTeacher` の後ろ（タブの名乗りの 409・無効の先生・Origin の判定・JSON だけ）で、`#j=`・`#setup=` を伏せて保存し、サーバーのログには出さない。`beta_report.js` は生徒の呼び名を読まない。画面の変更は外の読み込みも inline の style も足していない（CSP はそのまま）。
 - **残した（記録だけ）:** 先生が意見にあいことばだけ（リンクでなく 10 文字）を書くと、そのまま残る（運営者だけが読む。欄の下に「だれのことか分かることは書かないで」と書いてある）。`beta_report.js` の生徒 ID は先頭 10 文字（`stu_` と 6 桁）で、300 人なら重なる見込みは 0.3% ほど。
 - `npm test` 534 件（516 合格・18 件は Linux だけで飛ばす）、`npm run verify:server` 216 件合格。
+
+#### お問い合わせフォーム（2026-12-29、ヒヨリ。ブランチ `feature/contact-form`）
+
+2026-12-23 にユーザーが、規約とプライバシーポリシーの連絡先を「問い合わせフォームにする」と決めた。ご意見の欄は先生のログインが要るので、保護者と、ログインできなくなった先生が使えない。別に、ログインの要らないページを作った。守りと理由は `AGENTS.md` 10 章「お問い合わせフォーム」。
+
+- 作ったもの: `contact.html`、`ui/contact.js`、`ui/contact-rules.js`（画面とサーバーが共有する決まり）、`POST /api/v1/contact`、マイグレーション 5 番、`admin.js` の `contact`・`contact-done`・`contact-reopen`・`contact-delete`、規約・プライバシーポリシー・ようこそ画面からのリンク、プライバシーポリシーの 1 章・3 章・8 章。
+- 実装の側で決めたこと（ユーザーの確認待ち）: 残す期間は対応が終わってから 1 年。用件は 3 つ（使い方・不具合、記録の開示・訂正・削除、その他）。回数は送り主ごとに 1 時間 5 件、全体で 1 時間 30 件。
+- はじめの案から変えたこと: 見えない欄が埋まっていたら「送れた」と答えて捨てる案だったが、断って理由を言う形にした（本物の人の依頼が黙って消えないように）。全体の枠は 1 日 200 件から 1 時間 30 件にした（使い切られても 1 時間で戻る）。
+- 確かめたこと: 守りを 1 つずつ外した 14 通りで、どれも `tests/contact.test.js` か `tests/contact-ui.test.js` が落ちる。production の設定で起動し、Chrome の 1280・375・320 幅で、横にはみ出さないこと、CSP の違反が無いこと、実際に打って送れること、サーバーが止まっているときに書いた内容が残ることを見た。同じ起動で、音あてビート（PR #5）のファイルが 404、ようこそ画面の入口が見えないことも確かめた。
+- 残り: 運営者名など、ほかの【要記入】。返事に使うメールアドレス（ユーザーの判断待ち）。実機（iPhone の Safari、Android の Chrome）。個人名とフォームだけの表示で法的に足りるかは確かめていない。
 
 ### WP-7 課金（`T-801`。6 章の条件を満たしてから）
 

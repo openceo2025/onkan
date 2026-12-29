@@ -182,13 +182,14 @@ sudo -u onkan /opt/onkan-node/bin/node --env-file=/etc/onkan/onkan.env \
 
 **ブラウザで確かめます。** 自分用の先生を 1 人作り、出たリンクを `https://<ドメイン>` で開いてパスワードを決め、先生のノートが出たら、**ページを読み込み直しても入ったまま**であることを見ます。入り直しを求められるなら、ログインのクッキーがブラウザに残っていません（`https://` で開いているか、`ONKAN_PUBLIC_ORIGIN` が合っているかを確かめます）。本物の HTTPS でのクッキーの行き来は、手元では確かめられていないので、先生を招く前に必ず見てください。
 
-ほかのコマンド（`setup-link`、`list-teachers`、`set-plan`、`disable-teacher`、`list-students`、`delete-student`、`delete-teacher`）も同じ形で流します。使い方は `docs/ENVIRONMENT.md` の「運営者の道具」です。
+ほかのコマンド（`setup-link`、`list-teachers`、`set-plan`、`disable-teacher`、`list-students`、`delete-student`、`delete-teacher`、`feedback`、`contact`、`contact-done`、`contact-delete`、`usage`）も同じ形で流します。使い方は `docs/ENVIRONMENT.md` の「運営者の道具」です。
 
 ### 2.10 先生を招く前に
 
-- **規約とプライバシーポリシー**: `terms.html` と `privacy.html` の【要記入】（運営者名・連絡先・日付）を埋めて文面を確かめ、「これはたたき台です」の段落を消します。コミットして push し、3 章で入れます。
+- **規約とプライバシーポリシー**: `terms.html` と `privacy.html` の【要記入】（運営者名・日付・責任の上限・裁判所・サーバーの置き場所。連絡先はお問い合わせフォームへのリンクにしてあります）を埋めて文面を確かめ、「これはたたき台です」の段落を消します。コミットして push し、3 章で入れます。
 - **止まったときの知らせ**: Onkan は、自分が止まったことを知らせません。外の監視サービス（無料のもので足ります）に `https://<ドメイン>/api/v1/health` を登録し、200 以外のときと応答が無いときに、自分へメールが届くようにします。DB に書けないとき（ディスクが一杯など）も、ここが 503 になります。知らせが来たら 6 章を見ます。
 - **週に 1 回の作業**: 5 章の「手元へ写す」を予定に入れます。毎日のバックアップが失敗していることにも、ここで気づけます。
+- **お問い合わせ**: 届いても知らせは来ません。週に 1 回、`admin.js contact` で未対応のものを見ます（読み方と返事のしかたは `docs/ENVIRONMENT.md` の「運営者の道具」）。招く前に、`https://<ドメイン>/contact.html` から自分で 1 件送り、`contact` で読めて `contact-delete` で消せることを確かめます。フォームは Onkan と同じサーバーにあるので、サーバーが止まっている間は窓口も止まります。
 
 ## 3. 更新の手順
 

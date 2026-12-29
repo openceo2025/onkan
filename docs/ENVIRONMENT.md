@@ -38,7 +38,7 @@ API_LOG_LEVEL=info
 - Node 24 以上（`package.json` の `engines`）。保存先に `node:sqlite` を使い、その扱いは Node の版で違うので、本番と CI も 24 系に揃える（`docs/RELEASE_IMPLEMENTATION_PLAN.md` D2）。
 
 ## Database（SQLite）
-- 先生・生徒・宿題・練習結果・エラー報告・ログインのセッション・設定用リンクの保存先。読み書きは `server/db.js` だけが行う。パスワード、クッキーの値、設定用リンクのトークンは平文で入れない（パスワードは scrypt、ほかの 2 つは SHA-256）。生徒の参加コードは先生の画面に出すので平文で持つ。
+- 先生・生徒・宿題・練習結果・エラー報告・ログインのセッション・設定用リンク・ご意見・お問い合わせの保存先。読み書きは `server/db.js` だけが行う。パスワード、クッキーの値、設定用リンクのトークンは平文で入れない（パスワードは scrypt、ほかの 2 つは SHA-256）。生徒の参加コードは先生の画面に出すので平文で持つ。
 - 既定の場所: `data/runtime/onkan.<env>.local.sqlite`
 - 場所の指定: `ONKAN_DB_PATH`
 - WAL で開くので、同じ場所に `-wal` と `-shm` もできる。どれも `.gitignore` 済み。DB を写すときは、ファイルを写さずに `node scripts/backup.js create` を使う（下の「バックアップ」）。
@@ -88,6 +88,10 @@ node scripts/admin.js list-students --email <先生のメールアドレス>   #
 node scripts/admin.js delete-student --email <先生のメールアドレス> --student <生徒の ID> [--confirm <確認コード>]
 node scripts/admin.js delete-teacher --email <メールアドレス> [--confirm <確認コード>]
 node scripts/admin.js feedback [--since YYYY-MM-DD] [--limit <件数>]   # 先生のノートから届いたご意見（新しい順、既定 50 件。--since は日本時間のその日から）
+node scripts/admin.js contact [--status open|done|all] [--since YYYY-MM-DD] [--limit <件数>]   # お問い合わせフォームに届いたもの（既定は未対応、新しい順、50 件）
+node scripts/admin.js contact-done --id <受付番号>             # 対応済みにする。365 日たつとサーバーが消す
+node scripts/admin.js contact-reopen --id <受付番号>           # 未対応に戻す
+node scripts/admin.js contact-delete --id <受付番号> [--confirm <確認コード>]
 node scripts/admin.js usage [--days 7]                         # 先生ごとの利用状況（生徒の数、最近練習した生徒と練習の数、最終ログイン、セッションの行の数、ご意見の数）
 ```
 
@@ -99,6 +103,12 @@ node scripts/admin.js usage [--days 7]                         # 先生ごとの
   - `delete-teacher` は、その先生の生徒全員（名簿から外した生徒も）の記録を消す。止めるだけなら `disable-teacher`。
   - 動いているサーバーで消してよい。消した生徒・先生のログインはその場で切れる。生徒の端末にまだ送れていない練習の結果が残っていても、もうサーバーには入らない。
   - 消したものは戻せない。毎日のバックアップと運営者の手元の写しには残り、プライバシーポリシー 8 章のとおりおよそ 1 か月以内に消える。
+
+- **お問い合わせ（`contact.html`）。** ログインしていない人からも届く。**届いても知らせは来ないので、週に 1 回は `contact` を見る**（`usage` の最後にも未対応の件数が出る）。
+  - 返事は、出てきた返信先へ、運営者のメールソフトから送る（Onkan はメールを送らない）。返事を終えたら `contact-done`。
+  - 記録の開示・訂正・削除の依頼は、送ってきた人が本人（生徒は先生か保護者）であることを、**登録のメールアドレスの先生とのやりとりで**確かめてから対応する。フォームの返信先は誰でも書けるので、書いてあるだけでは本人の確かめにならない。
+  - 対応済みにしてから 365 日で、サーバーが自動で消す（起動したときと 1 日ごと）。すぐ消すときは `contact-delete`（消す道具と同じ 2 段と確認コード）。いたずらもこれで消す。
+  - 回数制限は、送り主ごとに 1 時間 5 件、全体で 1 時間 30 件。
 
 - 設定用リンクは `<origin>/#setup=<トークン>` の形で、7 日間・1 回だけ使える。origin は `--origin`、`ONKAN_PUBLIC_ORIGIN`、development なら `http://localhost:<PORT>` の順に決める。新しいリンクを出すと、前に出してまだ使われていないリンクは使えなくなる。パスワードが決まるまでは、いまのパスワードでも入れる。
 - 終了コードは 0（成功）、1（失敗。同じメールアドレスの先生がもういる、無効にした先生にリンクを出そうとした、など）、2（使い方の誤り）。

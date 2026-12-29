@@ -619,7 +619,8 @@ function entryCard(tab) {
   // 規約とプライバシーポリシー（WP-5）。同じタブで開く（新しいタブで開くと、参加の途中の画面が二つに分かれる）。
   const legal = h("p", { class: "fineprint legal-links" },
     h("a", { href: "./terms.html" }, "利用規約"), "　",
-    h("a", { href: "./privacy.html" }, "プライバシーポリシー"));
+    h("a", { href: "./privacy.html" }, "プライバシーポリシー"), "　",
+    h("a", { href: "./contact.html" }, "お問い合わせ"));
 
   return h("div", { class: "entry paper" }, tabs, joinForm, loginForm, demo, legal);
 }

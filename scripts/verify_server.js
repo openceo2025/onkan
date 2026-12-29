@@ -323,6 +323,20 @@ async function verifyProductionAuth(base, dbFile) {
     check(feedbackStudent.status === 403, "生徒の意見は 403（子どもの自由記述は受けない）", `実際は ${feedbackStudent.status}`);
   }
 
+  // お問い合わせフォーム。ログインしなくても送れ、別のサイトからは送れない。
+  const inquiry = { topic: "privacy", email: "guardian@example.com", body: "確認の問い合わせ" };
+  const contactOther = await post("/contact", inquiry, { Origin: "https://evil.example" });
+  check(contactOther.status === 403, "別の Origin からのお問い合わせは 403", `実際は ${contactOther.status}`);
+  const contactBad = await post("/contact", { ...inquiry, email: "guardian" });
+  check(contactBad.status === 400, "返信先の形が違うお問い合わせは 400", `実際は ${contactBad.status}`);
+  const contactOk = await post("/contact", inquiry);
+  const contactText = await contactOk.text();
+  check(contactOk.status === 201, "ログインしていない人のお問い合わせは 201", `実際は ${contactOk.status}`);
+  check(!contactText.includes("guardian@") && !contactText.includes(inquiry.body), "お問い合わせの応答に返信先と本文を出さない");
+  for (let i = 0; i < 4; i += 1) await post("/contact", inquiry);
+  const contactMany = await post("/contact", inquiry);
+  check(contactMany.status === 429, "同じ相手からの 6 件目のお問い合わせは 429", `実際は ${contactMany.status}`);
+
   const logout = await post("/auth/logout", {}, { Cookie: cookie.pair });
   check(logout.status === 200, "ログアウトは 200", `実際は ${logout.status}`);
   const afterLogout = await fetch(`${base}/api/v1/me`, { headers: { Cookie: cookie.pair } });

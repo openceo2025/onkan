@@ -27,6 +27,10 @@ const BUSY_TIMEOUT_MS = 5000;
 // 出し続けても、回数制限（server.js）とこの上限で DB が埋まらない。1 件の大きさの上限は server.js が見る。
 const CLIENT_ERRORS_KEEP = 5000;
 
+// お問い合わせを、対応が終わってから残す日数（プライバシーポリシー 8 章の「1 年」）。過ぎたらサーバーが消す
+// （server.js。起動したときと 1 日ごと）。変えるときは privacy.html も同じコミットで直す。
+const CONTACT_KEEP_DAYS = 365;
+
 // デモの先生と生徒の ID。デモログイン（development だけ）はこの 2 行の本人にしか入らない。
 const DEMO_ACCOUNT_IDS = Object.freeze({ teacher: "teacher_demo", student: "student_demo" });
 
@@ -229,6 +233,24 @@ const MIGRATIONS = [
         created_at TEXT NOT NULL
       );
       CREATE INDEX feedback_by_account ON feedback(account_type, account_id);
+    `
+  },
+  {
+    version: 5,
+    name: "contact",
+    // お問い合わせフォーム（contact.html、POST /api/v1/contact）。ログインしていない人から届くので、先生や生徒の行とは
+    // 結び付けない。topic の値は ui/contact-rules.js の CONTACT_TOPICS。handled_at は運営者が対応を終えた時刻で、
+    // そこから CONTACT_KEEP_DAYS 日で消す。AUTOINCREMENT は、消した番号を次の問い合わせに使い回さないため
+    // （受付番号として送った人に見せ、運営者が番号で「対応済み」や「消す」を選ぶ）。
+    sql: `
+      CREATE TABLE contact_messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        topic TEXT NOT NULL CHECK (topic IN ('usage', 'privacy', 'other')),
+        reply_to TEXT NOT NULL,
+        body TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        handled_at TEXT
+      );
     `
   }
 ];
@@ -1024,6 +1046,58 @@ function createStore(db) {
       `).all(String(since), Number(limit)).map((row) => ({ ...row }));
     },
 
+    // ---- お問い合わせ（contact.html）----
+
+    insertContact({ topic, replyTo, body, createdAt }) {
+      const { lastInsertRowid } = db.prepare(`
+        INSERT INTO contact_messages (topic, reply_to, body, created_at) VALUES (?, ?, ?, ?)
+      `).run(topic, replyTo, body, createdAt);
+      return { id: Number(lastInsertRowid), created_at: createdAt };
+    },
+
+    findContact(id) {
+      const row = db.prepare("SELECT * FROM contact_messages WHERE id = ?").get(id);
+      return row ? { ...row } : null;
+    },
+
+    /** 新しい順。status は open（未対応）/ done（対応済み）/ all。since（ISO の時刻）より後のものだけ、limit 件まで。 */
+    listContacts({ status = "all", since = "", limit = 100 } = {}) {
+      return db.prepare(`
+        SELECT * FROM contact_messages
+        WHERE created_at >= :since
+          AND (:status = 'all' OR (:status = 'open' AND handled_at IS NULL) OR (:status = 'done' AND handled_at IS NOT NULL))
+        ORDER BY created_at DESC, id DESC
+        LIMIT :limit
+      `).all({ since: String(since), status: String(status), limit: Number(limit) }).map((row) => ({ ...row }));
+    },
+
+    countOpenContacts() {
+      return db.prepare("SELECT COUNT(*) AS n FROM contact_messages WHERE handled_at IS NULL").get().n;
+    },
+
+    /** この返信先で届いているお問い合わせの数（先生を消すときの案内に使う）。 */
+    countContactsFrom(replyTo) {
+      return db.prepare("SELECT COUNT(*) AS n FROM contact_messages WHERE reply_to = ? COLLATE NOCASE").get(String(replyTo)).n;
+    },
+
+    /** 対応済みにする（handledAt を渡す）・未対応に戻す（null）。変わったら true。もう対応済みなら時刻を変えない。 */
+    setContactHandled(id, handledAt) {
+      const { changes } = db.prepare(`
+        UPDATE contact_messages SET handled_at = :at WHERE id = :id AND (handled_at IS NULL) = (:at IS NOT NULL)
+      `).run({ id, at: handledAt });
+      return changes === 1;
+    },
+
+    deleteContact(id) {
+      return db.prepare("DELETE FROM contact_messages WHERE id = ?").run(id).changes === 1;
+    },
+
+    /** 対応が終わってから keepDays 日たったものを消し、消した数を返す。未対応のものは、古くても消さない。 */
+    purgeHandledContacts(now, { keepDays = CONTACT_KEEP_DAYS } = {}) {
+      const before = new Date(now.getTime() - keepDays * 24 * 60 * 60 * 1000).toISOString();
+      return db.prepare("DELETE FROM contact_messages WHERE handled_at IS NOT NULL AND handled_at < ?").run(before).changes;
+    },
+
     // -----------------------------------------------------------------------
     // 記録を消す（WP-6。プライバシーポリシー 8 章「ご連絡いただければ消す」）。scripts/admin.js の
     // delete-student / delete-teacher だけが使う。footprint は何も変えずに「消えるもの」を数え、
@@ -1335,6 +1409,7 @@ module.exports = {
   databaseUse,
   inspectDatabase,
   CLIENT_ERRORS_KEEP,
+  CONTACT_KEEP_DAYS,
   DEMO_ACCOUNT_IDS,
   MIGRATIONS,
   LATEST_VERSION

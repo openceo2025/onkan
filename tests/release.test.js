@@ -655,6 +655,7 @@ test("the page takes Noto Music from this server, and links the legal pages", as
   const app = fs.readFileSync(path.join(REPO_DIR, "app.js"), "utf8");
   assert.match(app, /h\("a", \{ href: "\.\/terms\.html" \}/);
   assert.match(app, /h\("a", \{ href: "\.\/privacy\.html" \}/);
+  assert.match(app, /h\("a", \{ href: "\.\/contact\.html" \}, "お問い合わせ"\)/);
 });
 
 test("deploy/ stays LF, and the closed features stay closed outside development", () => {

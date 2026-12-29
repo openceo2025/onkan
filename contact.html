@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Onkan お問い合わせ</title>
+  <link rel="stylesheet" href="./legal.css">
+</head>
+<body>
+<main>
+  <h1>Onkan お問い合わせ</h1>
+  <p>先生と保護者の方のための窓口です。ログインしなくても送れます。お返事は、書いていただいたメールアドレスへお送りします。日数がかかることがあります。</p>
+
+  <noscript><p class="draft">このフォームを使うには、ブラウザの JavaScript を有効にしてください。</p></noscript>
+
+  <form class="contact-form" id="contact-form" novalidate hidden>
+    <fieldset class="contact-field" id="field-topic" aria-describedby="error-topic">
+      <legend>用件</legend>
+      <div class="contact-topics" id="contact-topics"></div>
+      <p class="contact-error" id="error-topic"></p>
+    </fieldset>
+
+    <div class="contact-field">
+      <label for="contact-email">返信先のメールアドレス</label>
+      <input id="contact-email" name="email" type="email" inputmode="email" autocomplete="email" required aria-describedby="hint-email error-email">
+      <p class="contact-hint" id="hint-email">登録している先生は、登録のメールアドレスを書いてください。</p>
+      <p class="contact-error" id="error-email"></p>
+    </div>
+
+    <div class="contact-field">
+      <label for="contact-body">内容</label>
+      <textarea id="contact-body" name="body" rows="8" required aria-describedby="hint-body error-body"></textarea>
+      <p class="contact-count" id="contact-count"></p>
+      <p class="contact-hint" id="hint-body">生徒の本名、パスワード、参加用のあいことばは書かないでください。記録の開示・訂正・削除のご依頼は、先生のお名前と生徒の呼び名を書いてください。ご本人（生徒は先生か保護者）であることを、返信で確かめてから対応します。</p>
+      <p class="contact-error" id="error-body"></p>
+    </div>
+
+    <!-- 自動の書き込みを見分けるための欄。人には見えない（legal.css の .contact-trap）。 -->
+    <div class="contact-trap" aria-hidden="true">
+      <label for="contact-trap">この欄は空のままにしてください</label>
+      <input id="contact-trap" name="leave_empty" type="text" tabindex="-1" autocomplete="off">
+    </div>
+
+    <p class="contact-note">送った内容の扱いは、<a href="./privacy.html">プライバシーポリシー</a>のとおりです。</p>
+    <p class="contact-error" id="contact-failed" role="alert"></p>
+    <button class="contact-send" id="contact-send" type="submit">送る</button>
+  </form>
+
+  <section class="contact-done" id="contact-done" tabindex="-1" hidden aria-labelledby="contact-done-title">
+    <h2 id="contact-done-title">送りました</h2>
+    <p>受付番号は <strong id="contact-number"></strong> です。お返事は <strong id="contact-reply-to"></strong> へお送りします。</p>
+    <p>受付のメールは自動では届きません。メールアドレスが違っていたら、もう一度送ってください。</p>
+  </section>
+
+  <nav class="legal-nav" aria-label="ほかのページ">
+    <a href="./">Onkan へ戻る</a>
+    <a href="./terms.html">利用規約</a>
+    <a href="./privacy.html">プライバシーポリシー</a>
+  </nav>
+</main>
+<script type="module" src="./ui/contact.js"></script>
+</body>
+</html>
