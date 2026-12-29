@@ -290,7 +290,7 @@ Get-NetTCPConnection -LocalPort 8443 | ForEach-Object { Stop-Process -Id $_.Owni
 - βの数字（WP-6）
   - `scripts/beta_report.js [--as-of YYYY-MM-DD]`（計画書 6 章の数字を、全体と先生ごとに Markdown で出す。サーバーと同じ `ONKAN_ENV`・`ONKAN_DB_PATH` を読む。材料は `store.betaReportRows()` で、生徒の呼び名は読まない。練習した日は `practiceDay` と同じ規則で、`local_day` だけで数えてはならない（null の行がある）。端末の種類は記録していないので、窓の大きさから推す（`screenClass`）。数字の定義を変えたら、`tests/beta-report.test.js` の手計算のコメントと値を同じコミットで直す）
 - 配るフォント（`fonts/NotoMusic-Regular.ttf` と `fonts/OFL.txt`。入手元と sha256 は `fonts/README.md`）
-- 規約とプライバシーポリシー（`terms.html`、`privacy.html`、`legal.css`。たたき台で、【要記入】が残っている。運営者名は「Onkan運営」〈2026-12-29 にユーザーが決定〉）
+- 規約とプライバシーポリシー（`terms.html`、`privacy.html`、`legal.css`。たたき台で、残っている【要記入】は制定日と最終更新日だけ。公開する日に日付を入れ、「これはたたき台です」の段落を消す〈`docs/DEPLOY.md` 2.10〉。運営者名「Onkan運営」・責任の上限・裁判所・サーバーの置き場所は 2026-12-29 にユーザーが決定）
 - お問い合わせフォーム（`contact.html`、`ui/contact.js`、`ui/contact-rules.js`。見た目は `legal.css`。10 章「お問い合わせフォーム」）
 - 運営者の道具
   - `scripts/admin.js`（`create-teacher`、`setup-link`、`list-teachers`、`set-plan`、`disable-teacher`、`list-students`、`delete-student`、`delete-teacher`、`feedback`、`contact`、`contact-done`、`contact-reopen`、`contact-delete`、`usage`。サーバーと同じ `ONKAN_ENV`・`ONKAN_DB_PATH`・`ONKAN_PUBLIC_ORIGIN` を読み、動いているサーバーと同じ DB を開いてよい。使い方は `docs/ENVIRONMENT.md`）
@@ -359,7 +359,7 @@ Get-NetTCPConnection -LocalPort 8443 | ForEach-Object { Stop-Process -Id $_.Owni
 - 利用可能な曲・譜面データの権利確認と登録フローを整える。
 - 実機ノイズ計測と FPS 計測を行う。
 - `docs/PITCH_EVAL_PLAN.md` の複数モバイル・距離・強弱・家庭ノイズ・連打マトリクスを満たすまで、音検知を「商用レベル達成」とは扱わない。
-- 独自ドメイン、DNS、証明書、公開サーバーはユーザー側で準備する。手順は `docs/DEPLOY.md`（WP-5）。規約とプライバシーポリシーの【要記入】（日付・責任の上限・裁判所・サーバーの置き場所）もユーザーが決めて確かめる。運営者名は「Onkan運営」で、氏名は求められたら答えると添える（2026-12-29 にユーザーが決定。**運営者の本名や個人のアドレスをファイルにもコミットにも書かない**）。連絡先はお問い合わせフォーム。
+- 独自ドメイン、DNS、証明書、公開サーバーはユーザー側で準備する。手順は `docs/DEPLOY.md`（WP-5）。規約とプライバシーポリシーの残りの【要記入】は日付だけで、公開する日に入れる。責任の上限（軽い過失のときだけ 1 万円まで。故意・重い過失には当てはめない）、裁判所（名前を書かず、法令で決まるところ）、サーバーの置き場所（GMOインターネット株式会社の ConoHa VPS〈日本国内〉）は 2026-12-29 にユーザーが決定した。**「日本国内」は推測なので、VPS に置く前に管理画面で確かめる**（`docs/DEPLOY.md` 2.10）。文面は法律の専門家に確かめていない。運営者名は「Onkan運営」で、氏名は求められたら答えると添える（2026-12-29 にユーザーが決定。**運営者の本名や個人のアドレスをファイルにもコミットにも書かない**）。連絡先はお問い合わせフォーム。
 
 ## 10. 実装時の注意
 
