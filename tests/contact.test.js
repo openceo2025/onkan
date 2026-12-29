@@ -113,6 +113,13 @@ test("the rules agree with the server, the database, the operator tool and the p
   assert.match(privacy, /お問い合わせは、対応が終わってから 1 年で消します/);
   assert.match(privacy, /連絡先: <a href="\.\/contact\.html\?topic=privacy">/);
   assert.match(fs.readFileSync(path.join(REPO_DIR, "terms.html"), "utf8"), /連絡先: <a href="\.\/contact\.html">/);
+  // 運営者名は「Onkan運営」（2026-12-29 の決定）。個人のメールアドレスは載せない。
+  for (const page of ["terms.html", "privacy.html"]) {
+    const html = fs.readFileSync(path.join(REPO_DIR, page), "utf8");
+    assert.match(html, /運営者: Onkan運営<br>/, page);
+    assert.match(html, /運営者の氏名は、お問い合わせフォームからお求めいただければ、遅滞なくお答えします。/, page);
+    assert.doesNotMatch(html, /[\w.+-]+@[\w-]+\.[\w.-]+|mailto:/, page);
+  }
   // 画面の言葉に、サーバーの英語や状態の番号を出さない。
   for (const failure of [{ status: 0 }, { status: 400 }, { status: 400, code: "CONTACT_REJECTED" }, { status: 403 }, { status: 413 }, { status: 429, retryAfter: 1800 }, { status: 500 }]) {
     const text = rules.sendErrorText(failure);
